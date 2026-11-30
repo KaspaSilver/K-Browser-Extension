@@ -2074,19 +2074,34 @@ export async function discoverSpendingAddresses(onProgress = () => {}, { reveal 
 
 // --- Explorer -----------------------------------------------------------------------------
 
-// The block explorer "view transaction" links open in - Settings > Connection > Kaspa Explorer,
-// the same two choices as iOS (KaspaExplorer), explorer.kaspa.org by default.
+// The block explorer "view transaction" links open in - Settings > Connection > Kaspa Explorer:
+// K Explorer and iOS's two (KaspaExplorer), kaspa.stream by default.
+//
+// K Explorer (K iOS bfb902b7, K-Desktop's ui/explorer.js) is K's own explorer screen; the extension
+// has none, so its links open K Explorer on K's website, desktop.kachat.app, with K-Desktop's own
+// link form (#explorer/tx/<id>, #explorer/address/<address>; owner 2026-11-30: "have it basically
+// route to the desktop version of it website"). It stays a choice, not the default, until the site
+// opens those links without an account (asked of K-Desktop 2026-11-30).
+export const K_EXPLORER_SITE = "https://desktop.kachat.app/";
 export const EXPLORERS = Object.freeze({
-  kaspaOrg: { name: "explorer.kaspa.org", tx: "https://explorer.kaspa.org/txs/", address: "https://explorer.kaspa.org/addresses/" },
+  k: { name: "K Explorer", tx: `${K_EXPLORER_SITE}#explorer/tx/`, address: `${K_EXPLORER_SITE}#explorer/address/` },
   kaspaStream: { name: "kaspa.stream", tx: "https://kaspa.stream/transactions/", address: "https://kaspa.stream/addresses/" },
+  kaspaOrg: { name: "explorer.kaspa.org", tx: "https://explorer.kaspa.org/txs/", address: "https://explorer.kaspa.org/addresses/" },
 });
 // kaspa.stream is the default (iOS e69fe13); a choice made in Settings is kept
 let explorerId = "kaspaStream";
 export function useExplorer(id) { explorerId = EXPLORERS[id] ? id : "kaspaStream"; }
 export function currentExplorer() { return explorerId; }
-// On testnet every link goes to tn10.kaspa.stream, whichever explorer is picked (iOS 421a832).
-export function explorerTxUrl(txid) { return IS_TESTNET ? `https://tn10.kaspa.stream/transactions/${txid}` : `${EXPLORERS[explorerId].tx}${txid}`; }
-export function explorerAddressUrl(address) { return IS_TESTNET ? `https://tn10.kaspa.stream/addresses/${encodeURIComponent(address)}` : `${EXPLORERS[explorerId].address}${address}`; }
+// On testnet every link goes to tn10.kaspa.stream, whichever explorer is picked (iOS 421a832):
+// desktop.kachat.app is a mainnet site.
+export function explorerTxUrl(txid) {
+  return IS_TESTNET ? `https://tn10.kaspa.stream/transactions/${txid}` : `${EXPLORERS[explorerId].tx}${encodeURIComponent(String(txid || ""))}`;
+}
+export function explorerAddressUrl(address) {
+  if (IS_TESTNET) return `https://tn10.kaspa.stream/addresses/${encodeURIComponent(address)}`;
+  // K-Desktop's route reads the address back with decodeURIComponent; the others take it as is
+  return `${EXPLORERS[explorerId].address}${explorerId === "k" ? encodeURIComponent(String(address || "")) : address}`;
+}
 
 // --- Unfinished .kas transfers ----------------------------------------------------------------
 //

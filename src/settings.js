@@ -443,7 +443,7 @@ function showExplorerPicker({ onBack }) {
             <span>${esc(entry.name)}</span>${id === current ? `<span class="accent">${ICONS.checkmark}</span>` : ""}
           </button>`).join("")}
       </div>
-      <p class="form-footer">Used to build "view transaction" links throughout the app.</p>
+      <p class="form-footer">Used to build "view transaction" links throughout the app. K Explorer opens on K's website, desktop.kachat.app.</p>
     </section>`, "settings");
   $("#back").onclick = onBack;
   for (const row of app.querySelectorAll("[data-explorer]")) {
