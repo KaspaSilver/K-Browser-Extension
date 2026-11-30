@@ -15,6 +15,10 @@
 
 import { ext } from "./browser.js";
 import {
+  isTrestlySiteOrigin, TRESTLY_SITE_METHODS, TRESTLY_TRADE_METHODS, TRESTLY_CODE, TRESTLY_TEXT,
+  trestlyNetworkName, trestlyParams, switchNetworkAnswer,
+} from "./trestly-site.js";
+import {
   rejected, maybeSent, approvalAnswer, claimDecision, sitePriorityFee, cooldownLeft,
   connectionChangeEvents, networkSwitchEvents, openStateEvents,
 } from "./site-rules.js";
@@ -206,6 +210,106 @@ async function handleSiteRequest(method, params, origin) {
   }
 }
 
+// --- Trestly's site (K iOS TrestlyProvider, src/trestly-site.js) ------------------------------
+// trestly.io looks for a kUSDT wallet at window.kusdt (public/inpage.js puts K there on Trestly's
+// origins only); its requests come here as "trestly-request". Connecting is K's usual Connect
+// window (the account's Chatting Address); the balances are read in the offscreen page; each trade
+// opens K's approval window, where Trestly's own code builds it and the key is used only on Approve.
+
+/** The site's connection to an account still in the vault, and whether K is open for sites now. */
+async function siteConnection(origin) {
+  let connection = (await connections())[origin] || null;
+  // A connection to an account no longer in the vault is no connection (audit EXT-002).
+  const accountIds = (await ext.storage.local.get("kachat.accountIds"))["kachat.accountIds"];
+  if (connection && Array.isArray(accountIds) && !accountIds.includes(connection.accountId)) connection = null;
+  return { connection, open: Boolean(connection) && (await openForSites()) };
+}
+
+const trestlyError = (code, message) => ({ error: { code, message } });
+
+async function handleTrestlyRequest(method, rawParams, origin) {
+  const { connection, open } = await siteConnection(origin);
+  const testnet = await onTestnet();
+  const checked = trestlyParams(rawParams);
+  if (checked.error) return checked;
+  const params = checked.params;
+  switch (method) {
+    case "kaspa_requestAccounts":
+      if (open) return { result: [connection.address] };
+      return openApproval(origin, "connect", []);
+    case "kaspa_getAccounts":
+      return { result: open ? [connection.address] : [] };
+    case "kaspa_getNetwork":
+      return { result: trestlyNetworkName(testnet) };
+    case "kaspa_switchNetwork":
+      if (!open) return trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+      return switchNetworkAnswer(params, testnet);
+    case "kusdt_capabilities":
+      return { result: [...TRESTLY_SITE_METHODS] };
+    case "kusdt_getBalances":
+      if (!open) return trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+      return trestlyBalances(connection.address);
+    default:
+      if (TRESTLY_TRADE_METHODS.includes(method)) {
+        if (!open) return trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+        if (params == null || typeof params !== "object" || Array.isArray(params)) return trestlyError(TRESTLY_CODE.invalid, TRESTLY_TEXT.expectedParams);
+        return openApproval(origin, "trestlyTrade", [method, params]);
+      }
+      return trestlyError(TRESTLY_CODE.unsupported, TRESTLY_TEXT.unsupported(method));
+  }
+}
+
+// The offscreen page (offscreen.html): one per extension, opened for the clipboard clear or for
+// Trestly's balance reads, and closed once neither needs it - Trestly's after 3 quiet minutes.
+const OFFSCREEN_IDLE_MS = 180_000;
+let offscreenUsers = 0;
+let offscreenIdleTimer = null;
+let offscreenOpening = null;
+async function ensureOffscreen() {
+  if (!ext.offscreen?.createDocument) return false;
+  if (!offscreenOpening) {
+    offscreenOpening = (async () => {
+      try {
+        await ext.offscreen.createDocument({
+          url: "offscreen.html",
+          reasons: ["CLIPBOARD", "LOCAL_STORAGE"],
+          justification: "Clears copied 12 or 24 words or a private key from the clipboard after 30 seconds, and reads the connected address's KAS and kUSDT for Trestly's site from a Kaspa node.",
+        });
+      } catch { /* already open */ }
+    })().finally(() => { offscreenOpening = null; });
+  }
+  await offscreenOpening;
+  return true;
+}
+async function closeOffscreenIfIdle() {
+  if (offscreenUsers > 0 || offscreenIdleTimer) return;
+  try { await ext.offscreen?.closeDocument?.(); } catch { /* already closed */ }
+}
+function keepOffscreenForTrestly() {
+  clearTimeout(offscreenIdleTimer);
+  offscreenIdleTimer = setTimeout(() => { offscreenIdleTimer = null; closeOffscreenIfIdle(); }, OFFSCREEN_IDLE_MS);
+}
+
+/** `kusdt_getBalances`: the address's plain KAS and node-checked kUSDT, as decimal strings. */
+async function trestlyBalances(address) {
+  if (!(await ensureOffscreen())) return trestlyError(TRESTLY_CODE.failed, TRESTLY_TEXT.balancesFailed);
+  offscreenUsers += 1;
+  try {
+    const lastNodeKey = (await onTestnet()) ? "kachat.lastNode.testnet" : "kachat.lastNode";
+    const lastNode = (await ext.storage.local.get(lastNodeKey))?.[lastNodeKey] || null;
+    const answer = await ext.runtime.sendMessage({ type: "offscreen-trestly-balances", address, lastNode });
+    const kas = answer?.result?.kas;
+    const kusdt = answer?.result?.kusdt;
+    if (!/^\d+$/.test(String(kas ?? "")) || !/^\d+$/.test(String(kusdt ?? ""))) return trestlyError(TRESTLY_CODE.failed, TRESTLY_TEXT.balancesFailed);
+    return { result: { kas: String(kas), kusdt: String(kusdt) } };
+  } catch {
+    return trestlyError(TRESTLY_CODE.failed, TRESTLY_TEXT.balancesFailed);
+  } finally {
+    offscreenUsers -= 1;
+    keepOffscreenForTrestly();
+  }
+}
+
 ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
     // Only KaPay's own pages keep the wallet awake or lock it - a website's process can't hold off
@@ -226,6 +330,17 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "site-hello":
       rememberSiteTab(sender).catch(() => {});
       return false;
+    case "trestly-request": {
+      rememberSiteTab(sender).catch(() => {});
+      const origin = siteOrigin(sender);
+      // Trestly's own site only (K iOS: the bridge answers only the Trestly origin's main frame)
+      if (!origin || !isTrestlySiteOrigin(origin)) { sendResponse(trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.notThisSite)); return false; }
+      const method = String(message.method || "");
+      if (!method || method.length > 64) { sendResponse(trestlyError(TRESTLY_CODE.invalid, TRESTLY_TEXT.expectedParams)); return false; }
+      handleTrestlyRequest(method, message.params ?? null, origin)
+        .then(sendResponse, () => sendResponse(trestlyError(TRESTLY_CODE.failed, "K hit an error.")));
+      return true;
+    }
     case "dapp-request": {
       rememberSiteTab(sender).catch(() => {});
       const origin = siteOrigin(sender);
@@ -255,8 +370,9 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!fromExtensionPage(sender)) return false;
       const entry = approvals.get(message.id);
       if (!entry) return false;
-      // "Not confirmed" (SEND_OUTCOME_UNKNOWN): the window stays up with only Close
-      if (message.outcomeUnknown) entry.keepWindow = true;
+      // "Not confirmed" (SEND_OUTCOME_UNKNOWN), or a Trestly trade's error: the window stays up with
+      // only Close
+      if (message.outcomeUnknown || message.keepWindow === true) entry.keepWindow = true;
       settle(entry, approvalAnswer(entry, message));
       return false;
     }
@@ -294,16 +410,12 @@ ext.alarms.onAlarm.addListener((alarm) => {
 /** Empties the clipboard from an offscreen page - it needs no focus and outlives the popup. It
  *  writes an empty string without reading first, so a copy made in the 30 s is cleared too. */
 async function clearClipboard() {
-  if (!ext.offscreen?.createDocument) return;
-  try {
-    await ext.offscreen.createDocument({
-      url: "offscreen.html",
-      reasons: ["CLIPBOARD"],
-      justification: "Clears copied 12 or 24 words or a private key from the clipboard after 30 seconds.",
-    });
-  } catch { /* already open */ }
+  if (!(await ensureOffscreen())) return;
+  offscreenUsers += 1;
   try { await ext.runtime.sendMessage({ type: "offscreen-clear-clipboard" }); } catch { /* the page wasn't ready */ }
-  try { await ext.offscreen.closeDocument(); } catch { /* already closed */ }
+  finally { offscreenUsers -= 1; }
+  // kept while Trestly's site still reads balances through it
+  await closeOffscreenIfIdle();
 }
 
 // --- Storage stays with the extension (audit EXT-006) ---------------------------------------

@@ -1,6 +1,8 @@
 // The website broker's rules with no browser in them, shared by background.js (the worker) and
 // approve.js (the approval window), and checked by tools/test-site-rules.mjs (audit 2026-11-07).
 
+import { siteErrorAnswer } from "./trestly-site.js";
+
 // --- answers to the site ----------------------------------------------------------------------
 
 export const rejected = () => ({ error: { code: 4001, message: "The request was rejected in K." } });
@@ -19,6 +21,9 @@ export function maybeSent(txid = "") {
  */
 export function approvalAnswer(entry, message) {
   if (message?.outcomeUnknown) return maybeSent(message.txid);
+  // a trade Trestly's site asked for ended in its own error: its code and words go back
+  const siteError = siteErrorAnswer(message?.siteError);
+  if (siteError) return siteError;
   if (message?.error) return entry?.sending ? maybeSent() : rejected();
   return { result: message?.result };
 }

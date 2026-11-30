@@ -20,6 +20,11 @@ import { SEND_OUTCOME_UNKNOWN } from "../shared/engine/transactions.js";
 import { approvalTotals, armDelayLeft } from "./site-rules.js";
 import { SEND_FEE_CHANGED } from "./send-coins.js";
 import { carryAccountData } from "./account-data.js";
+import { TRESTLY_CODE } from "./trestly-site.js";
+import {
+  TRESTLY_APPROVAL_TEXT, trestlyApprovalTitle, trestlyApprovalRows, trestlyFeeText, trestlyApprovalWarnings,
+  trestlyApprovalNote, trestlyApprovalBlocked, trestlyTradeResult,
+} from "./trestly-approve.js";
 
 // Per network: a site connected on mainnet knows the kaspa: address, on testnet the kaspatest: one.
 export const CONNECTIONS_KEY = netKey("kachat.connections");
@@ -189,6 +194,13 @@ export async function showApproval(id) {
     ext.runtime.sendMessage({ type: "approval-result", id, error: true }).catch(() => {});
     setTimeout(() => window.close(), 150);
   };
+  // A trade Trestly's site asked for that ended in its own error (its code and words go back to the
+  // site): `keepOpen` leaves the window up to say what happened, with only Close.
+  const fail = (siteError, { keepOpen = false } = {}) => {
+    answered = true;
+    ext.runtime.sendMessage({ type: "approval-result", id, siteError, keepWindow: keepOpen }).catch(() => {});
+    if (!keepOpen) setTimeout(() => window.close(), 150);
+  };
   window.addEventListener("beforeunload", (event) => {
     if (answered) return;
     if (sending) { event.preventDefault(); event.returnValue = ""; return; }
@@ -254,6 +266,7 @@ export async function showApproval(id) {
     if (request.kind === "connect") return showConnect(request, ctx);
     if (request.kind === "sendKaspa") return showSendApproval(request, ctx);
     if (request.kind === "signMessage") return showSignApproval(request, ctx);
+    if (request.kind === "trestlyTrade") return showTrestlyTradeApproval(request, ctx);
     return reject();
   };
 
@@ -286,7 +299,7 @@ export async function showApproval(id) {
       txid ? `<div class="glass list"><div class="list-row stack-tight"><span class="muted small">Transaction</span><span class="mono tiny break">${esc(txid)}</span></div></div>` : "");
   };
 
-  const ctx = { respond, reject, markSending, claim, notConfirmed, armWhenSeen, screen };
+  const ctx = { respond, reject, fail, markSending, claim, notConfirmed, armWhenSeen, screen, isAnswered: () => answered };
 
   if (!(await vault.hasVault())) {
     render(`
@@ -416,6 +429,149 @@ async function connectionFor(request, reject) {
     publicKey: identity.publicKey,
     accountName: view.accounts.find((a) => a.id === connection.accountId)?.name || connection.accountName,
   };
+}
+
+// --- a trade Trestly's site asked for (K iOS TrestlyProvider.trade / TrestlyApprovalSheet) -------
+// The connected account's Chatting Address trades: Trestly's own pinned code prepares it (nothing
+// signed), this window shows it, and only on Approve - once the worker still holds the request and
+// K is unlocked - is that one address's key handed to their `execute`. A pool that moved to a worse
+// quote asks again. One that may have gone out without an answer says so, with only Close.
+
+async function showTrestlyTradeApproval(request, ctx) {
+  const connection = await connectionFor(request, ctx.reject);
+  if (!connection) return;
+  const [method, params] = request.params;
+  const onScreen = ctx.screen();
+  let closed = false;
+  window.addEventListener("beforeunload", () => { closed = true; });
+  const notice = (title, text) => {
+    render(`
+      <section class="screen approve">
+        ${siteHeader(request.origin)}
+        <h2 class="center-text">${esc(title)}</h2>
+        <p class="muted center-text">${esc(text)}</p>
+        <div class="spacer"></div>
+        <button id="close">Close</button>
+      </section>`, "approve");
+    $("#close").onclick = () => window.close();
+  };
+  // the key is the active account's: the connected one has to be the one open in K
+  const view = await vault.readAccounts();
+  if (view.activeAccountId !== connection.accountId) {
+    ctx.fail({ code: TRESTLY_CODE.unauthorized, message: `Switch to ${connection.accountName} in K, then try again.` }, { keepOpen: true });
+    notice("Switch accounts first", `This site is connected to ${connection.accountName}. Open K, switch to that account, then try again on the site.`);
+    return;
+  }
+  const { runTrestlyTrade } = await import("./swap-kusdt.js");
+  const { syncKusdtAccount, kusdtAccount } = await import("./kusdt.js");
+  await syncKusdtAccount();
+  if (kusdtAccount() !== connection.address) {
+    ctx.fail({ code: TRESTLY_CODE.unauthorized, message: "The connected address isn't this account's Chatting Address any more. Connect again." }, { keepOpen: true });
+    notice("Connect again", "The connected address isn't this account's Chatting Address any more. Disconnect the site and connect it again.");
+    return;
+  }
+  const checking = () => {
+    if (!onScreen()) return;
+    render(`
+      <section class="screen approve">
+        ${siteHeader(request.origin)}
+        <h2 class="center-text">${esc(TRESTLY_APPROVAL_TEXT.asks)}…</h2>
+        <p class="muted center-text">Trestly's own code is checking this with the pool. Nothing is signed or sent yet.</p>
+        <div class="center-text"><span class="spinner"></span></div>
+      </section>`, "approve");
+  };
+  checking();
+
+  // the approval: resolves true on Approve, false on Decline
+  const askApproval = (req) => new Promise((resolve) => {
+    ctx.markSending(false);
+    if (!onScreen()) { resolve(false); return; }
+    const blocked = trestlyApprovalBlocked(req.prepared);
+    let armed = false;
+    const rows = trestlyApprovalRows({ method: req.method, prepared: req.prepared, seen: req.seen });
+    const warnings = trestlyApprovalWarnings(req.prepared);
+    const paint = () => {
+      if (!onScreen()) return;
+      render(`
+        <section class="screen approve">
+          ${siteHeader(request.origin)}
+          <p class="muted small center-text">${esc(TRESTLY_APPROVAL_TEXT.asks)}</p>
+          <h2 class="center-text">${esc(trestlyApprovalTitle(req.method, req.prepared))}</h2>
+          ${req.seen ? `<p class="warning-text small">${esc(TRESTLY_APPROVAL_TEXT.requote)}</p>` : ""}
+          <div class="glass list">
+            ${rows.map((r) => `<div class="list-row"><span class="${r.bold ? "strong" : ""}">${esc(r.label)}</span><span class="${r.bold ? "strong" : ""}">${esc(r.value)}</span></div>`).join("")}
+            <div class="list-row stack-tight"><span class="muted small">From</span><span>${esc(connection.accountName)} · Chatting Address</span><span class="mono tiny muted break">${esc(connection.address)}</span></div>
+            <div class="list-row"><span>Network Fee</span><span>${esc(trestlyFeeText(req.prepared))}</span></div>
+          </div>
+          ${warnings.map((w) => `<p class="warning-text small">${ICONS.warning} ${esc(w)}</p>`).join("")}
+          <p class="muted tiny">${esc(trestlyApprovalNote(req.method))}</p>
+          <p class="muted tiny">${esc(TRESTLY_APPROVAL_TEXT.nodes)}</p>
+          <div class="spacer"></div>
+          <div class="approve-buttons">
+            <button id="cancel" class="soft">Decline</button>
+            <button id="ok" ${armed && !blocked ? "" : "disabled"}>Approve</button>
+          </div>
+        </section>`, "approve");
+      $("#cancel").onclick = () => resolve(false);
+      $("#ok").onclick = () => {
+        if (!armed || blocked) return;
+        render(`
+          <section class="screen approve">
+            ${siteHeader(request.origin)}
+            <h2 class="center-text">${esc(trestlyApprovalTitle(req.method, req.prepared))}</h2>
+            <p class="muted center-text">Trestly's code is building, signing and sending it. Keep this window open.</p>
+            <div class="center-text"><span class="spinner"></span></div>
+          </section>`, "approve");
+        resolve(true);
+      };
+    };
+    paint();
+    ctx.armWhenSeen(() => { armed = true; paint(); }, () => { armed = false; paint(); });
+  });
+
+  // claim() can put up another screen (unlock, expired): that one takes over, and this run ends
+  // without answering the site
+  let claimTookOver = false;
+  try {
+    const done = await runTrestlyTrade({
+      method, params,
+      target: { label: "Chatting Address", address: connection.address, spendingIndex: null },
+      askApproval,
+      isClosed: () => closed || !onScreen(),
+      beforeKey: async () => {
+        if (!(await ctx.claim())) { claimTookOver = true; return false; }
+        // from here, closing the window tells the site "it may have gone through"
+        ctx.markSending(true);
+        return true;
+      },
+    });
+    // a swap goes where one of K's own goes (K iOS TrestlyTrade.recordSwap): the address's kUSDT
+    // history, the bell, and Buy/Sell History
+    if (method === "kusdt_swap") {
+      try {
+        const [{ swapRecord }, { noteKusdtSwap }, { recordSiteKusdtSwap }, bell] = await Promise.all([
+          import("../shared/engine/kusdt-trade.js"), import("./swap-kusdt.js"), import("./swaps.js"), import("./bell.js"),
+        ]);
+        const record = swapRecord(done);
+        bell.useAccount(connection.address);
+        noteKusdtSwap({ record, target: { address: connection.address, spendingIndex: null }, owner: connection.address });
+        recordSiteKusdtSwap(record, connection.address, connection.address);
+      } catch { /* the trade stands; only its records are missing */ }
+    }
+    ctx.respond(trestlyTradeResult(done.result));
+  } catch (error) {
+    if (claimTookOver || ctx.isAnswered()) return;
+    if (error?.code === TRESTLY_CODE.rejected) { ctx.reject(); return; }
+    const message = String(error?.message || error);
+    if (error?.maybeSent) {
+      ctx.fail({ code: error.code ?? TRESTLY_CODE.failed, message }, { keepOpen: true });
+      notice("Not confirmed", message);
+      return;
+    }
+    ctx.markSending(false);
+    ctx.fail({ code: Number.isInteger(error?.code) ? error.code : TRESTLY_CODE.failed, message }, { keepOpen: true });
+    notice("This didn't go through", message);
+  }
 }
 
 // --- send Kaspa -------------------------------------------------------------------------------

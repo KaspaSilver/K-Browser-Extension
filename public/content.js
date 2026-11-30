@@ -1,6 +1,7 @@
 // KaPay's bridge between a web page and the extension (the content script's isolated
-// world). It passes window.kachat calls to the background, which knows - from the browser, not
-// from the page - which site is asking, and it tells the page when its connection changes.
+// world). It passes window.kachat calls (and window.kusdt's on Trestly's site) to the background,
+// which knows - from the browser, not from the page - which site is asking, and it tells the page
+// when its connection changes.
 (() => {
   const CHANNEL = "kachat-wallet";
   // `chrome` first: recent Chromium's separate `browser` namespace drops sendResponse answers.
@@ -14,10 +15,18 @@
     // Only the page itself - never a frame posting into it.
     if (event.source !== window || !data || data.channel !== CHANNEL || data.direction !== "to-content") return;
     if (typeof data.id !== "string" || typeof data.method !== "string") return;
-    const params = Array.isArray(data.params) ? data.params.slice(0, 4) : [];
     let reply;
     try {
-      reply = api.runtime.sendMessage({ type: "dapp-request", method: data.method, params });
+      if (data.kusdt === true) {
+        // window.kusdt on Trestly's site: { method, params } with params plain JSON (the worker
+        // checks the origin and the size again)
+        let params = null;
+        try { params = JSON.parse(JSON.stringify(data.params ?? null)); } catch { params = null; }
+        reply = api.runtime.sendMessage({ type: "trestly-request", method: data.method.slice(0, 64), params });
+      } else {
+        const params = Array.isArray(data.params) ? data.params.slice(0, 4) : [];
+        reply = api.runtime.sendMessage({ type: "dapp-request", method: data.method, params });
+      }
     } catch {
       toPage({ id: data.id, error: { code: 4900, message: "K was updated - reload this page." } });
       return;

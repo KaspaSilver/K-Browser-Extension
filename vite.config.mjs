@@ -31,6 +31,8 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         popup: here("popup.html"),
+        // the background worker's offscreen page: the clipboard clear and Trestly's balance reads
+        offscreen: here("offscreen.html"),
         background: here("src/background.js"),
       },
       output: {

@@ -160,7 +160,7 @@ await check("the extension's Swap: Approve armed late and never while blocked, c
   const glue = read("src/swap-kusdt.js");
   assert.match(glue, /const key = unlocked;\n\s+unlocked = null;\n\s+return key && key\.address === target\?\.address \? key\.hex : null;/, "once, for that address only");
   assert.match(glue, /\} finally \{\n\s+unlocked = null;/, "dropped whatever happens");
-  assert.match(glue, /if \(\(await askApproval\(request\)\) !== true \|\| isClosed\(\)\) return false;\n\s+const hex = await secretKeyFor/, "fetched only after Approve");
+  assert.match(glue, /if \(\(await askApproval\(request\)\) !== true \|\| isClosed\(\)\) return false;\n\s+if \(\(await beforeKey\(\)\) !== true \|\| isClosed\(\)\) return false;\n\s+const hex = await secretKeyFor/, "fetched only after Approve (and the approval window's claim)");
 });
 
 await check("Trestly's worker reaches only its API host and the public Kaspa nodes", async () => {

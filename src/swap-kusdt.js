@@ -79,18 +79,33 @@ export function swapTrade() {
  * vault for this one execute. Resolves as createTrestlyTrade's run; throws its TradeError.
  */
 export async function runKusdtSwap({ params, target, askApproval, isClosed }) {
+  return runTrestlyTrade({ method: "kusdt_swap", params, target, native: true, askApproval, isClosed });
+}
+
+/** The trades Trestly's site may ask K for (K iOS TrestlyProvider.tradeMethods). */
+export const SITE_TRADE_METHODS = Object.freeze(["kusdt_swap", "kusdt_addLiquidity", "kusdt_removeLiquidity"]);
+
+/**
+ * One trade on Trestly's pool, from K's own Swap (`native`) or asked by Trestly's site (K iOS
+ * TrestlyProvider.trade, through the approval window): Trestly's code prepares it, `askApproval`
+ * shows it, and only on Approve is the address's key fetched and handed to their `execute`.
+ * `beforeKey()`: a last check right after Approve (the approval window claims the request from
+ * the worker there); false declines, nothing signed.
+ */
+export async function runTrestlyTrade({ method, params, target, native = false, askApproval, isClosed, beforeKey = async () => true }) {
   const t = swapTrade();
   trading = target.address;
   try {
     return await t.run({
-      method: "kusdt_swap",
+      method,
       params,
       target,
-      native: true,
+      native,
       isClosed,
       ask: async (request) => {
         unlocked = null;
         if ((await askApproval(request)) !== true || isClosed()) return false;
+        if ((await beforeKey()) !== true || isClosed()) return false;
         const hex = await secretKeyFor({ spendingIndex: target.spendingIndex ?? null, address: target.address });
         // no key: the trade refuses it itself ("K couldn't unlock this address's key")
         if (hex) unlocked = { address: target.address, hex };

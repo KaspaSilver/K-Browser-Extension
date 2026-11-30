@@ -117,6 +117,27 @@ const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" strok
 const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 const CARD = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>';
 
+/** A kUSDT swap Trestly's site asked K for (K iOS TrestlyTrade.recordSwap): into `main`'s Buy/Sell
+ *  History like one of K's own, once, its Kaspa txid its id. Used by the approval window
+ *  (approve.js), which has no Buy/Sell screen open. */
+export function recordSiteKusdtSwap(record, address, main) {
+  if (!record?.txid || record.amountIn == null || record.amountOut == null || !main) return;
+  const key = `${HISTORY_KEY}:${String(main).toLowerCase()}`;
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem(key) ?? "null") ?? []; } catch { history = []; }
+  if (!Array.isArray(history) || history.some((x) => x?.id === record.txid)) return;
+  const entry = kusdtSwapHistoryEntry({
+    txid: record.txid, bought: record.bought, confirmed: record.confirmed,
+    kasText: typedKas(BigInt(record.bought ? record.amountIn : record.amountOut)),
+    kusdtText: typedKusdt(BigInt(record.bought ? record.amountOut : record.amountIn)),
+    address,
+  });
+  if (!entry) return;
+  history.unshift(entry);
+  history.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  try { localStorage.setItem(key, JSON.stringify(history)); } catch { /* storage blocked */ }
+}
+
 /// Deposit QRs already drawn, by their text (K 01f71184 swapQRCache, K-Desktop 14489c5): the
 /// deposit page is drawn again with every 10 s status check, and each draw made the QR afresh, so it
 /// blinked blank until the new one was ready. Made once, then copied in.
