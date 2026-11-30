@@ -1470,3 +1470,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 
 /* Trestly's Connect: each address's KAS and kUSDT on the right of its row (K iOS TrestlyConnectSheet) */
 .approve .connect-balances { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* the figures are never cut (".list-row .muted" caps grey text at 60% with "…"): the name and
+   address side gives way instead */
+.approve .connect-balances { flex-shrink: 0; }
+.approve .list-row .connect-balances .muted { max-width: none; overflow: visible; text-overflow: clip; }
