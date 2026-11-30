@@ -1467,3 +1467,6 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 /* A Trestly trade's warnings in the approval window (K iOS TrestlyApprovalSheet: orange) */
 .approve .warning-text { color: #ff9f0a; font-weight: 600; display: flex; gap: 6px; align-items: flex-start; }
 .approve .warning-text svg { flex-shrink: 0; width: 16px; height: 16px; margin-top: 1px; }
+
+/* Trestly's Connect: each address's KAS and kUSDT on the right of its row (K iOS TrestlyConnectSheet) */
+.approve .connect-balances { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

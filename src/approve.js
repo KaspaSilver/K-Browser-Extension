@@ -21,7 +21,7 @@ import { approvalTotals, armDelayLeft } from "./site-rules.js";
 import { SEND_FEE_CHANGED } from "./send-coins.js";
 import { carryAccountData } from "./account-data.js";
 import { TRESTLY_CODE, isTrestlySiteOrigin } from "./trestly-site.js";
-import { isQuantumIndex } from "../shared/engine/quantum.js";
+import { formatKusdt } from "../shared/engine/kusdt.js";
 import { ethereumPrivateKey, addressOfKey, parsePermit, signDigest, usdcText } from "./ethereum.js";
 import {
   TRESTLY_APPROVAL_TEXT, trestlyApprovalTitle, trestlyApprovalRows, trestlyFeeText, trestlyApprovalWarnings,
@@ -384,22 +384,52 @@ async function showConnect(request, ctx) {
   // Trestly's site: which address it connects, the Chatting Address or a regular one (owner
   // 2026-11-30: "I should be able to choose the address"); quantum-protected ones can't hold kUSDT
   const picksAddress = isTrestlySiteOrigin(request.origin);
-  const choicesFor = async (accountId) => {
-    if (!picksAddress) return [];
-    const [cached, state] = await Promise.all([wallet.cachedAddresses(accountId).catch(() => null), wallet.spendingState(accountId).catch(() => null)]);
-    const list = cached?.main ? [{ index: null, label: "Chatting Address", address: cached.main }] : [];
-    const hidden = new Set((state?.hidden || []).map(Number));
-    for (const [key, address] of Object.entries(cached?.spending || {})) {
-      const index = Number(key);
-      if (!Number.isInteger(index) || isQuantumIndex(index) || hidden.has(index) || !address) continue;
-      list.push({ index, label: state ? wallet.labelFor(state, index) : `Address #${index}`, address });
+  // As K iOS's Open Trestly (TrestlyConnectSheet, owner 2026-11-20 / 2026-11-30): the Chatting
+  // Address, every address holding kUSDT, every regular address holding KAS (hidden ones too), and
+  // a Fresh Address - each with its KAS and kUSDT. The account open in K is the one whose kUSDT K
+  // knows; another account offers its Chatting Address (switch to it in K for the rest).
+  // { index (null: Chatting), label, address, kasSompi, units, fresh }
+  let choices = [];
+  let choicesLoading = false;
+  let choicesToken = 0;
+  const loadChoices = async (accountId) => {
+    if (!picksAddress) return;
+    const token = ++choicesToken;
+    const current = () => token === choicesToken && chosen === accountId;
+    const cached = await wallet.cachedAddresses(accountId).catch(() => null);
+    choices = cached?.main ? [{ index: null, label: "Chatting Address", address: cached.main, kasSompi: null, units: null }] : [];
+    if (accountId !== view.activeAccountId) {
+      try { const b = await wallet.balancesFor(choices.map((c) => c.address)); if (current() && choices[0]) choices[0].kasSompi = b[choices[0].address] ?? null; } catch { /* "--" */ }
+      if (current()) paint();
+      return;
     }
-    return list.sort((a, b) => (a.index ?? -1) - (b.index ?? -1));
+    choicesLoading = true;
+    if (current()) paint();
+    try {
+      const { kusdtFromChoices, kusdtHoldingsFresh } = await import("./swap-kusdt.js");
+      const { kusdt } = await import("./kusdt.js");
+      const apply = async () => {
+        const list = await kusdtFromChoices().catch(() => null);
+        if (!list || !current()) return;
+        const next = list.map((c) => ({ index: c.spendingIndex ?? null, label: c.label, address: c.address, kasSompi: c.kasSompi ?? null, units: c.units ?? 0n }));
+        // and a fresh regular address, never used, held while this shows (K freshReceiveAddress(for: .trestlyOpen))
+        let fresh = null;
+        try { fresh = kusdt().freshReceive?.({ hold: true }) || null; } catch { fresh = null; }
+        if (fresh?.address && !next.some((c) => c.address === fresh.address)) next.push({ index: fresh.index, label: "Fresh Address", address: fresh.address, kasSompi: 0n, units: 0n, fresh: true });
+        choices = next;
+        if (pickedIndex != null && !choices.some((c) => c.index === pickedIndex)) pickedIndex = null;
+        paint();
+      };
+      // what's known at once, then again once the kUSDT is looked up
+      await apply();
+      await kusdtHoldingsFresh().catch(() => {});
+      await apply();
+    } finally {
+      if (current()) { choicesLoading = false; paint(); }
+    }
   };
-  let choices = await choicesFor(chosen);
   // the address connected before, on the same account; else the Chatting Address
-  let pickedIndex = existing && existing.accountId === chosen && Number.isInteger(existing.spendingIndex)
-    && choices.some((c) => c.index === existing.spendingIndex) ? existing.spendingIndex : null;
+  let pickedIndex = existing && existing.accountId === chosen && Number.isInteger(existing.spendingIndex) ? existing.spendingIndex : null;
   let armed = false;
   let busy = false;
   const paint = () => {
@@ -421,14 +451,19 @@ async function showConnect(request, ctx) {
             </button>`).join("")}
         </div>
         ${picksAddress && choices.length ? `
-          <div class="section-header">Address</div>
+          <div class="section-header">Which address should Trestly use?${choicesLoading ? ' <span class="spinner small-spin"></span>' : ""}</div>
           <div class="glass list" role="radiogroup" aria-label="Address">
             ${choices.map((c) => `
               <button class="list-row" role="radio" data-pick-address="${c.index ?? "main"}" aria-checked="${c.index === pickedIndex}">
                 <span class="source-radio">${c.index === pickedIndex ? ICONS.circleCheck : ICONS.circle}</span>
                 <span class="tx-meta"><span>${esc(c.label)}</span><span class="mono tiny muted">${esc(wallet.shortAddress(c.address))}</span></span>
+                <span class="connect-balances">
+                  <span class="small">${esc(c.kasSompi == null ? "-- KAS" : `${wallet.formatKas(c.kasSompi, 8)} KAS`)}</span>
+                  <span class="muted tiny">${esc(c.units == null ? "-- kUSDT" : formatKusdt(BigInt(c.units)))}</span>
+                </span>
               </button>`).join("")}
           </div>
+          ${choices.length === 1 && chosen !== view.activeAccountId ? '<p class="muted tiny">Switch to this account in K to pick another of its addresses.</p>' : ""}
           <p class="muted tiny">Trestly's swaps, pool and card buy use this address. To change it later, disconnect trestly.io in K's Settings › Connected Sites and connect again.</p>` : ""}
         <p class="error" id="error"></p>
         <div class="spacer"></div>
@@ -441,9 +476,8 @@ async function showConnect(request, ctx) {
       row.onclick = async () => {
         if (chosen === row.dataset.account) return;
         chosen = row.dataset.account;
-        choices = await choicesFor(chosen);
         pickedIndex = null;
-        paint();
+        loadChoices(chosen);
       };
     }
     for (const row of document.querySelectorAll("[data-pick-address]")) {
@@ -462,6 +496,10 @@ async function showConnect(request, ctx) {
         const identity = picksAddress && Number.isInteger(pickedIndex)
           ? await wallet.spendingIdentityFor(chosen, pickedIndex)
           : await wallet.identityFor(chosen);
+        // a Fresh Address goes on the account's list now that it's handed out, waiting off
+        // Manage Addresses until it's paid (K revealFreshReceiveAddress)
+        const pickedChoice = choices.find((c) => c.index === pickedIndex);
+        if (pickedChoice?.fresh && pickedChoice.address === identity.address) await wallet.revealFreshReceiveSlot(pickedIndex, { accountId: chosen });
         // K's Ethereum address: from this account's words at m/44'/60'/0'/0/0, the key dropped at once
         let ethAddress = null;
         if (ethereum) ethAddress = await ethereumAddressOf(chosen);
@@ -482,6 +520,7 @@ async function showConnect(request, ctx) {
     };
   };
   paint();
+  loadChoices(chosen);
   ctx.armWhenSeen(() => { armed = true; paint(); }, () => { armed = false; paint(); });
 }
 

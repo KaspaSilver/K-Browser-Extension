@@ -229,8 +229,15 @@ await check("approvals open in K's toolbar popup over the site's window, a windo
 await check("Trestly's connect picks the address: the Chatting Address or a regular one, never a quantum one; it's kept, derived again and checked (owner 2026-11-30)", () => {
   const connect = approve.slice(approve.indexOf("async function showConnect"), approve.indexOf("async function ethereumAddressOf"));
   assert.match(connect, /const picksAddress = isTrestlySiteOrigin\(request\.origin\);/);
-  assert.match(connect, /if \(!Number\.isInteger\(index\) \|\| isQuantumIndex\(index\) \|\| hidden\.has\(index\) \|\| !address\) continue;/);
-  assert.match(connect, /const list = cached\?\.main \? \[\{ index: null, label: "Chatting Address", address: cached\.main \}\] : \[\];/);
+  // as K iOS's Open Trestly: the Chatting Address, addresses holding kUSDT, regular ones holding
+  // KAS (hidden too, never quantum: kusdtFromChoices), and a Fresh Address - each with KAS and kUSDT
+  assert.match(connect, /const list = await kusdtFromChoices\(\)\.catch\(\(\) => null\);/);
+  assert.match(connect, /try \{ fresh = kusdt\(\)\.freshReceive\?\.\(\{ hold: true \}\) \|\| null; \} catch \{ fresh = null; \}/);
+  assert.match(connect, /next\.push\(\{ index: fresh\.index, label: "Fresh Address", address: fresh\.address, kasSompi: 0n, units: 0n, fresh: true \}\);/);
+  assert.match(connect, /if \(pickedChoice\?\.fresh && pickedChoice\.address === identity\.address\) await wallet\.revealFreshReceiveSlot\(pickedIndex, \{ accountId: chosen \}\);/);
+  assert.match(connect, /c\.kasSompi == null \? "-- KAS" : `\$\{wallet\.formatKas\(c\.kasSompi, 8\)\} KAS`/);
+  assert.match(connect, /c\.units == null \? "-- kUSDT" : formatKusdt\(BigInt\(c\.units\)\)/);
+  assert.match(read("src/swap-kusdt.js"), /if \(r\.quantum \|\| isQuantumIndex\(r\.index\) \|\| !\(r\.balanceSompi > 0n\) \|\| list\.some\(\(c\) => c\.address === r\.address\)\) continue;/);
   assert.match(connect, /\? await wallet\.spendingIdentityFor\(chosen, pickedIndex\)\n\s+: await wallet\.identityFor\(chosen\);/, "derived from the words, not the cache");
   assert.match(connect, /\.\.\.\(picksAddress && Number\.isInteger\(pickedIndex\) \? \{ spendingIndex: pickedIndex \} : \{\}\),/);
   // a picked address doesn't follow Change Chatting Address, and must still derive to itself
