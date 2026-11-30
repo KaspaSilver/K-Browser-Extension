@@ -2282,6 +2282,15 @@ export async function scanIdentityAddresses(start = 0, count = 50) {
 // --- Website connect --------------------------------------------------------------------------
 
 /** The chatting address and public key a website sees for an account. */
+/** A regular spending address of an account, with its public key (Trestly's connect, where the
+ *  address is picked): derived from that account's words, never from a cache. */
+export async function spendingIdentityFor(accountId, index) {
+  if (!Number.isInteger(index) || index < 0 || isQuantumIndex(index)) throw new Error("Only a regular address can be connected here.");
+  const from = await sourceWallet({ kind: "spending", index, accountId });
+  const k = await kaspa();
+  return { address: from.address, publicKey: String(new k.PrivateKey(from.privateKeyHex).toPublicKey().toString()) };
+}
+
 export async function identityFor(accountId) {
   const from = await sourceWallet({ kind: "main", accountId });
   const k = await kaspa();

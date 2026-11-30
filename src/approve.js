@@ -20,7 +20,8 @@ import { SEND_OUTCOME_UNKNOWN } from "../shared/engine/transactions.js";
 import { approvalTotals, armDelayLeft } from "./site-rules.js";
 import { SEND_FEE_CHANGED } from "./send-coins.js";
 import { carryAccountData } from "./account-data.js";
-import { TRESTLY_CODE } from "./trestly-site.js";
+import { TRESTLY_CODE, isTrestlySiteOrigin } from "./trestly-site.js";
+import { isQuantumIndex } from "../shared/engine/quantum.js";
 import { ethereumPrivateKey, addressOfKey, parsePermit, signDigest, usdcText } from "./ethereum.js";
 import {
   TRESTLY_APPROVAL_TEXT, trestlyApprovalTitle, trestlyApprovalRows, trestlyFeeText, trestlyApprovalWarnings,
@@ -107,6 +108,8 @@ export async function followAccount(accountId, identity = null) {
     let changed = false;
     for (const entry of Object.values(all)) {
       if (entry.accountId !== accountId) continue;
+      // a regular address picked for Trestly keeps it: only the chatting address follows the account
+      if (Number.isInteger(entry.spendingIndex)) continue;
       const address = reencodeAddress(current.address, hrp) || current.address;
       if (entry.address !== address || entry.publicKey !== current.publicKey) {
         entry.address = address;
@@ -378,6 +381,25 @@ async function showConnect(request, ctx) {
   // the account already connected here, else the one open in K
   const existing = (await connections())[request.origin];
   let chosen = ethereum && existing && rows.some((r) => r.id === existing.accountId) ? existing.accountId : view.activeAccountId;
+  // Trestly's site: which address it connects, the Chatting Address or a regular one (owner
+  // 2026-11-30: "I should be able to choose the address"); quantum-protected ones can't hold kUSDT
+  const picksAddress = isTrestlySiteOrigin(request.origin);
+  const choicesFor = async (accountId) => {
+    if (!picksAddress) return [];
+    const [cached, state] = await Promise.all([wallet.cachedAddresses(accountId).catch(() => null), wallet.spendingState(accountId).catch(() => null)]);
+    const list = cached?.main ? [{ index: null, label: "Chatting Address", address: cached.main }] : [];
+    const hidden = new Set((state?.hidden || []).map(Number));
+    for (const [key, address] of Object.entries(cached?.spending || {})) {
+      const index = Number(key);
+      if (!Number.isInteger(index) || isQuantumIndex(index) || hidden.has(index) || !address) continue;
+      list.push({ index, label: state ? wallet.labelFor(state, index) : `Address #${index}`, address });
+    }
+    return list.sort((a, b) => (a.index ?? -1) - (b.index ?? -1));
+  };
+  let choices = await choicesFor(chosen);
+  // the address connected before, on the same account; else the Chatting Address
+  let pickedIndex = existing && existing.accountId === chosen && Number.isInteger(existing.spendingIndex)
+    && choices.some((c) => c.index === existing.spendingIndex) ? existing.spendingIndex : null;
   let armed = false;
   let busy = false;
   const paint = () => {
@@ -387,8 +409,10 @@ async function showConnect(request, ctx) {
         ${siteHeader(request.origin)}
         <h2 class="center-text">${ethereum ? "Use K for the card buy?" : "Connect to this site?"}</h2>
         <p class="muted small center-text">${ethereum
-          ? "Trestly's buy page will see this account's Ethereum address, where the card's USDC lands, and its chatting address. K signs only the bridge's USDC permit there, and only after you approve it here. K sends no Ethereum transaction."
-          : "It will see this account's chatting address and balance, and it can ask you to send Kaspa or sign messages. Nothing is sent or signed without your approval here."}</p>
+          ? "Trestly's buy page will see this account's Ethereum address, where the card's USDC lands, and the Kaspa address you pick, where the kUSDT lands. K signs only the bridge's USDC permit there, and only after you approve it here. K sends no Ethereum transaction."
+          : picksAddress
+            ? "Trestly will see the address you pick and its KAS and kUSDT. It can ask K to swap or use its pool, and each one opens K for your approval."
+            : "It will see this account's chatting address and balance, and it can ask you to send Kaspa or sign messages. Nothing is sent or signed without your approval here."}</p>
         <div class="glass list" role="radiogroup" aria-label="Account">
           ${rows.map((row) => `
             <button class="list-row" role="radio" data-account="${esc(row.id)}" aria-checked="${row.id === chosen}">
@@ -396,6 +420,16 @@ async function showConnect(request, ctx) {
               <span class="tx-meta"><span>${esc(row.name)}</span><span class="mono tiny muted">${esc(row.address ? wallet.shortAddress(row.address) : "")}</span></span>
             </button>`).join("")}
         </div>
+        ${picksAddress && choices.length ? `
+          <div class="section-header">Address</div>
+          <div class="glass list" role="radiogroup" aria-label="Address">
+            ${choices.map((c) => `
+              <button class="list-row" role="radio" data-pick-address="${c.index ?? "main"}" aria-checked="${c.index === pickedIndex}">
+                <span class="source-radio">${c.index === pickedIndex ? ICONS.circleCheck : ICONS.circle}</span>
+                <span class="tx-meta"><span>${esc(c.label)}</span><span class="mono tiny muted">${esc(wallet.shortAddress(c.address))}</span></span>
+              </button>`).join("")}
+          </div>
+          <p class="muted tiny">Trestly's swaps, pool and card buy use this address. To change it later, disconnect trestly.io in K's Settings › Connected Sites and connect again.</p>` : ""}
         <p class="error" id="error"></p>
         <div class="spacer"></div>
         <div class="approve-buttons">
@@ -403,7 +437,18 @@ async function showConnect(request, ctx) {
           <button id="ok" ${armed && !busy ? "" : "disabled"}>${busy ? '<span class="spinner"></span>' : "Connect"}</button>
         </div>
       </section>`, "approve");
-    for (const row of document.querySelectorAll("[data-account]")) row.onclick = () => { chosen = row.dataset.account; paint(); };
+    for (const row of document.querySelectorAll("[data-account]")) {
+      row.onclick = async () => {
+        if (chosen === row.dataset.account) return;
+        chosen = row.dataset.account;
+        choices = await choicesFor(chosen);
+        pickedIndex = null;
+        paint();
+      };
+    }
+    for (const row of document.querySelectorAll("[data-pick-address]")) {
+      row.onclick = () => { pickedIndex = row.dataset.pickAddress === "main" ? null : Number(row.dataset.pickAddress); paint(); };
+    }
     $("#cancel").onclick = ctx.reject;
     $("#ok").onclick = async () => {
       if (!armed || busy) return;
@@ -413,13 +458,17 @@ async function showConnect(request, ctx) {
       if (!(await ctx.claim())) return;
       try {
         const account = rows.find((r) => r.id === chosen);
-        const identity = await wallet.identityFor(chosen);
+        // the picked regular address, derived again from the account's words (never the cache)
+        const identity = picksAddress && Number.isInteger(pickedIndex)
+          ? await wallet.spendingIdentityFor(chosen, pickedIndex)
+          : await wallet.identityFor(chosen);
         // K's Ethereum address: from this account's words at m/44'/60'/0'/0/0, the key dropped at once
         let ethAddress = null;
         if (ethereum) ethAddress = await ethereumAddressOf(chosen);
         const all = await connections();
         all[request.origin] = {
           accountId: chosen, accountName: account?.name || "", address: identity.address, publicKey: identity.publicKey, connectedAt: Date.now(),
+          ...(picksAddress && Number.isInteger(pickedIndex) ? { spendingIndex: pickedIndex } : {}),
           ...(ethAddress ? { ethAddress } : {}),
         };
         await setLocal(CONNECTIONS_KEY, all);
@@ -453,16 +502,22 @@ async function connectionFor(request, reject) {
   // The address and key the request will really use: the account's chatting address now. A
   // connection still on an older one is brought up to date first (audit EXT-001).
   const identity = await followAccount(connection.accountId);
-  return {
-    ...connection,
-    address: identity.address,
-    publicKey: identity.publicKey,
-    accountName: view.accounts.find((a) => a.id === connection.accountId)?.name || connection.accountName,
-  };
+  const accountName = view.accounts.find((a) => a.id === connection.accountId)?.name || connection.accountName;
+  // A regular address picked for Trestly: derived again, and it must still be the one the site has.
+  if (Number.isInteger(connection.spendingIndex)) {
+    const own = await wallet.spendingIdentityFor(connection.accountId, connection.spendingIndex).catch(() => null);
+    if (!own || own.address !== connection.address) { toast("The connected address isn't this account's any more. Connect again."); reject(); return null; }
+    const state = await wallet.spendingState(connection.accountId).catch(() => null);
+    return {
+      ...connection, address: own.address, publicKey: own.publicKey, main: identity.address, accountName,
+      addressLabel: state ? wallet.labelFor(state, connection.spendingIndex) : `Address #${connection.spendingIndex}`,
+    };
+  }
+  return { ...connection, address: identity.address, publicKey: identity.publicKey, main: identity.address, spendingIndex: null, accountName, addressLabel: "Chatting Address" };
 }
 
 // --- a trade Trestly's site asked for (K iOS TrestlyProvider.trade / TrestlyApprovalSheet) -------
-// The connected account's Chatting Address trades: Trestly's own pinned code prepares it (nothing
+// The connected address trades (the Chatting Address or the regular one picked at Connect): Trestly's own pinned code prepares it (nothing
 // signed), this window shows it, and only on Approve - once the worker still holds the request and
 // K is unlocked - is that one address's key handed to their `execute`. A pool that moved to a worse
 // quote asks again. One that may have gone out without an answer says so, with only Close.
@@ -495,11 +550,12 @@ async function showTrestlyTradeApproval(request, ctx) {
   const { runTrestlyTrade } = await import("./swap-kusdt.js");
   const { syncKusdtAccount, kusdtAccount } = await import("./kusdt.js");
   await syncKusdtAccount();
-  if (kusdtAccount() !== connection.address) {
-    ctx.fail({ code: TRESTLY_CODE.unauthorized, message: "The connected address isn't this account's Chatting Address any more. Connect again." }, { keepOpen: true });
-    notice("Connect again", "The connected address isn't this account's Chatting Address any more. Disconnect the site and connect it again.");
+  if (kusdtAccount() !== connection.main) {
+    ctx.fail({ code: TRESTLY_CODE.unauthorized, message: "The connected account isn't the one open in K. Connect again." }, { keepOpen: true });
+    notice("Connect again", "The connected account isn't the one open in K. Disconnect the site in Settings › Connected Sites and connect it again.");
     return;
   }
+  const target = { label: connection.addressLabel, address: connection.address, spendingIndex: connection.spendingIndex };
   const checking = () => {
     if (!onScreen()) return;
     render(`
@@ -530,7 +586,7 @@ async function showTrestlyTradeApproval(request, ctx) {
           ${req.seen ? `<p class="warning-text small">${esc(TRESTLY_APPROVAL_TEXT.requote)}</p>` : ""}
           <div class="glass list">
             ${rows.map((r) => `<div class="list-row"><span class="${r.bold ? "strong" : ""}">${esc(r.label)}</span><span class="${r.bold ? "strong" : ""}">${esc(r.value)}</span></div>`).join("")}
-            <div class="list-row stack-tight"><span class="muted small">From</span><span>${esc(connection.accountName)} · Chatting Address</span><span class="mono tiny muted break">${esc(connection.address)}</span></div>
+            <div class="list-row stack-tight"><span class="muted small">From</span><span>${esc(connection.accountName)} · ${esc(connection.addressLabel)}</span><span class="mono tiny muted break">${esc(connection.address)}</span></div>
             <div class="list-row"><span>Network Fee</span><span>${esc(trestlyFeeText(req.prepared))}</span></div>
           </div>
           ${warnings.map((w) => `<p class="warning-text small">${ICONS.warning} ${esc(w)}</p>`).join("")}
@@ -565,7 +621,7 @@ async function showTrestlyTradeApproval(request, ctx) {
   try {
     const done = await runTrestlyTrade({
       method, params,
-      target: { label: "Chatting Address", address: connection.address, spendingIndex: null },
+      target,
       askApproval,
       isClosed: () => closed || !onScreen(),
       beforeKey: async () => {
@@ -583,9 +639,9 @@ async function showTrestlyTradeApproval(request, ctx) {
           import("../shared/engine/kusdt-trade.js"), import("./swap-kusdt.js"), import("./swaps.js"), import("./bell.js"),
         ]);
         const record = swapRecord(done);
-        bell.useAccount(connection.address);
-        noteKusdtSwap({ record, target: { address: connection.address, spendingIndex: null }, owner: connection.address });
-        recordSiteKusdtSwap(record, connection.address, connection.address);
+        bell.useAccount(connection.main);
+        noteKusdtSwap({ record, target, owner: connection.main });
+        recordSiteKusdtSwap(record, connection.address, connection.main);
       } catch { /* the trade stands; only its records are missing */ }
     }
     ctx.respond(trestlyTradeResult(done.result));
@@ -636,7 +692,7 @@ async function showEthPermitApproval(request, ctx) {
         <p class="muted small center-text">One signature lets Trestly's bridge take up to this much USDC from K's Ethereum address and deposit it to Kaspa as kUSDT. No ETH is needed, and no Kaspa leaves your wallet.</p>
         <div class="glass list">
           <div class="list-row"><span>Up to</span><span class="strong">${esc(usdcText(permit.valueUnits))}</span></div>
-          <div class="list-row stack-tight"><span class="muted small">kUSDT lands on</span><span>${esc(connection.accountName)} · Chatting Address</span><span class="mono tiny muted break">${esc(connection.address)}</span></div>
+          <div class="list-row stack-tight"><span class="muted small">kUSDT lands on</span><span>${esc(connection.accountName)} · ${esc(connection.addressLabel)}</span><span class="mono tiny muted break">${esc(connection.address)}</span></div>
           <div class="list-row"><span>Ends</span><span>${esc(ends)}</span></div>
           <div class="list-row stack-tight"><span class="muted small">Bridge</span><span class="mono tiny break">${esc(permit.spender)}</span></div>
           <div class="list-row stack-tight"><span class="muted small">From K's Ethereum address</span><span class="mono tiny muted break">${esc(ethAddress)}</span></div>

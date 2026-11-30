@@ -156,8 +156,8 @@ await check("a trade: the connected account must be the open one; the key only a
   const screen = approve.slice(approve.indexOf("async function showTrestlyTradeApproval"), approve.indexOf("// --- send Kaspa ---"));
   assert.match(approve, /if \(request\.kind === "trestlyTrade"\) return showTrestlyTradeApproval\(request, ctx\);/);
   assert.match(screen, /if \(view\.activeAccountId !== connection\.accountId\) \{/);
-  assert.match(screen, /if \(kusdtAccount\(\) !== connection\.address\) \{/);
-  assert.match(screen, /target: \{ label: "Chatting Address", address: connection\.address, spendingIndex: null \},/);
+  assert.match(screen, /if \(kusdtAccount\(\) !== connection\.main\) \{/);
+  assert.match(screen, /const target = \{ label: connection\.addressLabel, address: connection\.address, spendingIndex: connection\.spendingIndex \};/);
   assert.match(screen, /beforeKey: async \(\) => \{\n\s+if \(!\(await ctx\.claim\(\)\)\) \{ claimTookOver = true; return false; \}\n\s+\/\/ from here, closing the window tells the site "it may have gone through"\n\s+ctx\.markSending\(true\);/);
   assert.match(screen, /<button id="ok" \$\{armed && !blocked \? "" : "disabled"\}>Approve<\/button>/, "armed late, never while blocked");
   assert.match(screen, /ctx\.armWhenSeen\(\(\) => \{ armed = true; paint\(\); \}, \(\) => \{ armed = false; paint\(\); \}\);/);
@@ -168,8 +168,8 @@ await check("a trade: the connected account must be the open one; the key only a
 });
 
 await check("a site swap is recorded like K's own: the kUSDT history, the bell, Buy/Sell History", () => {
-  assert.match(approve, /noteKusdtSwap\(\{ record, target: \{ address: connection\.address, spendingIndex: null \}, owner: connection\.address \}\);/);
-  assert.match(approve, /recordSiteKusdtSwap\(record, connection\.address, connection\.address\);/);
+  assert.match(approve, /noteKusdtSwap\(\{ record, target, owner: connection\.main \}\);/);
+  assert.match(approve, /recordSiteKusdtSwap\(record, connection\.address, connection\.main\);/);
   assert.match(read("src/swaps.js"), /export function recordSiteKusdtSwap\(record, address, main\) \{/);
 });
 
@@ -224,6 +224,19 @@ await check("approvals open in K's toolbar popup over the site's window, a windo
   assert.match(approve, /ext\.runtime\.connect\(\{ name: `approval:\$\{id\}` \}\);/);
   assert.match(background, /port\.onDisconnect\.addListener\(\(\) => \{\n\s+if \(entry\.port === port\) settle\(entry, entry\.sending \? maybeSent\(\) : rejected\(\)\);/);
   assert.match(background, /setTimeout\(\(\) => \{ if \(!entry\.port && !entry\.done\) settle\(entry, rejected\(\)\); \}, POPUP_LOAD_MS\);/);
+});
+
+await check("Trestly's connect picks the address: the Chatting Address or a regular one, never a quantum one; it's kept, derived again and checked (owner 2026-11-30)", () => {
+  const connect = approve.slice(approve.indexOf("async function showConnect"), approve.indexOf("async function ethereumAddressOf"));
+  assert.match(connect, /const picksAddress = isTrestlySiteOrigin\(request\.origin\);/);
+  assert.match(connect, /if \(!Number\.isInteger\(index\) \|\| isQuantumIndex\(index\) \|\| hidden\.has\(index\) \|\| !address\) continue;/);
+  assert.match(connect, /const list = cached\?\.main \? \[\{ index: null, label: "Chatting Address", address: cached\.main \}\] : \[\];/);
+  assert.match(connect, /\? await wallet\.spendingIdentityFor\(chosen, pickedIndex\)\n\s+: await wallet\.identityFor\(chosen\);/, "derived from the words, not the cache");
+  assert.match(connect, /\.\.\.\(picksAddress && Number\.isInteger\(pickedIndex\) \? \{ spendingIndex: pickedIndex \} : \{\}\),/);
+  // a picked address doesn't follow Change Chatting Address, and must still derive to itself
+  assert.match(approve, /if \(Number\.isInteger\(entry\.spendingIndex\)\) continue;/);
+  assert.match(approve, /if \(!own \|\| own\.address !== connection\.address\) \{ toast\(/);
+  assert.match(read("src/wallet.js"), /if \(!Number\.isInteger\(index\) \|\| index < 0 \|\| isQuantumIndex\(index\)\) throw new Error\("Only a regular address can be connected here\."\);/);
 });
 
 await check("the offscreen page is built, with both its jobs", () => {
