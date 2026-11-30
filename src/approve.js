@@ -21,6 +21,7 @@ import { approvalTotals, armDelayLeft } from "./site-rules.js";
 import { SEND_FEE_CHANGED } from "./send-coins.js";
 import { carryAccountData } from "./account-data.js";
 import { TRESTLY_CODE } from "./trestly-site.js";
+import { ethereumPrivateKey, addressOfKey, parsePermit, signDigest, usdcText } from "./ethereum.js";
 import {
   TRESTLY_APPROVAL_TEXT, trestlyApprovalTitle, trestlyApprovalRows, trestlyFeeText, trestlyApprovalWarnings,
   trestlyApprovalNote, trestlyApprovalBlocked, trestlyTradeResult,
@@ -272,6 +273,8 @@ export async function showApproval(id) {
     if (request.kind === "sendKaspa") return showSendApproval(request, ctx);
     if (request.kind === "signMessage") return showSignApproval(request, ctx);
     if (request.kind === "trestlyTrade") return showTrestlyTradeApproval(request, ctx);
+    if (request.kind === "ethConnect") return showConnect(request, ctx);
+    if (request.kind === "ethPermit") return showEthPermitApproval(request, ctx);
     return reject();
   };
 
@@ -363,13 +366,18 @@ function showApprovalUnlock(request, onUnlocked, reject) {
 // --- connect ----------------------------------------------------------------------------------
 
 async function showConnect(request, ctx) {
+  // Trestly's buy page asking for K's Ethereum address (K iOS bc0e6ba9): the same Connect, saying
+  // what it's for, and the account's Ethereum address joins its connection
+  const ethereum = request.kind === "ethConnect";
   const view = await vault.readAccounts();
   const rows = await Promise.all(view.accounts.map(async (account) => ({
     ...account,
     address: (await wallet.cachedAddresses(account.id))?.main || null,
   })));
   const onScreen = ctx.screen();
-  let chosen = view.activeAccountId;
+  // the account already connected here, else the one open in K
+  const existing = (await connections())[request.origin];
+  let chosen = ethereum && existing && rows.some((r) => r.id === existing.accountId) ? existing.accountId : view.activeAccountId;
   let armed = false;
   let busy = false;
   const paint = () => {
@@ -377,8 +385,10 @@ async function showConnect(request, ctx) {
     render(`
       <section class="screen approve">
         ${siteHeader(request.origin)}
-        <h2 class="center-text">Connect to this site?</h2>
-        <p class="muted small center-text">It will see this account's chatting address and balance, and it can ask you to send Kaspa or sign messages. Nothing is sent or signed without your approval here.</p>
+        <h2 class="center-text">${ethereum ? "Use K for the card buy?" : "Connect to this site?"}</h2>
+        <p class="muted small center-text">${ethereum
+          ? "Trestly's buy page will see this account's Ethereum address, where the card's USDC lands, and its chatting address. K signs only the bridge's USDC permit there, and only after you approve it here. K sends no Ethereum transaction."
+          : "It will see this account's chatting address and balance, and it can ask you to send Kaspa or sign messages. Nothing is sent or signed without your approval here."}</p>
         <div class="glass list" role="radiogroup" aria-label="Account">
           ${rows.map((row) => `
             <button class="list-row" role="radio" data-account="${esc(row.id)}" aria-checked="${row.id === chosen}">
@@ -404,10 +414,16 @@ async function showConnect(request, ctx) {
       try {
         const account = rows.find((r) => r.id === chosen);
         const identity = await wallet.identityFor(chosen);
+        // K's Ethereum address: from this account's words at m/44'/60'/0'/0/0, the key dropped at once
+        let ethAddress = null;
+        if (ethereum) ethAddress = await ethereumAddressOf(chosen);
         const all = await connections();
-        all[request.origin] = { accountId: chosen, accountName: account?.name || "", address: identity.address, publicKey: identity.publicKey, connectedAt: Date.now() };
+        all[request.origin] = {
+          accountId: chosen, accountName: account?.name || "", address: identity.address, publicKey: identity.publicKey, connectedAt: Date.now(),
+          ...(ethAddress ? { ethAddress } : {}),
+        };
         await setLocal(CONNECTIONS_KEY, all);
-        ctx.respond([identity.address]);
+        ctx.respond(ethereum ? [ethAddress] : [identity.address]);
       } catch (error) {
         busy = false;
         paint();
@@ -418,6 +434,15 @@ async function showConnect(request, ctx) {
   };
   paint();
   ctx.armWhenSeen(() => { armed = true; paint(); }, () => { armed = false; paint(); });
+}
+
+/** The Ethereum address of an account's words (m/44'/60'/0'/0/0, with its passphrase). Throws
+ *  when the account has no words on this device. */
+async function ethereumAddressOf(accountId) {
+  const secrets = await vault.accountSecretsById(accountId);
+  if (!secrets?.mnemonic) throw new Error("This account has no 12 or 24 words in K, so it has no Ethereum address.");
+  const key = ethereumPrivateKey(secrets.mnemonic, secrets.passphrase || "");
+  try { return addressOfKey(key); } finally { key.fill(0); }
 }
 
 async function connectionFor(request, reject) {
@@ -577,6 +602,80 @@ async function showTrestlyTradeApproval(request, ctx) {
     ctx.fail({ code: Number.isInteger(error?.code) ? error.code : TRESTLY_CODE.failed, message }, { keepOpen: true });
     notice("This didn't go through", message);
   }
+}
+
+// --- the card buy's USDC permit (K iOS bc0e6ba9 CardBuySignSheet) -----------------------------
+// "Approve the Bridge": what the permit lets Trestly's bridge take from K's Ethereum address, where
+// the kUSDT lands, when the permit ends, and the bridge's whole address (K can't check it: Trestly
+// names it from fee caps the permit doesn't carry). Checked again here; signed only on Approve,
+// with the connected account's own key, which must still make the address the page was given.
+
+async function showEthPermitApproval(request, ctx) {
+  const connection = await connectionFor(request, ctx.reject);
+  if (!connection) return;
+  const [ethAddress, typed] = request.params;
+  const onScreen = ctx.screen();
+  let permit;
+  try {
+    if (String(connection.ethAddress || "").toLowerCase() !== String(ethAddress).toLowerCase()) throw new Error("K's Ethereum address for this site changed. Connect again.");
+    permit = parsePermit([ethAddress, typed], ethAddress);
+  } catch (error) {
+    ctx.fail({ code: TRESTLY_CODE.invalid, message: String(error?.message || error) }, { keepOpen: true });
+    showNotice(request, "K won't sign this", String(error?.message || error));
+    return;
+  }
+  const ends = new Date(permit.deadline).toLocaleString(undefined, { hour: "numeric", minute: "2-digit", month: "short", day: "numeric" });
+  let armed = false;
+  let busy = false;
+  const paint = (error = "") => {
+    if (!onScreen()) return;
+    render(`
+      <section class="screen approve">
+        ${siteHeader(request.origin)}
+        <h2 class="center-text">Approve the Bridge</h2>
+        <p class="muted small center-text">One signature lets Trestly's bridge take up to this much USDC from K's Ethereum address and deposit it to Kaspa as kUSDT. No ETH is needed, and no Kaspa leaves your wallet.</p>
+        <div class="glass list">
+          <div class="list-row"><span>Up to</span><span class="strong">${esc(usdcText(permit.valueUnits))}</span></div>
+          <div class="list-row stack-tight"><span class="muted small">kUSDT lands on</span><span>${esc(connection.accountName)} · Chatting Address</span><span class="mono tiny muted break">${esc(connection.address)}</span></div>
+          <div class="list-row"><span>Ends</span><span>${esc(ends)}</span></div>
+          <div class="list-row stack-tight"><span class="muted small">Bridge</span><span class="mono tiny break">${esc(permit.spender)}</span></div>
+          <div class="list-row stack-tight"><span class="muted small">From K's Ethereum address</span><span class="mono tiny muted break">${esc(ethAddress)}</span></div>
+        </div>
+        <p class="muted tiny">K's Ethereum address comes from this account's words, as any Ethereum wallet would make it.</p>
+        ${error ? `<p class="error">${esc(error)}</p>` : ""}
+        <div class="spacer"></div>
+        <div class="approve-buttons">
+          <button id="cancel" class="soft" ${busy ? "disabled" : ""}>Decline</button>
+          <button id="ok" ${armed && !busy ? "" : "disabled"}>${busy ? '<span class="spinner"></span>' : "Approve"}</button>
+        </div>
+      </section>`, "approve");
+    $("#cancel").onclick = ctx.reject;
+    $("#ok").onclick = async () => {
+      if (!armed || busy) return;
+      busy = true;
+      paint();
+      // still waiting in the worker, K unlocked and signed in, the site still connected
+      if (!(await ctx.claim())) return;
+      let key = null;
+      try {
+        // the permit as it is now (its deadline may have passed while the popup waited)
+        const fresh = parsePermit([ethAddress, typed], ethAddress);
+        const secrets = await vault.accountSecretsById(connection.accountId);
+        if (!secrets?.mnemonic) throw new Error("K couldn't read this account's words.");
+        key = ethereumPrivateKey(secrets.mnemonic, secrets.passphrase || "");
+        // the key must still make the address the page was given
+        if (addressOfKey(key).toLowerCase() !== String(ethAddress).toLowerCase()) throw new Error("K's Ethereum address changed. Connect again on the site.");
+        ctx.respond(signDigest(fresh.digest, key));
+      } catch (error) {
+        busy = false;
+        paint(String(error?.message || error));
+      } finally {
+        key?.fill(0);
+      }
+    };
+  };
+  paint();
+  ctx.armWhenSeen(() => { armed = true; paint(); }, () => { armed = false; paint(); });
 }
 
 // --- send Kaspa -------------------------------------------------------------------------------

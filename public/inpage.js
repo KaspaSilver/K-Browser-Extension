@@ -122,4 +122,76 @@
   window.addEventListener("kusdt:requestProvider", announce);
   announce();
   try { window.dispatchEvent(new Event("kusdt#initialized")); } catch { /* nothing to tell */ }
+
+  // --- K's Ethereum address for Trestly's card buy (K iOS bc0e6ba9 CardBuyEthereumProvider) ---
+  // On trestly.io only (Trestly sells by card on mainnet): announced the standard way (EIP-6963) as
+  // "K", never as window.ethereum, so a MetaMask in this browser stays as it is. It answers the
+  // account, the chain (Ethereum mainnet) and eth_signTypedData_v4 for one thing only - the bridge's
+  // USDC permit from K's own address - which K shows before anything is signed. Everything else is
+  // refused (K sends no Ethereum transaction). Params: plain JSON of at most 16384 characters.
+  if (window.location.origin !== "https://trestly.io") return;
+  const ethInfo = Object.freeze({
+    uuid: (globalThis.crypto?.randomUUID?.() || `${Date.now()}-k`),
+    name: "K",
+    icon: INFO.icon,
+    rdns: "com.kachat.wallet",
+  });
+  const ethListeners = Object.create(null);
+  const ethSend = (method, params) => new Promise((resolve, reject) => {
+    const id = `${Date.now()}-${nextId++}`;
+    pending.set(id, { resolve, reject: (error) => reject(fail(error?.code ?? -32603, error?.message || "Request failed.")) });
+    window.postMessage({ channel: CHANNEL, direction: "to-content", id, eth: true, method, params }, window.location.origin);
+  });
+  const ethProvider = Object.freeze({
+    isKaChat: true,
+    request(args) {
+      if (!args || typeof args !== "object" || typeof args.method !== "string" || args.method.length > 64) {
+        return Promise.reject(fail(-32602, "Expected { method, params }."));
+      }
+      let text;
+      try { text = JSON.stringify(args.params === undefined ? null : args.params); } catch { return Promise.reject(fail(-32602, "Params must be JSON.")); }
+      if (text !== undefined && text.length > 16384) return Promise.reject(fail(-32602, "Params are too long."));
+      return ethSend(args.method, text === undefined ? null : JSON.parse(text));
+    },
+    on(event, handler) { if (typeof handler === "function") (ethListeners[event] ||= new Set()).add(handler); return ethProvider; },
+    removeListener(event, handler) { ethListeners[event]?.delete(handler); return ethProvider; },
+    off(event, handler) { ethListeners[event]?.delete(handler); return ethProvider; },
+  });
+  const ethDetail = Object.freeze({ info: ethInfo, provider: ethProvider });
+  const ethAnnounce = () => {
+    try { window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: ethDetail })); } catch { /* nothing to tell */ }
+  };
+  window.addEventListener("eip6963:requestProvider", ethAnnounce);
+  ethAnnounce();
+
+  // The card order's session, so K can check the permit against what the order costs (K iOS
+  // CardBuyTracker.knownOrderDollars): the one the page saves when the order is made, the one it
+  // marks paid, and the one it puts in its address once the payment went through.
+  const report = (session, paid) => {
+    if (typeof session === "string" && /^[A-Za-z0-9_-]{6,200}$/.test(session)) {
+      ethSend("k_session", { session, paid: Boolean(paid) }).catch(() => {});
+    }
+  };
+  const fromUrl = (url) => { try { report(new URL(url, window.location.href).searchParams.get("session"), true); } catch { /* not a URL */ } };
+  try {
+    fromUrl(window.location.href);
+    for (const name of ["pushState", "replaceState"]) {
+      const original = history[name];
+      history[name] = function (state, title, url) {
+        const result = original.apply(this, arguments);
+        if (url != null) fromUrl(String(url));
+        return result;
+      };
+    }
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      const result = setItem.apply(this, arguments);
+      if (key === "kusdt.web.buy.last") {
+        try { report(JSON.parse(value).session, false); } catch { /* not the page's record */ }
+      } else if (typeof key === "string" && key.startsWith("kusdt.web.buy.paid:")) {
+        report(key.slice("kusdt.web.buy.paid:".length), true);
+      }
+      return result;
+    };
+  } catch { /* the permit is still checked, only without the order's amount */ }
 })();

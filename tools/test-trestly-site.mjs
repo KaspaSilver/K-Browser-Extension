@@ -46,7 +46,10 @@ function runInpage(origin) {
   };
   class Ev { constructor(type) { this.type = type; } }
   class CustomEv extends Ev { constructor(type, init) { super(type); this.detail = init?.detail; } }
-  const context = vm.createContext({ window: win, Event: Ev, CustomEvent: CustomEv, Error, Promise, JSON, Object, Map, Set, Date, String, console });
+  win.location.href = `${origin}/buy`;
+  const history = { pushState() {}, replaceState() {} };
+  class Storage { setItem() {} }
+  const context = vm.createContext({ window: win, Event: Ev, CustomEvent: CustomEv, Error, Promise, JSON, Object, Map, Set, Date, String, Boolean, URL, console, history, Storage, globalThis: {} });
   vm.runInContext(inpage, context);
   return { win, posted, events, handlers };
 }

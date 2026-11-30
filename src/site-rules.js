@@ -38,7 +38,8 @@ export function claimDecision({ entry, unlocked, loggedOut, connected = true }) 
   if (!entry || entry.done) return { ok: false, reason: "expired" };
   if (loggedOut) return { ok: false, reason: "signedOut" };
   if (!unlocked) return { ok: false, reason: "locked" };
-  if (entry.kind !== "connect" && !connected) return { ok: false, reason: "disconnected" };
+  // connecting (K's Kaspa address, or its Ethereum one on Trestly's buy page) needs no connection yet
+  if (entry.kind !== "connect" && entry.kind !== "ethConnect" && !connected) return { ok: false, reason: "disconnected" };
   return { ok: true };
 }
 

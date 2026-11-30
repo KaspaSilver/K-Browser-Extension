@@ -18,6 +18,7 @@ import {
   isTrestlySiteOrigin, TRESTLY_SITE_METHODS, TRESTLY_TRADE_METHODS, TRESTLY_CODE, TRESTLY_TEXT,
   trestlyNetworkName, trestlyParams, switchNetworkAnswer,
 } from "./trestly-site.js";
+import { parsePermit, permitCapUnits, smallUint, ETH_CHAIN_ID, PERMIT_TEXT } from "./ethereum.js";
 import {
   rejected, maybeSent, approvalAnswer, claimDecision, sitePriorityFee, cooldownLeft,
   connectionChangeEvents, networkSwitchEvents, openStateEvents,
@@ -303,6 +304,99 @@ async function handleTrestlyRequest(method, rawParams, origin, windowId = null) 
   }
 }
 
+// --- K's Ethereum address on Trestly's buy page (K iOS bc0e6ba9 CardBuyEthereumProvider) -------
+// Trestly sells USDC by card into the buyer's own Ethereum address, which signs one USDC permit
+// for Trestly's bridge (src/ethereum.js). K is that wallet on https://trestly.io, mainnet only:
+// the address (from the account's words, m/44'/60'/0'/0/0) after K's Connect window says so, the
+// chain, and the permit - checked field by field here, against the order's amount when Trestly
+// says it, then shown in K's popup and signed only on Approve. Everything else is 4200.
+const ETH_ORIGIN = "https://trestly.io";
+const ETH_CODE = Object.freeze({ rejected: 4001, unauthorized: 4100, unsupported: 4200, unknownChain: 4902, invalid: -32602, failed: -32603 });
+const CARD_SESSIONS_KEY = "kachat.trestlyCardSessions"; // tabId -> the card order's session (storage.session)
+
+/** The card order as Trestly's site says it, through the tab (content.js), when the page reported
+ *  its session: `{ dollars, mismatch }` - its amount (null until known), and whether its kUSDT goes
+ *  to an address other than the connected one. Null when there's no order to ask about. */
+async function cardOrder(tabId, kaspaAddress) {
+  if (tabId == null) return null;
+  const sessions = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
+  const session = sessions[tabId]?.session;
+  if (!session) return null;
+  let answer = null;
+  try { answer = await ext.tabs.sendMessage(tabId, { type: "trestly-order", session }); } catch { answer = null; }
+  if (!answer) return null;
+  const mismatch = Boolean(answer.kaspaAddress) && String(answer.kaspaAddress).toLowerCase() !== String(kaspaAddress).toLowerCase();
+  const dollars = Number(answer.dollars);
+  return { dollars: Number.isFinite(dollars) && dollars > 0 && dollars <= 1_000_000 ? dollars : null, mismatch };
+}
+
+// The page reports its order's session several times in a row (saved, then paid): one write at a
+// time, and a paid order still on its way isn't swapped for a new one nobody has paid (K iOS
+// CardBuyTracker.follow).
+let cardSessionsChain = Promise.resolve();
+function noteCardSession(tabId, session, paid) {
+  cardSessionsChain = cardSessionsChain.then(async () => {
+    const all = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
+    const current = all[tabId];
+    if (current?.session === session) {
+      if (!paid || current.paid) return;
+    } else if (current?.paid && !paid) {
+      return;
+    }
+    all[tabId] = { session, paid: Boolean(paid) || Boolean(current?.session === session && current.paid) };
+    await ext.storage.session.set({ [CARD_SESSIONS_KEY]: all });
+  }).catch(() => {});
+  return cardSessionsChain;
+}
+
+async function handleTrestlyEthRequest(method, params, origin, windowId = null, tabId = null) {
+  if (origin !== ETH_ORIGIN) return trestlyError(ETH_CODE.unauthorized, TRESTLY_TEXT.notThisSite);
+  if (await onTestnet()) return trestlyError(ETH_CODE.unauthorized, "K's card buy is on mainnet only. Switch K to mainnet in Settings.");
+  const text = (() => { try { return JSON.stringify(params ?? null); } catch { return null; } })();
+  if (text == null || text.length > 16384) return trestlyError(ETH_CODE.invalid, "Params must be JSON of at most 16384 characters.");
+  const { connection, open } = await siteConnection(origin);
+  const ethAddress = open ? connection.ethAddress || null : null;
+  switch (method) {
+    case "eth_requestAccounts":
+      if (ethAddress) return { result: [ethAddress] };
+      return openApproval(origin, "ethConnect", [], windowId);
+    case "eth_accounts":
+      return { result: ethAddress ? [ethAddress] : [] };
+    case "eth_chainId":
+      return { result: `0x${ETH_CHAIN_ID.toString(16)}` };
+    case "net_version":
+      return { result: String(ETH_CHAIN_ID) };
+    case "wallet_switchEthereumChain": {
+      const asked = Array.isArray(params) ? params[0]?.chainId : null;
+      if (smallUint(asked) !== BigInt(ETH_CHAIN_ID)) return trestlyError(ETH_CODE.unknownChain, "K's Ethereum address is on Ethereum only.");
+      return { result: null };
+    }
+    case "k_session": {
+      const session = params?.session;
+      if (tabId != null && typeof session === "string" && /^[A-Za-z0-9_-]{6,200}$/.test(session)) {
+        await noteCardSession(tabId, session, params?.paid === true);
+      }
+      return { result: null };
+    }
+    case "eth_signTypedData_v4": {
+      if (!ethAddress) return trestlyError(ETH_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+      let permit;
+      try { permit = parsePermit(params, ethAddress); } catch (error) { return trestlyError(ETH_CODE.invalid, String(error?.message || error)); }
+      // Never more than the order paid for (K iOS audit 2026-11-27 L2). Not refused when it isn't
+      // known yet: the page asks for the permit before the card is charged, maybe before the order
+      // is saved. The popup shows the amount and the spender before anything is signed.
+      const order = await cardOrder(tabId, connection.address);
+      // an order whose kUSDT Trestly says goes somewhere else: K won't sign for it (review 2026-11-30)
+      if (order?.mismatch) return trestlyError(ETH_CODE.invalid, PERMIT_TEXT.otherAddress);
+      const cap = permitCapUnits(order?.dollars ?? null);
+      if (cap != null && permit.valueUnits > cap) return trestlyError(ETH_CODE.invalid, PERMIT_TEXT.moreThanOrder);
+      return openApproval(origin, "ethPermit", [ethAddress, params[1]], windowId);
+    }
+    default:
+      return trestlyError(ETH_CODE.unsupported, "K signs only the bridge's USDC permit here.");
+  }
+}
+
 // The offscreen page (offscreen.html): one per extension, opened for the clipboard clear or for
 // Trestly's balance reads, and closed once neither needs it - Trestly's after 3 quiet minutes.
 const OFFSCREEN_IDLE_MS = 180_000;
@@ -383,6 +477,16 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!method || method.length > 64) { sendResponse(trestlyError(TRESTLY_CODE.invalid, TRESTLY_TEXT.expectedParams)); return false; }
       handleTrestlyRequest(method, message.params ?? null, origin, sender?.tab?.windowId ?? null)
         .then(sendResponse, () => sendResponse(trestlyError(TRESTLY_CODE.failed, "K hit an error.")));
+      return true;
+    }
+    case "trestly-eth-request": {
+      rememberSiteTab(sender).catch(() => {});
+      const origin = siteOrigin(sender);
+      if (!origin) { sendResponse(trestlyError(ETH_CODE.unauthorized, TRESTLY_TEXT.notThisSite)); return false; }
+      const method = String(message.method || "");
+      if (!method || method.length > 64) { sendResponse(trestlyError(ETH_CODE.invalid, TRESTLY_TEXT.expectedParams)); return false; }
+      handleTrestlyEthRequest(method, message.params ?? null, origin, sender?.tab?.windowId ?? null, sender?.tab?.id ?? null)
+        .then(sendResponse, () => sendResponse(trestlyError(ETH_CODE.failed, "K hit an error.")));
       return true;
     }
     case "dapp-request": {
@@ -516,6 +620,11 @@ async function rememberSiteTab(sender) {
 }
 
 ext.tabs?.onRemoved?.addListener((tabId) => {
+  ext.storage.session.get(CARD_SESSIONS_KEY).then((got) => {
+    const all = got?.[CARD_SESSIONS_KEY];
+    if (all && tabId in all) { delete all[tabId]; return ext.storage.session.set({ [CARD_SESSIONS_KEY]: all }); }
+    return null;
+  }).catch(() => {});
   updateSiteTabs((map) => {
     if (!(tabId in map)) return false;
     delete map[tabId];
