@@ -21,6 +21,7 @@
 // none -, Storage and Nextcloud) are left out. "App Settings" - the gear on the accounts screen -
 // keeps only the pages that need no account, as on iOS.
 
+import { appVersionLabel, appVersionText } from "./version.js";
 import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import { ext, tellBackground } from "./browser.js";
@@ -222,7 +223,7 @@ async function showAbout({ onBack }) {
   const created = account?.createdAt
     ? new Date(account.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
     : "";
-  const version = ext?.runtime?.getManifest?.().version || "";
+  const version = appVersionText();
   render(`
     ${navHeader({ title: "About" })}
     <section class="screen settings">

@@ -12,6 +12,7 @@
 // The first account also sets the wallet password (the vault); later accounts are added to the
 // unlocked vault.
 
+import { appVersionLabel, appVersionText } from "./version.js";
 import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import { ext, getLocal, setLocal, removeLocal } from "./browser.js";
@@ -86,8 +87,8 @@ function wordmarkHtml(tagline = K_MOTTO, { compact = false } = {}) {
 }
 
 export async function showWelcome() {
-  // The same version Settings > About shows (the manifest's).
-  const appVersion = ext?.runtime?.getManifest?.().version || "";
+  // The same version Settings > About shows, with the build (K-Desktop "K 5.4 (385)")
+  const appVersion = appVersionLabel();
   // Saved accounts are listed only while the vault is open - names never sit unencrypted.
   let saved = [];
   if ((await vault.hasVault()) && (await vault.isUnlocked())) {
@@ -125,7 +126,7 @@ export async function showWelcome() {
         <button id="import" class="secondary">${ICONS.download}<span>Import Existing Account</span></button>
         <button id="advanced" class="ghost advanced-create">Advanced: Create with a Passphrase</button>
       </div>
-      ${appVersion ? `<p class="onboard-version">Version ${esc(appVersion)}</p>` : ""}
+      ${appVersion ? `<p class="onboard-version">${esc(appVersion)}</p>` : ""}
     </section>`, "accounts");
   $("#app-settings").onclick = () => goSettings({ appSettings: true, onBack: showWelcome });
   $("#create").onclick = createAccount;
@@ -1046,6 +1047,7 @@ export function showUnlock() {
         <div class="buttons"><button id="unlock" type="submit">Unlock</button></div>
         <button class="ghost" type="button" id="forgot">Forgot password?</button>
       </form>
+      ${appVersionLabel() ? `<p class="onboard-version">${esc(appVersionLabel())}</p>` : ""}
     </section>`, "unlock");
   $("#form").onsubmit = async (event) => {
     event.preventDefault();
