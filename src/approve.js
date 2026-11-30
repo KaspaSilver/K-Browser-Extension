@@ -161,8 +161,10 @@ function showSignedOut(request, reject) {
       <h2 class="center-text">Sign in to K first</h2>
       <p class="muted center-text">You're logged out of K. Open K, choose your account, then try again on the site.</p>
       <div class="spacer"></div>
-      <button id="open">Open K</button>
-      <button id="cancel" class="soft">Cancel</button>
+      <div class="screen-actions">
+        <button id="open">Open K</button>
+        <button id="cancel" class="soft">Cancel</button>
+      </div>
     </section>`, "approve");
   $("#open").onclick = async () => { await ext.tabs.create({ url: ext.runtime.getURL("popup.html?view=tab") }); reject(); };
   $("#cancel").onclick = reject;
@@ -319,8 +321,10 @@ export async function showApproval(id) {
         <h2 class="center-text">Set up K first</h2>
         <p class="muted center-text">This site wants to connect, but there is no wallet in this browser yet. Create or import an account in K, then try again on the site.</p>
         <div class="spacer"></div>
-        <button id="setup">Open K</button>
-        <button id="cancel" class="soft">Cancel</button>
+        <div class="screen-actions">
+          <button id="setup">Open K</button>
+          <button id="cancel" class="soft">Cancel</button>
+        </div>
       </section>`, "approve");
     $("#setup").onclick = async () => { await ext.tabs.create({ url: ext.runtime.getURL("popup.html?view=tab") }); reject(); };
     $("#cancel").onclick = reject;
