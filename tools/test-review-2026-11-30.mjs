@@ -21,9 +21,8 @@ const bell = read("src/bell.js");
 const manage = read("src/manage.js");
 const swaps = read("src/swaps.js");
 
-check("a picked slot is checked again under the lock: Receive picks again, a payout or card buy says it changed", () => {
+check("a picked slot is checked again under the lock: Receive picks again, a swap payout says it changed", () => {
   assert.match(wallet, /if \(picked && \(\(picked\.pastEnd && index <= state\.maxIndex\) \|\| reservedIn\(state, accountId, \{ except: picked\.except \?\? null \}\)\.has\(index\)\)\) return null;/);
-  assert.match(wallet, /revealWaitingSlot\(account\.id, index, \{ picked: \{ pastEnd: true, except: purpose \} \}\)\) === null\) throw await changed\(\);/);
   assert.match(wallet, /if \(index <= now\.maxIndex \|\| reserved\.has\(index\)\) \{ taken = true; return; \}/);
   assert.match(wallet, /if \(taken\) throw await changed\(\);/);
   assert.match(wallet, /for \(let attempt = 0; attempt < 3; attempt \+= 1\) \{\n\s+const index = await lowestUnusedRegularIndex\(account\);/);

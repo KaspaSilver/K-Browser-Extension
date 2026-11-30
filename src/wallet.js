@@ -1749,14 +1749,6 @@ export const PAYOUT_CHANGED = "PAYOUT_CHANGED";
 /** A swap whose payout isn't the address it previewed (K e0ecf6ec SwapService.executeSwap). */
 export const PAYOUT_UNSET_MESSAGE = "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.";
 
-/** The debit card buy's Fresh Address (K e0ecf6ec holdFreshRegularIndex(.cardBuy)): as
- *  nextSwapPayoutAddress, held under its own purpose so a swap shown meanwhile can't show it too.
- *  Let go with releaseFreshSlot(FRESH_SLOT_PURPOSE.cardBuy) when its sheet closes. */
-export async function nextCardBuyAddress({ skip = [] } = {}) {
-  const { account } = await activeState();
-  return verifiedFreshRegularSlot(account, { skip, purpose: FRESH_SLOT_PURPOSE.cardBuy });
-}
-
 /** Reserves the legacy slot a swap was just made for. -> { index, address }.
  *  `shown`: the payout the screen showed, `{ index, address }` from nextSwapPayoutAddress (or just
  *  an address, or null: the next slot, checked on chain now). When it isn't free any more (another
@@ -1767,12 +1759,6 @@ export async function nextCardBuyAddress({ skip = [] } = {}) {
 export async function reserveSwapPayoutAddress(shown = null, { skip = [] } = {}) {
   return reserveFreshPayout(shown, { skip, purpose: FRESH_SLOT_PURPOSE.swapPayout });
 }
-/** The debit card buy's address once it's handed out (K 09c9e601): as reserveSwapPayoutAddress,
- *  but it waits off Manage Addresses until it's paid, and is never handed out again. */
-export async function reserveCardBuyAddress(shown = null, { skip = [] } = {}) {
-  return reserveFreshPayout(shown, { skip, purpose: FRESH_SLOT_PURPOSE.cardBuy });
-}
-
 async function reserveFreshPayout(shown, { skip = [], purpose }) {
   const { account, state } = await editableState();
   const picked = shown && typeof shown === "object" ? shown : null;
@@ -1807,26 +1793,20 @@ async function reserveFreshPayout(shown, { skip = [], purpose }) {
     }
     ({ index, address } = next);
   }
-  if (purpose === FRESH_SLOT_PURPOSE.cardBuy) {
-    // revealed, so it's watched and in kUSDT's lookups, but off Manage Addresses until it's paid
-    // (K 09c9e601 revealFreshReceiveAddress)
-    if ((await revealWaitingSlot(account.id, index, { picked: { pastEnd: true, except: purpose } })) === null) throw await changed();
-  } else {
-    let taken = false;
-    await withSpendingLock(account.id, async () => {
-      const now = await spendingState(account.id);
-      const reserved = reservedIn(now, account.id, { except: purpose });
-      // handed out by another window while this one checked it (its holds aren't visible here,
-      // what it revealed is): refused, nothing written (K-Desktop re-checks before its write)
-      if (index <= now.maxIndex || reserved.has(index)) { taken = true; return; }
-      const hidden = new Set(now.hidden.filter((i) => i !== index));
-      // slots passed over that are handed out elsewhere (Receive's pointer, another screen's hold)
-      // are revealed hidden, never listed empty (K e0ecf6ec extendRegularChain)
-      for (let n = now.maxIndex + 1; n < index; n += 1) if (reserved.has(n)) hidden.add(n);
-      await writeSpendingState(account.id, { maxIndex: Math.max(now.maxIndex, index), hidden: [...hidden] });
-    });
-    if (taken) throw await changed();
-  }
+  let taken = false;
+  await withSpendingLock(account.id, async () => {
+    const now = await spendingState(account.id);
+    const reserved = reservedIn(now, account.id, { except: purpose });
+    // handed out by another window while this one checked it (its holds aren't visible here,
+    // what it revealed is): refused, nothing written (K-Desktop re-checks before its write)
+    if (index <= now.maxIndex || reserved.has(index)) { taken = true; return; }
+    const hidden = new Set(now.hidden.filter((i) => i !== index));
+    // slots passed over that are handed out elsewhere (Receive's pointer, another screen's hold)
+    // are revealed hidden, never listed empty (K e0ecf6ec extendRegularChain)
+    for (let n = now.maxIndex + 1; n < index; n += 1) if (reserved.has(n)) hidden.add(n);
+    await writeSpendingState(account.id, { maxIndex: Math.max(now.maxIndex, index), hidden: [...hidden] });
+  });
+  if (taken) throw await changed();
   // revealed: past the chain's end no more, so no longer held
   freshSlotHolds.release(account.id, purpose);
   await cacheSpendingAddress(account.id, index, address);

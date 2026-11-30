@@ -40,7 +40,6 @@ export const SWAP_GUARD_TEXT = Object.freeze({
   // the payout isn't the address the swap previewed (K e0ecf6ec SwapService.executeSwap)
   payoutUnset: "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.",
   // the card buy's address isn't this account's (K e0ecf6ec isOwnRegularAddress)
-  cardBuyNotOwn: "This address isn't one of this account's addresses, so K won't buy to it. Pick another address.",
   // a locked send's address isn't the one its index derives now (K-Desktop 6dfa609 L7)
   lockedSourceNotInAccount: "This address isn't part of the account you're signed in to.",
   // K's send of the deposit that the network took without answering (K-Desktop caf31b5 #2)
@@ -229,11 +228,9 @@ export const BUY_KUSDT_HOW_TEXT = Object.freeze({
   kaspaTitle: "Pay with Kaspa",
   kaspaSubtitle: "From one of your addresses. The kUSDT lands on that same address.",
   cardTitle: "Pay with Debit Card",
-  cardSubtitle: "Pay by card. The kUSDT lands on one of your addresses.",
+  cardSubtitle: "Pay by card on Trestly's site.",
   // the Buy sheet's Buy kUSDT row where the card is offered
   sheetSubtitleWithCard: "Pay with Kaspa or a debit card. The kUSDT lands on one of your addresses.",
-  // the kUSDT-only card purchase (K BuyKaspaView(kusdtOnly:))
-  cardBuyTitle: "Buy kUSDT",
 });
 
 /** Buy kUSDT's first step: the choice where the card is offered, else the Kaspa address step. */
@@ -246,7 +243,3 @@ export function buyKusdtRowSubtitle(cardOffered = false) {
   return cardOffered ? BUY_KUSDT_HOW_TEXT.sheetSubtitleWithCard : SELL_FROM_TEXT.buyKusdtRowSubtitle;
 }
 
-/** The card purchase's title: Buy kUSDT when only kUSDT is bought, else Buy Kaspa. */
-export function cardBuyTitle(kusdtOnly = false) {
-  return kusdtOnly ? BUY_KUSDT_HOW_TEXT.cardBuyTitle : "Buy Kaspa";
-}

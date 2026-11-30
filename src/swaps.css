@@ -44,6 +44,3 @@
 /* Buy kUSDT's "How do you want to pay?" (K 7dcef32f): the card row's icon. */
 .swap-how-card { display: inline-grid; place-items: center; border-radius: 0; }
 
-/* Buy Kaspa with Debit Card's first step (K 09c9e601 BuyKaspaView.addressStep). */
-.swap-card-buy { padding-bottom: 8px; }
-.swap-card-buy .swap-mono { text-align: left; }

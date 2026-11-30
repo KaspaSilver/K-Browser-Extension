@@ -41,25 +41,9 @@ check("Buy: Crypto, Debit Card on mainnet, Buy kUSDT on every network (K 09c9e60
   assert.match(buy, /offersKusdt \? \{ label: SELL_FROM_TEXT\.buyKusdtRowTitle, subtitle: buyKusdtRowSubtitle\(cardBuyOffered\(\)\), icon: kusdtCoinIconHtml\(20\), onClick: \(\) => openBuySell\("buyKusdtHow"\) \} : null,/);
 });
 
-check("Debit Card: where the kUSDT lands, a regular slot reserved, copied, then Trestly's /buy in a new tab", () => {
-  assert.match(buy, /stepQuestionHtml\("Where should your kUSDT land\?"\)/);
-  assert.match(buy, /title: cardBuyTitle\(kusdtOnly\)/, "Buy kUSDT when only kUSDT is bought (K 7dcef32f)");
-  assert.match(buy, /\{ id: "card-buy-fresh", title: "Fresh Address", on: st\.useFresh \}/);
-  assert.match(buy, /\{ id: "card-buy-choose", title: "Choose an Address", on: !st\.useFresh \}/);
-  // Choose an Address: any regular address, the Chatting Address too; never a quantum one (K 09c9e601)
-  assert.match(buy, /excludeQuantum: true,/);
-  // the fresh one: the next LEGACY address, never a quantum one and never one holding kUSDT
-  // (K-Desktop 76d4a7f), held for the card buy while shown and let go on close; the slot shown is
-  // the one reserved (K e0ecf6ec)
-  assert.match(buy, /st\.fresh = await wallet\.nextCardBuyAddress\(\{ skip: kusdtListedIndices\(\) \}\);/);
-  assert.match(buy, /const reserved = await wallet\.reserveCardBuyAddress\(st\.fresh, \{ skip: kusdtListedIndices\(\) \}\);/);
-  assert.match(buy, /onClose: \(\) => \{ try \{ wallet\.releaseFreshSlot\(wallet\.FRESH_SLOT_PURPOSE\.cardBuy, accountId\); \}/);
-  assert.match(buy, /if \(\(await vault\.readAccounts\(\)\)\.activeAccountId !== accountId\) \{ handle\.close\(\); return; \}/, "an account switch meanwhile does nothing");
-  // only this account's address (K e0ecf6ec isOwnRegularAddress)
-  assert.match(buy, /if \(!isOwnRegularAddress\(\{ address, spendingIndex: index, chatting: owner, derivedAddress \}\)\) \{\n\s+toast\(SWAP_GUARD_TEXT\.cardBuyNotOwn\);/);
-  const copy = buy.indexOf("navigator.clipboard.writeText(address)");
-  const open = buy.indexOf("ext.tabs.create({ url: trestlyBuyUrl() })");
-  assert.ok(copy > 0 && open > copy, "copied before the tab opens");
+check("Debit Card: Trestly's buy page in a new tab, no address step of K's (owner 2026-11-30: the extension is already in the browser)", () => {
+  assert.match(buy, /export async function openDebitCardBuy\(\) \{\n\s+await ext\.tabs\.create\(\{ url: trestlyBuyUrl\(\) \}\);\n\}/);
+  assert.doesNotMatch(buy, /Where should your kUSDT land\?|nextCardBuyAddress|reserveCardBuyAddress|clipboard/);
   assert.match(buy, /return u\.protocol === "https:" \? `\$\{u\.origin\}\/buy` : "https:\/\/trestly\.io\/buy";/, "only an https site");
 });
 

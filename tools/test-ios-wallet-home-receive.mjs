@@ -157,8 +157,8 @@ await check("wallet.js: a fresh receive address waits off the list and is never 
   assert.match(wallet, /if \(purpose\) freshSlotHolds\.hold\(account\.id, purpose, index\);\n\s+\/\/ history, or a balance/, "held while its check runs");
   assert.match(wallet, /export async function nextSwapPayoutAddress\(\{ skip = \[\] \} = \{\}\)/);
   assert.match(wallet, /export async function reserveSwapPayoutAddress\(shown = null, \{ skip = \[\] \} = \{\}\)/);
-  assert.match(wallet, /export async function nextCardBuyAddress\(\{ skip = \[\] \} = \{\}\)/);
-  assert.match(wallet, /export async function reserveCardBuyAddress\(shown = null, \{ skip = \[\] \} = \{\}\)/);
+  // the debit card buy opens Trestly's site and asks for no address here (owner 2026-11-30)
+  assert.doesNotMatch(wallet, /CardBuyAddress/);
   assert.match(wallet, /return saveSpendingState\(account\.id, \{ hidden: revealedSpendingIndices\(state\)\.filter\(\(i\) => !keep\.has\(Number\(i\)\)\), receiveWaiting: \[\] \}\);/, "Hide All forgets the waiting ones");
   assert.match(wallet, /const released = await releaseFundedWaitingSlots\(account\.id,/);
 });

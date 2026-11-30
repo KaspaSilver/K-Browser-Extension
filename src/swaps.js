@@ -1575,8 +1575,8 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         state.flowPath.push({ kind: "buyKusdt" });
         paint();
       } else if (kusdtPay.dataset.swapKusdtPay === "card" && cardBuyOffered()) {
-        // the card purchase, kUSDT only (K openKusdtCardBuy); this choice stays under it
-        openDebitCardBuy({ kusdtOnly: true, stack: true });
+        // the card purchase (K openKusdtCardBuy): Trestly's buy page in a new tab (owner 2026-11-30)
+        openDebitCardBuy();
       }
       return;
     }

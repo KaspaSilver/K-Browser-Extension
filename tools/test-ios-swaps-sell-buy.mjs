@@ -95,7 +95,6 @@ await check("K's words, exactly", () => {
   assert.equal(SF.BUY_KUSDT_HOW_TEXT.kaspaTitle, "Pay with Kaspa");
   assert.equal(SF.BUY_KUSDT_HOW_TEXT.cardTitle, "Pay with Debit Card");
   assert.equal(SF.SWAP_GUARD_TEXT.payoutUnset, "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.");
-  assert.equal(SF.SWAP_GUARD_TEXT.cardBuyNotOwn, "This address isn't one of this account's addresses, so K won't buy to it. Pick another address.");
   assert.equal(SF.SWAP_GUARD_TEXT.lockedSourceNotInAccount, "This address isn't part of the account you're signed in to.");
 });
 
@@ -149,13 +148,12 @@ await check("Buy Kaspa with kUSDT: none held blocks once known; the where step p
   assert.equal(SF.kusdtHoldingPick({ choices, pickedAddress: "kaspa:qa1" }), null, "the picked one holds some");
 });
 
-await check("Buy kUSDT's first step, the Buy sheet's row, the card's title (K 7dcef32f)", () => {
+await check("Buy kUSDT's first step, the Buy sheet's row, the card's row (K 7dcef32f; Trestly's site, owner 2026-11-30)", () => {
   assert.equal(SF.buyKusdtFirstStep(true), "buyKusdtHow");
   assert.equal(SF.buyKusdtFirstStep(false), "buyKusdt");
   assert.equal(SF.buyKusdtRowSubtitle(true), "Pay with Kaspa or a debit card. The kUSDT lands on one of your addresses.");
   assert.equal(SF.buyKusdtRowSubtitle(false), "Pay with Kaspa from one of your addresses. The kUSDT lands on that address.");
-  assert.equal(SF.cardBuyTitle(true), "Buy kUSDT");
-  assert.equal(SF.cardBuyTitle(false), "Buy Kaspa");
+  assert.equal(SF.BUY_KUSDT_HOW_TEXT.cardSubtitle, "Pay by card on Trestly's site.");
 });
 
 await check("the engine's deposit helpers: ChangeNOW's fromAmount, the send recorded (K-Desktop caf31b5 #5, #2)", () => {
@@ -219,9 +217,8 @@ await check("Buy kUSDT: how to pay where the card is offered, then the address s
   assert.match(swaps, /case "buyKusdtHow": return buyKusdtHowHtml\(\);/);
   assert.match(swaps, /\$\{cardBuyOffered\(\) \? row\("card", BUY_KUSDT_HOW_TEXT\.cardTitle/);
   assert.match(swaps, /state\.flowPath\.push\(\{ kind: "buyKusdt" \}\);/);
-  assert.match(swaps, /openDebitCardBuy\(\{ kusdtOnly: true, stack: true \}\);/);
+  assert.match(swaps, /openDebitCardBuy\(\);/);
   assert.match(swaps, /const pick = defaultSellPick\(\{ anyCoin, target: kusdtTarget\(\), picked: state\.kusdtFromPickedByPerson, choices, kept: KAS_KEPT_FOR_BUY \}\);/);
-  assert.match(buy, /title: cardBuyTitle\(kusdtOnly\), leading: "Cancel", full: true, stack,/);
 });
 
 await check("Buy Kaspa with kUSDT: none held turns Buy off with the note and Buy kUSDT; the where step never blocks", () => {
