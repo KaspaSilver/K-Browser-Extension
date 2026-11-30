@@ -76,8 +76,8 @@ export function cooldownLeft(rejectedAt, now) {
 }
 
 // The approval window's Connect / Sign / Approve wait until the screen has been visible this long
-// (audit 2026-11-07): a window that opens under a click the site timed can't take it as a yes.
-export const APPROVE_ARM_MS = 500;
+// (audit 2026-11-07; 1 s since audit 2026-11-30, the popup opens at a known spot): a window that opens under a click the site timed can't take it as a yes.
+export const APPROVE_ARM_MS = 1000;
 
 /** Milliseconds until a screen shown at `shownAt` arms; null while the window is hidden. */
 export function armDelayLeft({ visibleSince, shownAt, now, ms = APPROVE_ARM_MS }) {

@@ -537,7 +537,7 @@ export function showSend(opts) {
         if (applyRequestLink(text)) return;
         setRecipientText(text);
       } catch {
-        toast("Clipboard unavailable - paste with ⌘V instead.");
+        toast("Clipboard unavailable - paste with ⌘V or Ctrl+V instead.");
       }
     };
     step.body.querySelector("#scan").onclick = async () => {

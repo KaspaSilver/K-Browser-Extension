@@ -326,7 +326,7 @@ export function openKusdtSend({ startFrom = null, recipient = null, recipientNam
       go(skipsFrom() ? "amount" : "from");
     };
     step.body.querySelector("#paste").onclick = async () => {
-      try { setRecipientText((await navigator.clipboard.readText()).trim()); } catch { toast("Clipboard unavailable - paste with ⌘V instead."); }
+      try { setRecipientText((await navigator.clipboard.readText()).trim()); } catch { toast("Clipboard unavailable - paste with ⌘V or Ctrl+V instead."); }
     };
     step.body.querySelector("#scan").onclick = async () => {
       const code = await scanQr({ title: "Scan QR Code", hint: "Point camera at a Kaspa address QR code" });

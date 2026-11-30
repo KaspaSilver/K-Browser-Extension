@@ -275,7 +275,7 @@ export function showColdSend(opts) {
       try {
         setRecipientText((await navigator.clipboard.readText()).trim());
       } catch {
-        toast("Clipboard unavailable - paste with ⌘V instead.");
+        toast("Clipboard unavailable - paste with ⌘V or Ctrl+V instead.");
       }
     };
     step.body.querySelector("#scan").onclick = async () => {

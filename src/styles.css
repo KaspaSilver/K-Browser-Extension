@@ -1484,9 +1484,12 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 body.tab #app:has(> .screen > .spacer) { height: calc(100vh - 48px - var(--dock-h, 0px)); }
 #app:has(> .screen > .spacer) > .screen { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
 #app:has(> .screen > .spacer) > .screen > * { flex-shrink: 0; }
-.screen > .spacer + * { position: sticky; bottom: 0; z-index: 2; background: var(--bg); padding: 10px 0 18px; margin-top: -10px; }
+.screen > .spacer + * { position: sticky; bottom: 0; z-index: 2; }
+.screen > .spacer + :not(button) { background: var(--bg); padding: 10px 0 18px; margin-top: -10px; }
+/* A lone button keeps its own colour: the page colour goes round it as a shadow instead. */
+.screen > .spacer + button { bottom: 18px; box-shadow: 0 0 0 10px var(--bg), 0 20px 0 10px var(--bg); }
 .screen-actions { display: flex; flex-direction: column; gap: 10px; }
 /* In a panel (Buy/Sell's steps and the like), a step's last big button stays in view while the step
    scrolls above it, on the panel's own colour. */
-.panel-body button.big:last-child { position: sticky; bottom: 12px; z-index: 2; box-shadow: 0 0 0 12px #1c1c1e, 0 -18px 18px 6px #1c1c1e; }
+.panel-body button.big:last-child, .panel-body .swap-agreements > button.big { position: sticky; bottom: 12px; z-index: 2; box-shadow: 0 0 0 12px #1c1c1e, 0 -18px 18px 6px #1c1c1e; }
 

@@ -25,6 +25,9 @@ import { holdingIdFor } from "../shared/ui/kusdt-wallet.js";
 let trade = null;
 let unlocked = null;  // { address, hex }: the key for the trade that was just approved
 let trading = "";     // the address whose trade is running (the coins it spends are held there)
+/** How long a trade waits for the node to drop coins a send or trade of K's just spent, polling. */
+export const HELD_WAIT_MS = 20_000;
+const HELD_POLL_MS = 1_500;
 
 function tradeDeps() {
   return {
@@ -36,7 +39,17 @@ function tradeDeps() {
     // every window's holds are read first, for coinsInUse right after
     outpointsOf: async (address) => {
       await wallet.refreshCoinHolds();
-      return wallet.outpointsAt(address);
+      let keys = await wallet.outpointsAt(address);
+      // A trade or send from here just went out: its coins are held, and the node lists them until
+      // it takes the transaction. Trestly's "add only Kaspa" asks for the pool deposit right after
+      // its swap (owner 2026-11-30: "it fails the first time and then I have to try again"), so
+      // the node gets a moment to drop them before the held coins refuse the trade.
+      for (let waited = 0; coinsInUseReason(keys) && waited < HELD_WAIT_MS; waited += HELD_POLL_MS) {
+        await new Promise((resolve) => setTimeout(resolve, HELD_POLL_MS));
+        await wallet.refreshCoinHolds();
+        keys = await wallet.outpointsAt(address);
+      }
+      return keys;
     },
     // Trestly's code picks its own coins: a trade from an address where one of K's sends still
     // needs a listed coin is refused, nothing sent (K-Desktop 522623c, audit 2026-11-25 #31). The

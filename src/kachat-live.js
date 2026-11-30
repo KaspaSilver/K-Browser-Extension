@@ -2327,7 +2327,7 @@ function openTransferSheet(info) {
           next();
         };
         step.body.querySelector("#paste").onclick = async () => {
-          try { setText((await navigator.clipboard.readText()).split("?")[0]); } catch { toast("Clipboard unavailable - paste with ⌘V instead."); }
+          try { setText((await navigator.clipboard.readText()).split("?")[0]); } catch { toast("Clipboard unavailable - paste with ⌘V or Ctrl+V instead."); }
         };
         step.body.querySelector("#scan").onclick = async () => {
           const code = await scanQr({ title: "Scan QR Code", hint: "Point camera at a Kaspa address QR code" });

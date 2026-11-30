@@ -31,7 +31,8 @@ check("the engine names a listed coin a send holds; free coins pass", () => {
 check("Swap's trade reads every window's holds, says \"held\" (no KaPost words) and runs in the send queue", () => {
   const src = read("src/swap-kusdt.js");
   assert.match(src, /import \{ coinsInUseReason, enqueueSend \} from "\.\.\/shared\/engine\/transactions\.js";/);
-  assert.match(src, /outpointsOf: async \(address\) => \{\n\s+await wallet\.refreshCoinHolds\(\);\n\s+return wallet\.outpointsAt\(address\);/);
+  // every window's holds first; then (release audit 2026-11-30) a short wait for just-spent coins
+  assert.match(src, /outpointsOf: async \(address\) => \{\n\s+await wallet\.refreshCoinHolds\(\);\n\s+let keys = await wallet\.outpointsAt\(address\);/);
   assert.match(src, /coinsInUse: \(keys\) => \(coinsInUseReason\(keys\) \? "held" : null\)/);
   assert.match(src, /queue: enqueueSend,/);
   assert.match(read("src/wallet.js"), /export async function refreshCoinHolds\(\) \{\n\s+try \{ await currentHolds\(\); \}/);

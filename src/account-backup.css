@@ -32,6 +32,10 @@
 /* --- the steps: a bar with Close, a scrolling body, the buttons kept at the bottom --------------- */
 body:has(.backup-screen) { height: 600px; min-height: 0; overflow: hidden; }
 body.tab:has(.backup-screen) { height: 100vh; }
+/* The bar and the steps share the popup's height, so Start Backup / Continue is never below the fold. */
+#app:has(> .backup-screen) { flex: none; height: calc(600px - var(--dock-h, 0px)); min-height: 0; }
+body.tab #app:has(> .backup-screen) { height: calc(100vh - 48px - var(--dock-h, 0px)); }
+#app > .backup-screen { flex: 1; }
 .backup-bar { flex: none; }
 .backup-close {
   margin-left: auto; background: transparent; color: var(--kaspa-ink);

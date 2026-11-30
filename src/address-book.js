@@ -507,7 +507,7 @@ export function openEditor({ existing = null, address = "", name = "", onSaved =
     };
     bind("ab-note", (el) => { el.oninput = () => { form.note = el.value; }; });
     bind("ab-address", (el) => { el.oninput = () => { form.address = el.value; resolveTyped(); }; });
-    bind("ab-paste", (el) => { el.onclick = async () => { try { form.address = (await navigator.clipboard.readText()).trim(); } catch { toast("Clipboard unavailable - paste with ⌘V instead."); } paint(); resolveTyped(); }; });
+    bind("ab-paste", (el) => { el.onclick = async () => { try { form.address = (await navigator.clipboard.readText()).trim(); } catch { toast("Clipboard unavailable - paste with ⌘V or Ctrl+V instead."); } paint(); resolveTyped(); }; });
     bind("ab-scan", (el) => {
       el.onclick = async () => {
         const code = await scanQr({ title: "Scan QR Code", hint: "Point camera at a Kaspa address QR code" });

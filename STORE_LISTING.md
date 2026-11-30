@@ -8,7 +8,7 @@ both.
 |---|---|
 | Upload | `packages/k-extension-<version>-chromium.zip`, built with `npm run package` (it also writes Firefox files; ignore them) |
 | Developer dashboard | https://chrome.google.com/webstore/devconsole |
-| Privacy policy URL | **https://home.kachat.app/privacy/** - Cyber Ventures LLC's one policy for every KaChat app; it named the KaPay Extension: ask for it to say K Extension (renamed 2026-11-22) |
+| Privacy policy URL | **https://home.kachat.app/privacy/** - Cyber Ventures LLC's one policy for every KaChat app; it names the K Extension. Before submitting, have it also name Trestly (trestly.io, api.trestly.io), Yahoo Finance, Gate.io, unavatar.io and the social sites .kachat profiles link to (see Data usage below) |
 | Every update | raise `version` in `public/manifest.json` and `package.json` together; the store refuses a version it has already seen |
 | Swap | works once the store's item ID (dashboard, after the first upload) is in `KAPAY_EXTENSION_IDS` on the desktop.kachat.app Pages project, followed by a redeploy (KaChat-Desktop Build 261, docs/CLOUDFLARE_PAGES.md). Until then Swap says "not available right now" |
 
@@ -28,8 +28,8 @@ K, the Kaspa wallet. Send and receive KAS, manage addresses and usernames, and c
 K brings the wallet from the K app to your browser. Your 12 or 24 words open the same addresses
 as K on iPhone and KaChat on Android and desktop.
 
-- Create a new account in one tap, or import one from KaChat, KasWare, Kaspium, Kastle, KDX, OKX,
-  OneKey, Chainge, Ledger or the Kaspa CLI wallet: K finds which kind from your words
+- Create a new account in one tap, or import one from most Kaspa wallets with its 12 or 24 words:
+  K finds which kind of wallet they came from
 - Back up your 12 or 24 words step by step, with a check that your paper copy is right, and a
   Backup Hygiene check every six months
 - Send Kaspa step by step: a keypad for the amount, .kachat username lookup, Max, coin
@@ -78,7 +78,7 @@ signatures with the user's approval.
 - Host permission `indexer.kachat.app` - KaChat's own indexer: .kachat names (look up, claim,
   offers, set the primary name) for the user's addresses. The request carries those public addresses.
 - Host permission `api.kaspa.org` - Kaspa REST API: transaction history and address usage.
-- Host permissions `*.kaspa.green`, `*.kaspa.red`, `*.kaspa.stream`, `*.kaspa.blue`, `*.kaspa.ws` -
+- Host permissions `*.kaspa.green`, `*.kaspa.red`, `*.kaspa.stream`, `*.kaspa.blue` -
   the public Kaspa node resolver and nodes, for balances and sending transactions.
 - Host permission `api-tn10.kaspa.org` - the testnet-10 REST API, used only when the user turns on
   Testnet in Settings.
@@ -89,6 +89,8 @@ signatures with the user's approval.
 - Host permissions `api.trestly.io`, `testnet.trestly.io` - Trestly's kUSDT API: the kUSDT coins
   the user's own addresses hold (each checked on a Kaspa node before it counts), and the pool's
   state when the user swaps KAS and kUSDT.
+- `offscreen` also - when trestly.io asks a connected wallet for its balances, an offscreen page
+  reads that one address's KAS and kUSDT from a Kaspa node (the popup may be closed then).
 - Content scripts on `https://*/*` (and localhost) - provide `window.kachat`, the interface Kaspa
   websites use to ask the wallet for a connection, payment or signature. The scripts only relay
   those requests; they do not read or change page content, and the wallet uses this access for
@@ -109,7 +111,12 @@ and run.)
 Public Kaspa addresses are sent to the Kaspa network and the APIs above to show balances and send
 transactions, and the user's chatting address is sent to KaChat's indexer (`indexer.kachat.app`)
 to read its .kachat names, and the user's own addresses are sent to Trestly's API
-(`api.trestly.io`) to read the kUSDT they hold. Nothing else is sent, nothing is stored about
+(`api.trestly.io`) to read the kUSDT they hold. A swap with ChangeNOW sends its amounts and the
+user's receiving and refund addresses on the other chain to ChangeNOW through KaChat's relay
+(`desktop.kachat.app`). On trestly.io, a card buy the user starts shares K's Ethereum address and,
+after the user approves it, a USDC permit signature with Trestly, and K reads that order's amount
+from trestly.io. A .kachat profile's linked social handles are looked up on the sites they name
+(and unavatar.io for the picture) only when the user opens that profile. Nothing else is sent, nothing is stored about
 the user, and the address is not sold, not used for unrelated purposes and not used for
 creditworthiness. Like any web request, these services see the user's IP address. Tick all three
 certifications (not sold to third parties, not used for unrelated purposes, not used for credit).

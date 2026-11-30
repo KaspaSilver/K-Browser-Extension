@@ -157,6 +157,7 @@ async function openInToolbarPopup(id, windowId) {
 // click elsewhere closes it - is a rejection, or "may have been sent" once it was sending, as
 // closing the window is.
 const POPUP_LOAD_MS = 15_000;
+const MAX_PENDING_APPROVALS = 3;
 ext.runtime.onConnect?.addListener((port) => {
   if (!String(port?.name || "").startsWith("approval:") || !fromExtensionPage(port.sender)) return;
   const entry = approvals.get(port.name.slice("approval:".length));
@@ -172,6 +173,9 @@ async function openApproval(origin, kind, params, windowId = null) {
   for (const entry of approvals.values()) {
     if (entry.origin === origin) return { error: { code: -32002, message: "A request from this site is already waiting in K." } };
   }
+  // a few at once across every site (audit 2026-11-30 #4): a page hopping subdomains can't stack up
+  // windows, each a new origin
+  if (approvals.size >= MAX_PENDING_APPROVALS) return { error: { code: -32002, message: "K is already waiting on other requests. Answer those first." } };
   // just rejected: the site waits a moment before it can open another window (audit 2026-11-07)
   if (cooldownLeft(lastRejected.get(origin), Date.now()) > 0) {
     return { error: { code: 4001, message: "The last request from this site was just rejected in K. Wait a few seconds before asking again." } };
@@ -205,6 +209,13 @@ async function openApproval(origin, kind, params, windowId = null) {
   return result;
 }
 
+// A connection on a regular address (Trestly's Connect lets you pick one) is for Trestly's trades:
+// sends and signatures use the chatting key, which isn't the address the site was given (audit
+// 2026-11-30 #3), so they are refused, nothing asked.
+function regularAddressOnly() {
+  return { error: { code: 4200, message: "This site is connected with a regular address, which K uses for kUSDT trades only. Connect with the Chatting Address to send or sign." } };
+}
+
 async function handleSiteRequest(method, params, origin, windowId = null) {
   let connection = (await connections())[origin] || null;
   // A connection to an account no longer in the vault is no connection (audit EXT-002).
@@ -234,6 +245,7 @@ async function handleSiteRequest(method, params, origin, windowId = null) {
     }
     case "sendKaspa": {
       if (!connection) return unauthorized();
+      if (Number.isInteger(connection.spendingIndex)) return regularAddressOnly();
       const [to, sompi, options] = params;
       const prefix = (await onTestnet()) ? "kaspatest:" : "kaspa:";
       if (typeof to !== "string" || !to.trim().toLowerCase().startsWith(prefix) || !/^[a-z]+:[a-z0-9]{50,90}$/.test(to.trim().toLowerCase())) return invalid(`sendKaspa: a ${prefix} address is required.`);
@@ -245,6 +257,7 @@ async function handleSiteRequest(method, params, origin, windowId = null) {
     }
     case "signMessage": {
       if (!connection) return unauthorized();
+      if (Number.isInteger(connection.spendingIndex)) return regularAddressOnly();
       const [message] = params;
       if (typeof message !== "string" || !message.length) return invalid("signMessage: the message is required.");
       if (message.length > MAX_MESSAGE_LENGTH) return invalid(`signMessage: messages are limited to ${MAX_MESSAGE_LENGTH} characters.`);
