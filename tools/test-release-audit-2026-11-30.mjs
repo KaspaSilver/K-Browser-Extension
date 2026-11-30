@@ -65,6 +65,11 @@ check("no host permission the code doesn't use: kaspa.ws is only the SDK's DNS s
   }
 });
 
+check("Paste can read the clipboard: clipboardRead is asked for at install (owner: \"Always allowed\")", () => {
+  assert.ok(manifest.permissions.includes("clipboardRead"));
+  assert.match(read("STORE_LISTING.md"), /- `clipboardRead` - the Paste buttons/);
+});
+
 check("the paste fallback names Ctrl+V as well as ⌘V", () => {
   for (const file of ["src/send.js", "src/kusdt-screens.js", "src/cold-send.js", "src/kachat-live.js", "src/address-book.js"]) {
     const text = read(file);

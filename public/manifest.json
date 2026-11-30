@@ -54,7 +54,8 @@
     "storage",
     "alarms",
     "offscreen",
-    "clipboardWrite"
+    "clipboardWrite",
+    "clipboardRead"
   ],
   "host_permissions": [
     "https://api.kaspa.org/*",

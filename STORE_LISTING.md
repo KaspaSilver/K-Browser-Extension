@@ -75,6 +75,9 @@ signatures with the user's approval.
   schedules the clipboard clear below.
 - `offscreen`, `clipboardWrite` - 30 seconds after the user copies their 12 or 24 words or a
   private key, an offscreen page clears the clipboard (the popup has closed by then).
+- `clipboardRead` - the Paste buttons: a recipient's address, a kpub, a portfolio address or the
+  user's own 12 or 24 words when importing. The clipboard is read only when the user clicks Paste,
+  and what it holds is only put in that field.
 - Host permission `indexer.kachat.app` - KaChat's own indexer: .kachat names (look up, claim,
   offers, set the primary name) for the user's addresses. The request carries those public addresses.
 - Host permission `api.kaspa.org` - Kaspa REST API: transaction history and address usage.
