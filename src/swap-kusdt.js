@@ -52,6 +52,9 @@ function tradeDeps() {
       return key && key.address === target?.address ? key.hex : null;
     },
     noteSpentOutpoints: (keys) => { wallet.holdSubmittedCoins(keys, trading); },
+    // the coins still held back (every window's, read again by outpointsOf just before): a hold
+    // ends early on a gone coin only while they're held, so no send of K's could have taken it
+    heldOutpoints: () => wallet.heldOutpointKeys(),
     // a swap's KAS side isn't "Received KAS": the bell's own-input check already leaves it out
     markOwnTransaction: () => {},
     // The swap's coins show once Trestly lists them: the kUSDT store looks again on a widening

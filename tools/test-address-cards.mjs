@@ -57,7 +57,9 @@ check("the card: name, tag, ⋮, the balance, its worth, Used / Unused / Checkin
 check("Manage Addresses: Copy / Send / Receive / Rename on a spending card, no Rename on the Chatting Address; the ⋮ keeps Send to Chatting Address and Hide", () => {
   assert.match(manage, /\{ action: "copy", icon: "copy", title: "Copy" \},\n\s+\{ action: "send", icon: "send", title: "Send", disabled: !\(row\.balanceSompi > 0n\) \},\n\s+\{ action: "receive", icon: "receive", title: "Receive" \},\n\s+\{ action: "rename", icon: "rename", title: "Rename" \},/);
   const chatting = manage.slice(manage.indexOf("const chattingCard = state.chatting ? managedAddressCardHtml({"), manage.indexOf('}) : "";', manage.indexOf("const chattingCard")));
-  assert.doesNotMatch(chatting, /rename|menuAttr/);
+  assert.doesNotMatch(chatting, /rename/);
+  // its ⋮ has only its Received switch (K iOS b2d6775c; tools/test-ios-bell-received.mjs)
+  assert.match(chatting, /menuAttr: "data-chatting-menu",/);
   const menu = manage.slice(manage.indexOf("const rowActions = (row) => {"), manage.indexOf("/** A card's own buttons"));
   assert.match(menu, /label: "Send to Chatting Address"/);
   assert.match(menu, /label: "Hide Address"/);

@@ -122,13 +122,24 @@ export function kusdt() {
     apiBase: () => getEndpoint("trestlyApi"),
     fetchImpl: (url, init) => fetch(url, init),
     maxSpendingIndex: () => (ctx.state ? ctx.state.maxIndex : -1),
+    // Fresh addresses are never handed out twice (K iOS e0ecf6ec, K-Desktop 53c3faa): the regular
+    // slots handed out elsewhere (waiting receive addresses, Receive's pointer, every receive
+    // address ever handed out, other screens' holds), and Receive kUSDT's own hold of the slot it
+    // shows (FRESH_SLOT_PURPOSE.kusdtReceive), skipped by Generate New Address.
+    reservedSpendingIndices: ({ exceptReceiveHold = false } = {}) => [...wallet.reservedFreshIndices(ctx.accountId, { except: exceptReceiveHold ? wallet.FRESH_SLOT_PURPOSE.kusdtReceive : null })],
+    heldFreshReceiveIndex: () => wallet.heldFreshSlot(wallet.FRESH_SLOT_PURPOSE.kusdtReceive, ctx.accountId),
+    holdFreshReceiveIndex: (index) => wallet.holdFreshSlot(wallet.FRESH_SLOT_PURPOSE.kusdtReceive, index, ctx.accountId),
+    releaseFreshReceiveIndex: () => wallet.releaseFreshSlot(wallet.FRESH_SLOT_PURPOSE.kusdtReceive, ctx.accountId),
     spendingAddressAt: (index) => (isRegularIndex(index) ? ctx.addresses.get(index) || null : null),
     spendingAddressesInRange: regularAddressesInRange,
     revealSpendingSlot: (index, owner) => revealSlot(index, owner),
     spendingLabel: (index) => (ctx.state ? wallet.labelFor(ctx.state, index) : null),
     ownAddresses: () => [ctx.main, ...revealedRegular().map((i) => ctx.addresses.get(i))].filter(Boolean),
     fetchTransactionInputs: transactionInputs,
-    // the bell holds Kaspa arriving and .kachat news; "Received X kUSDT" goes there too
+    // The bell holds Kaspa arriving and .kachat news; "Received X kUSDT" goes there too, always
+    // (K 01f71184: Address Activity decides only the ping, which the extension doesn't make). This
+    // sets the poll's pace (pollMaxAgeMs): every beat while on, every 5 minutes while off; the
+    // extension has no Address Activity switch, so it's on.
     notificationsEnabled: () => true,
     // The bell only (no banner here), dated when the newest coin came (K 961fc05a): coins found
     // on opening the popup or switching accounts aren't filed as just now.
@@ -155,13 +166,17 @@ function revealedRegular() {
   return out;
 }
 
-/** Puts a regular slot on Manage Addresses' list (Discover's furthest find, Generate New Address,
- *  a fresh receive address once handed out): the chain's end raised to it with the slots between
- *  hidden, the slot itself shown. Nothing is written once another account is active. */
-async function revealSlot(index, owner = ctx.main) {
+/** Puts a regular slot on Manage Addresses' list (Discover's furthest find, Generate New Address):
+ *  the chain's end raised to it with the slots between hidden, the slot itself shown. `waiting`: a
+ *  fresh receive address handed out (Receive kUSDT's, once copied; K 09c9e601
+ *  revealFreshReceiveAddress): revealed, so it's watched, but off the list until it's paid, and
+ *  never handed out again - unless Manage kUSDT lists it. Nothing is written once another account
+ *  is active. */
+async function revealSlot(index, owner = ctx.main, { waiting = false } = {}) {
   if (!isRegularIndex(index) || !owner || owner !== ctx.main) return;
   const accountId = ctx.accountId;
-  await wallet.revealSpendingAddress(index);
+  if (waiting) await wallet.revealFreshReceiveSlot(index, { accountId, holdsKusdt: kusdtListedIndices().has(index) });
+  else await wallet.revealSpendingAddress(index);
   if (ctx.accountId !== accountId) return;
   ctx.state = await wallet.spendingState(accountId);
 }
@@ -204,9 +219,10 @@ export function kusdtAddressesInRange(start, end) {
   return regularAddressesInRange(start, end);
 }
 
-/** A fresh receive address handed out goes on Manage Addresses' list (iOS revealIfFresh). */
-export function revealKusdtSlot(index, owner) {
-  return revealSlot(index, owner);
+/** A fresh receive address handed out is revealed (iOS revealIfFresh); `{ waiting: true }` keeps it
+ *  off Manage Addresses until it's paid (K 09c9e601). */
+export function revealKusdtSlot(index, owner, options = {}) {
+  return revealSlot(index, owner, options);
 }
 
 /** The label given to a regular spending address, or "" (Rename Address's field). */

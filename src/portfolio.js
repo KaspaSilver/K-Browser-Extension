@@ -151,8 +151,13 @@ function realizedPLCardHtml() {
     if (pl.uncoveredKas > 0) notes.push(`${hidden ? core.MASKED : core.kas(pl.uncoveredKas)} sold with no buy on record, counted at zero cost.`);
   }
   if (pl.pendingPriceCount > 0) notes.push("Some prices are still loading.");
-  const value = hidden ? core.MASKED : `${pl.amount > 0 ? "+" : ""}${core.currency(pl.amount)}`;
-  const tone = hidden || pl.sellCount === 0 ? "" : pl.amount >= 0 ? "up" : "down";
+  // buys or sells in another currency can't be netted against this one (K e0ecf6ec)
+  const mixed = pl.fiatCurrencyMismatch && pl.sellCount > 0;
+  if (mixed) notes.push(core.MIXED_CURRENCY_NOTE);
+  // "+" and the colour only for what is still a gain or a loss once rounded (K e0ecf6ec)
+  const shown = core.displayed(pl.amount);
+  const value = hidden ? core.MASKED : mixed ? core.MIXED_CURRENCY_DASH : `${shown > 0 ? "+" : ""}${core.currency(pl.amount)}`;
+  const tone = hidden || mixed || pl.sellCount === 0 || shown === 0 ? "" : shown > 0 ? "up" : "down";
   return `
     <div class="pf-glass pf-info-card">
       <span class="accent pf-info-icon">${SF.checkSeal(20)}</span>
@@ -172,8 +177,8 @@ function feesCardHtml() {
         <span class="pf-info-value">—</span>
         <span class="muted pf-caption">Add your chatting address with + to count the network fees it has paid.</span>` : `
         <span class="pf-info-value" data-fit="0.7">${esc(hidden ? core.MASKED : core.feeKas(fees.totalKas))}</span>
-        <span class="pf-info-fiat">${esc(hidden ? core.MASKED : core.currency(fees.totalFiat))}</span>
-        <span class="muted pf-caption">${fees.unpricedCount > 0 ? `Transactions: ${fees.count}. Some prices are still loading.` : `Transactions: ${fees.count}, at each day's price.`}</span>`;
+        <span class="pf-info-fiat">${esc(hidden ? core.MASKED : fees.fiatCurrencyMismatch ? core.MIXED_CURRENCY_DASH : core.currency(fees.totalFiat))}</span>
+        <span class="muted pf-caption">${fees.unpricedCount > 0 ? `Transactions: ${fees.count}. Some prices are still loading.` : `Transactions: ${fees.count}, at each day's price.`}${fees.fiatCurrencyMismatch ? ` ${esc(core.MIXED_CURRENCY_NOTE)}` : ""}</span>`;
   return `
     <div class="pf-glass pf-info-card">
       <span class="accent pf-info-icon">${SF.fuelpump(20)}</span>
@@ -226,7 +231,7 @@ function rowInnerHtml(tx) {
     </span>
     <span class="pf-row-right">
       <span class="pf-row-amount">${esc(hidden ? `${core.MASKED} KAS` : core.kas(core.amountKasOf(tx)))}</span>
-      <span class="muted pf-caption">${esc(hidden ? core.MASKED : core.currency(tx.fiatValue))}</span>
+      <span class="muted pf-caption">${esc(hidden ? core.MASKED : core.rowMoney(tx))}</span>
     </span>`;
 }
 
@@ -603,6 +608,9 @@ function showMoveSheet(id) {
 function showEditor(id) {
   const existing = id ? core.findTransaction(id) : null;
   const amountKas = existing ? core.amountKasOf(existing) : 0;
+  // an existing row in its own currency - its price is shown and saved in it - else the app's
+  // (K e0ecf6ec PortfolioTransactionEditor.currency)
+  const editCurrency = existing ? core.rowCurrency(existing) : store.currency;
   const form = {
     type: existing && core.TYPES.includes(existing.type) ? existing.type : "buy",
     quantity: existing && amountKas > 0 ? core.trimmedAll(amountKas) : "",
@@ -613,7 +621,7 @@ function showEditor(id) {
     notes: existing?.notes || "",
     timestamp: existing ? existing.timestamp : Date.now(),
   };
-  const symbol = core.currencySymbol();
+  const symbol = core.currencySymbol(editCurrency);
   const values = () => {
     const quantity = core.parsePortfolioNumber(form.quantity);
     const price = core.parsePortfolioNumber(form.price);
@@ -657,7 +665,7 @@ function showEditor(id) {
     $("#pf-ed-total-label").textContent = form.type === "buy" ? "Total Spent" : form.type === "sell" ? "Total Received" : "Value at the Time";
     $("#pf-ed-fee-row").hidden = form.type === "transfer";
     $("#pf-ed-type-footer").hidden = form.type !== "transfer";
-    $("#pf-ed-total").textContent = core.currency(v.total ?? 0);
+    $("#pf-ed-total").textContent = core.currency(v.total ?? 0, editCurrency);
   };
   for (const button of app.querySelectorAll("[data-type]")) {
     button.onclick = () => {
@@ -683,7 +691,7 @@ function showEditor(id) {
     saving = true;
     const trimmed = form.notes.trim();
     // A transfer with no price is still a complete record.
-    const fields = { type: form.type, amountKas: v.quantity, fiatValue: v.total ?? 0, timestamp: form.timestamp, notes: trimmed || null };
+    const fields = { type: form.type, amountKas: v.quantity, fiatValue: v.total ?? 0, fiatCurrency: editCurrency, timestamp: form.timestamp, notes: trimmed || null };
     try {
       if (existing) await core.updateTransaction(existing.id, fields);
       else await core.addTransaction(fields);

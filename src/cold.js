@@ -52,6 +52,7 @@ import { SF, txDate, feeText, portfolioKas, middle, shortAddress, fieldSheet, xO
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
 import { knownSpentQuantum, coldQuantumSpentState } from "./cold-quantum-state.js";
+import { coldUsedRecheck, coldActivityReloader } from "./cold-reload.js";
 import { isScriptHashAddress, isValidKaspaAddress } from "../shared/ui/kspt.js";
 import {
   COLD_QUANTUM_INDEX_BASE, isColdQuantumIndex, normalizeQuantumRecords, quantumDefaultLabel, quantumAddressInput,
@@ -121,17 +122,36 @@ export async function coldWatchAddresses() {
     // an account with Receive Notifications off isn't watched, and only the addresses an account
     // shows are (K iOS: hidden ones aren't)
     if (account.notifyOnReceive === false) continue;
-    const hidden = new Set(account.hidden);
-    try {
-      const addresses = await wallet.kpubAddresses(account.kpub, 0, account.maxAddressIndex + 1);
-      addresses.forEach((address, index) => { if (!hidden.has(index)) out.push({ account: account.label, index, address }); });
-    } catch { /* an unreadable kpub holds nothing we can show */ }
-    // the quantum addresses added by scan, after the derived ones (K iOS 961fc05a)
-    account.quantumAddresses.forEach((q, position) => {
-      const index = COLD_QUANTUM_INDEX_BASE + position;
-      if (!hidden.has(index)) out.push({ account: account.label, index, address: q.address });
-    });
+    out.push(...await accountWatchAddresses(account));
   }
+  return out;
+}
+
+/** The addresses of the accounts with Alerts Off, flagged quiet: `[{ account, index, address,
+ *  quiet: true }]`. A receive on them is still listed in the bell, only without the ping (K iOS
+ *  01f71184: Received is always in the bell; the switches decide only the ping). */
+export async function coldQuietWatchAddresses() {
+  const out = [];
+  for (const account of await loadAccounts()) {
+    if (account.notifyOnReceive !== false) continue;
+    for (const entry of await accountWatchAddresses(account)) out.push({ ...entry, quiet: true });
+  }
+  return out;
+}
+
+/** One account's shown addresses (hidden ones aren't watched): derived, then the quantum ones. */
+async function accountWatchAddresses(account) {
+  const out = [];
+  const hidden = new Set(account.hidden);
+  try {
+    const addresses = await wallet.kpubAddresses(account.kpub, 0, account.maxAddressIndex + 1);
+    addresses.forEach((address, index) => { if (!hidden.has(index)) out.push({ account: account.label, index, address }); });
+  } catch { /* an unreadable kpub holds nothing we can show */ }
+  // the quantum addresses added by scan, after the derived ones (K iOS 961fc05a)
+  account.quantumAddresses.forEach((q, position) => {
+    const index = COLD_QUANTUM_INDEX_BASE + position;
+    if (!hidden.has(index)) out.push({ account: account.label, index, address: q.address });
+  });
   return out;
 }
 
@@ -629,6 +649,36 @@ function quantumSheet({ adding, address = "", unitIndex = null, chain = QUANTUM_
 
 // Each account's balance on its list card (K iOS b49a021d ColdStorageListView.balances): its
 // addresses summed, hidden ones too. account id -> sompi, or null when it was never read.
+/** A balance the read couldn't learn reads "--", never 0 or a partial sum (K iOS e0ecf6ec, audit
+ *  2026-11-29 wallet 2; K-Desktop caf31b5). */
+const UNKNOWN_KAS = "-- KAS";
+/** A card's amount: "--" while unknown, "0 KAS" when empty (K iOS 01f71184
+ *  ManagedAddressCardAmount, K-Desktop 14489c5 - not "0.00000000 KAS"), else exact. */
+function cardKasText(sompi) {
+  if (sompi == null) return UNKNOWN_KAS;
+  return BigInt(sompi) === 0n ? "0 KAS" : `${groupedKas8(sompi)} KAS`;
+}
+/** The Total Balance card while any address's balance is unknown: "--", and no worth. */
+function unknownBalanceCardHtml(label) {
+  return `
+    <div class="bal-card">
+      <div class="bal-card-label">${esc(label)}</div>
+      <div class="bal-card-amount">${UNKNOWN_KAS}</div>
+    </div>`;
+}
+
+// The open account's screen, for refreshColdStorageOnActivity.
+let openAccount = null;
+
+/** Coin activity on a Cold Storage address (the bell's receive notice): the account on screen, when
+ *  it is one of its addresses, reloads - once for a burst of notices (K iOS 01f71184 C4, K-Desktop
+ *  14489c5 refreshColdStorageOnActivity). `address` left out: whichever account is open. */
+export function refreshColdStorageOnActivity(address = null) {
+  if (!openAccount || app.dataset.screen !== "cold:account" || app.dataset.coldAccount !== openAccount.accountId) return;
+  if (address && !openAccount.has(String(address).toLowerCase())) return;
+  openAccount.reload();
+}
+
 const accountTotals = new Map();
 let totalsToken = 0;
 
@@ -699,7 +749,7 @@ export function showColdStorage() {
       leadHtml: `<span class="accent cold-card-lock" aria-hidden="true">${SF.lockFill}</span>`,
       name: account.label,
       cornerHtml: `<button type="button" class="icon plain cold-card-corner cold-card-trash" data-remove aria-label="Remove Cold Storage Account" title="Remove Cold Storage Account">${SF.trash}</button>`,
-      amountHtml: total === undefined ? '<span class="spinner small-spin"></span>' : total === null ? '<span class="muted">—</span>' : `${esc(groupedKas8(total))} KAS`,
+      amountHtml: total === undefined ? '<span class="spinner small-spin"></span>' : esc(cardKasText(total)),
       // a price that lands late repaints this list only while it's up (K-Desktop 0222137)
       worth: total == null ? "" : fiatTextFor(total, repaint),
       showsUsage: false,
@@ -950,6 +1000,13 @@ function showAccount({ accountId, onBack }) {
   const here = () => app.dataset.screen === "cold:account" && app.dataset.coldAccount === accountId;
   const repaintIfHere = () => { if (here()) paint(); };
   const back = () => { paint(); load(); };
+  // a burst of coin activity on this account: one reload, a second after the last notice, never
+  // cutting one short (K iOS 01f71184 C4, K-Desktop 14489c5 coldActivityReloader)
+  openAccount = {
+    accountId,
+    has: (address) => (state.entries || []).some((e) => e.address === address),
+    reload: coldActivityReloader(async () => { if (here()) await load(); }),
+  };
 
   // Used for the sort and the tag (K iOS b49a021d isUsed): ever used, holding Kaspa, or holding a
   // username. One still being checked counts as unused until its check says otherwise.
@@ -1000,13 +1057,16 @@ function showAccount({ accountId, onBack }) {
       for (const entry of entries) if (entry.balanceSompi > 0n) entry.hidden = false;
     }
     if (token !== state.loadToken) return;
+    // the balances shown before this read: a row whose balance moved is asked about Used again
+    // (K iOS 01f71184 C1 / L1, K-Desktop 14489c5)
+    const balanceBefore = new Map((state.entries || []).map((e) => [e.address, e.balanceSompi]));
     state.entries = entries;
     state.loading = false;
     // the list card shows the same figure next time
     if (entries.every((e) => e.balanceSompi != null)) accountTotals.set(accountId, entries.reduce((sum, e) => sum + e.balanceSompi, 0n));
     repaintIfHere();
     fillSpent(token);
-    await fillUsed(token);
+    await fillUsed(token, balanceBefore);
     await fillDomains(token);
   }
 
@@ -1027,13 +1087,16 @@ function showAccount({ accountId, onBack }) {
   }
 
   // Used / Unused for the zero-balance cards: what is known, then one bulk /addresses/active for a
-  // long list, else the transactions-count probe four at a time.
-  async function fillUsed(token) {
+  // long list, else the transactions-count probe four at a time. The earlier answers carry over;
+  // a card whose balance moved since it was shown, or whose last check failed, is asked again, and
+  // one that held Kaspa when shown was used (K iOS 01f71184 C1 / L1, K-Desktop 14489c5).
+  async function fillUsed(token, balanceBefore = new Map()) {
     const pending = [];
-    for (const entry of state.entries.filter((e) => !e.hidden && e.balanceSompi === 0n)) {
-      const known = usedState.get(entry.address);
-      if (known === true || known === false) continue;
-      const remembered = await wallet.knownUsedState(entry.address);
+    const { heldBefore, toProbe } = coldUsedRecheck(state.entries.filter((e) => !e.hidden), usedState, balanceBefore);
+    for (const entry of heldBefore) usedState.set(entry.address, true);
+    for (const entry of toProbe) {
+      // never asked on this page: what this device remembers, if anything
+      const remembered = usedState.has(entry.address) ? null : await wallet.knownUsedState(entry.address);
       if (remembered != null) usedState.set(entry.address, remembered); else pending.push(entry);
     }
     if (token !== state.loadToken) return;
@@ -1134,7 +1197,8 @@ function showAccount({ accountId, onBack }) {
     });
   };
 
-  // With coins on it, only after saying so: they stay on chain, on the unit.
+  // With coins on it, only after saying so: they stay on chain, on the unit. A balance the read
+  // couldn't learn may be coins: asked first too (K iOS e0ecf6ec, K-Desktop 53c3faa).
   const stopWatching = (entry) => {
     const go = async () => {
       await removeQuantumAddress(accountId, entry.address);
@@ -1142,10 +1206,13 @@ function showAccount({ accountId, onBack }) {
       repaintIfHere();
       load();
     };
-    if (!(entry.balanceSompi > 0n)) { go(); return; }
+    const balanceUnknown = entry.balanceSompi == null;
+    if (!balanceUnknown && !(entry.balanceSompi > 0n)) { go(); return; }
     showAlert({
       title: "Stop Watching This Address?",
-      message: `Its ${groupedKas8(entry.balanceSompi)} KAS stay on chain at this address, on your KasSigner; K only stops showing them. Scan the address again from KasSigner to watch it again.`,
+      message: balanceUnknown
+        ? "K couldn't read this address's balance just now. Any Kaspa on it stays on chain at this address, on your KasSigner; K only stops showing it. Scan the address again from KasSigner to watch it again."
+        : `Its ${groupedKas8(entry.balanceSompi)} KAS stay on chain at this address, on your KasSigner; K only stops showing them. Scan the address again from KasSigner to watch it again.`,
       confirmLabel: "Stop Watching",
       cancelLabel: "Cancel",
       onConfirm: go,
@@ -1266,7 +1333,7 @@ function showAccount({ accountId, onBack }) {
       // right hides it at once (K iOS b49a021d: no Send to Chatting Address in Cold Storage)
       menuAttr: entry.quantum ? `data-menu="${entry.index}"` : null,
       cornerHtml: entry.quantum ? "" : `<button type="button" class="icon plain cold-card-corner" data-hide="${entry.index}" aria-label="Hide Address" title="Hide Address">${SF.eyeSlash}</button>`,
-      amountHtml: unread ? '<span class="muted small">Couldn\'t load the coins at this address</span>' : `${esc(groupedKas8(entry.balanceSompi))} KAS`,
+      amountHtml: esc(cardKasText(entry.balanceSompi)),
       worth: unread ? "" : fiatTextFor(entry.balanceSompi, repaintIfHere),
       used: usedOf(entry),
       extraHtml: domainOwners.get(entry.address) ? '<span class="domain-tag">Contains username</span>' : "",
@@ -1312,7 +1379,7 @@ function showAccount({ accountId, onBack }) {
         </div>
       </header>
       <div class="manage-scroll cold-detail">
-        ${balanceCardHtml({ label: "Total Balance", sompi: state.entries ? total : null, unknown: Boolean(state.entries) && unread, fiatText: state.entries && !unread ? fiatTextFor(total, repaintIfHere) : "" })}
+        ${state.entries && unread ? unknownBalanceCardHtml("Total Balance") : balanceCardHtml({ label: "Total Balance", sompi: state.entries ? total : null, fiatText: state.entries ? fiatTextFor(total, repaintIfHere) : "" })}
         ${state.discovery ? `<div class="cold-discovery" id="cold-discovery" role="status">${discoveryInnerHtml()}</div>` : ""}
         ${state.loading && !state.entries ? '<div class="center-text cold-loading"><span class="spinner"></span></div>'
           : !rows.length ? '<p class="muted cold-none">No addresses discovered yet.</p>'

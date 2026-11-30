@@ -19,18 +19,18 @@ import {
 } from "../shared/engine/prices.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
 import { transactionBelongsInHistory } from "../shared/engine/sync.js";
-import { csvText, csvTextBack, csvRowMatcher } from "./csv-text.js";
+import { csvTextBack, csvRowMatcher } from "./csv-text.js";
+import {
+  PRICE_PENDING_NOTE, isPricePending, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH,
+  displayedFiat, percentFixed, bitcoinText, moneyText, priceText, compactMoneyText, portfolioFiatCurrency, rowCurrencyOf, stampFiatCurrency, rowIdOf, newUuid,
+  computeSummary, computeRealizedPL, computeFeeSummary, csvExportText, csvHeaderCurrency, CSV_CURRENCY_COLUMN, isAppCurrency,
+} from "./portfolio-currency.js";
 
 export { yearToDateDays, CHART_PAIRS, utcDayKey };
+export { PRICE_PENDING_NOTE, isPricePending, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH, computeSummary, computeRealizedPL, percentFixed };
 
 export const MAX_PORTFOLIOS = 5;
 export const MASKED = "••••••";
-/** iOS PortfolioAddressImporter.priceUnavailableNote and the older build's sentinel. */
-export const PRICE_PENDING_NOTE = "Price loading, will fill in automatically";
-const LEGACY_PRICE_UNAVAILABLE_NOTE = "Price unavailable — set manually";
-export function isPricePending(notes) {
-  return notes === PRICE_PENDING_NOTE || notes === LEGACY_PRICE_UNAVAILABLE_NOTE;
-}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const HIDDEN_KEY = "kachat.portfolio.valuesHidden";   // iOS kachat_portfolio_values_hidden
@@ -44,9 +44,8 @@ const feesKey = (accountId) => netKey(`kachat.portfolioFees.${accountId}`);
 export const TYPES = ["buy", "sell", "transfer"];
 const normalType = (type) => (TYPES.includes(type) ? type : "buy");
 
-function uuid() {
-  return (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).toUpperCase();
-}
+// an uppercase UUID, as iOS writes them (K-Desktop caf31b5: row ids are UUIDs)
+const uuid = newUuid;
 
 // --- listeners: the screens repaint when data or prices change ----------------------------------
 
@@ -77,9 +76,15 @@ function normalizeData(raw) {
     p.createdAt = Number(p.createdAt) || Date.now();
     p.transactions = Array.isArray(p.transactions) ? p.transactions.filter((t) => t && t.id) : [];
     for (const t of p.transactions) {
+      // a UUID, or a stable one worked out from an older id (K-Desktop caf31b5, audit 2026-11-29
+      // wallet 8): the same id every time, so the popup and a tab agree on it
+      t.id = rowIdOf(t.id);
       t.type = normalType(t.type);
       t.amountSompi = String(t.amountSompi ?? "0");
       t.fiatValue = Number(t.fiatValue) || 0;
+      // the currency the value is in (K e0ecf6ec); one without is stamped on load
+      const code = portfolioFiatCurrency(t.fiatCurrency);
+      if (code) t.fiatCurrency = code; else delete t.fiatCurrency;
       t.timestamp = Number(t.timestamp) || Date.now();
       t.portfolioId = p.id;
     }
@@ -107,6 +112,12 @@ export async function loadStore() {
     store.accountId = accountId;
   }
   store.currency = currency;
+  // rows and priced fees saved before each value carried its currency are in the one counted in
+  // now - stamped once (K e0ecf6ec, K-Desktop caf31b5 loadState)
+  if (stampFiatCurrency(store.data.portfolios, store.fees, currency)) {
+    await save();
+    await saveFees();
+  }
   const hidden = await getLocal(HIDDEN_KEY);
   store.valuesHidden = hidden === true;
   const pair = await getLocal(PAIR_KEY);
@@ -126,16 +137,22 @@ export async function loadStore() {
 }
 
 function normalizeFees(raw) {
-  return (Array.isArray(raw) ? raw : []).filter((f) => f && f.txId && f.portfolioId).map((f) => ({
-    txId: String(f.txId), portfolioId: f.portfolioId, sourceAddress: String(f.sourceAddress || ""),
-    amountSompi: String(f.amountSompi ?? "0"), timestamp: Number(f.timestamp) || 0,
-    fiatValue: f.fiatValue == null || !Number.isFinite(Number(f.fiatValue)) ? null : Number(f.fiatValue),
-  }));
+  return (Array.isArray(raw) ? raw : []).filter((f) => f && f.txId && f.portfolioId).map((f) => {
+    const fiatValue = f.fiatValue == null || !Number.isFinite(Number(f.fiatValue)) ? null : Number(f.fiatValue);
+    const code = fiatValue == null ? null : portfolioFiatCurrency(f.fiatCurrency);
+    return {
+      txId: String(f.txId), portfolioId: f.portfolioId, sourceAddress: String(f.sourceAddress || ""),
+      amountSompi: String(f.amountSompi ?? "0"), timestamp: Number(f.timestamp) || 0, fiatValue,
+      // a priced fee's currency (K e0ecf6ec); an unpriced one gets it when it's priced
+      ...(code ? { fiatCurrency: code } : {}),
+    };
+  });
 }
 
 let lastSavedFees = "";
 async function saveFees() {
   if (!store.accountId) return;
+  stampFiatCurrency([], store.fees, store.currency);
   lastSavedFees = JSON.stringify(store.fees);
   await setLocal(feesKey(store.accountId), store.fees);
 }
@@ -143,6 +160,8 @@ async function saveFees() {
 let lastSaved = "";
 export async function save() {
   if (!store.accountId) return;
+  // a row added without a currency is in the one counted in now (K-Desktop caf31b5 saveState)
+  stampFiatCurrency(store.data.portfolios, [], store.currency);
   store.data.portfolios.forEach((p, i) => { p.sortOrder = i; });
   lastSaved = JSON.stringify(store.data);
   await setLocal(storeKey(store.accountId), store.data);
@@ -264,19 +283,31 @@ export function findTransaction(id) {
   return null;
 }
 
-export async function addTransaction({ type, amountKas, fiatValue, timestamp, notes = null, portfolioId = store.data.activeId, sourceAddress = null, sourceTxId = null }) {
+/**
+ * A new row. `fiatCurrency`: the currency `fiatValue` is in - the app's when left out (the caller
+ * priced it in the currency counted in now), or the caller's own ("usd" for a dollar stablecoin's
+ * swap). `pricePending`: it has no value yet - a swap for a coin that isn't money, whose prefill
+ * says `fiatCurrency: null` (K e0ecf6ec SwapService.portfolioPrefill, K-Desktop 53c3faa): it goes
+ * in at 0 with the pending marker, in the app's currency, and the backfill prices it by its date.
+ */
+export async function addTransaction({
+  type, amountKas, fiatValue, timestamp, notes = null, portfolioId = store.data.activeId, sourceAddress = null, sourceTxId = null,
+  fiatCurrency = undefined, pricePending = fiatCurrency === null,
+}) {
   const portfolio = portfolioById(portfolioId);
   const amountSompi = kasToSompiString(amountKas);
   if (!portfolio || amountSompi == null) return null;
   const tx = {
-    id: uuid(), type: normalType(type), amountSompi, fiatValue: Number(fiatValue) || 0,
-    timestamp: Number(timestamp) || Date.now(), notes: notes || null, portfolioId: portfolio.id,
+    id: uuid(), type: normalType(type), amountSompi, fiatValue: pricePending ? 0 : Number(fiatValue) || 0,
+    fiatCurrency: (!pricePending && portfolioFiatCurrency(fiatCurrency)) || store.currency,
+    timestamp: Number(timestamp) || Date.now(), notes: pricePending ? PRICE_PENDING_NOTE : notes || null, portfolioId: portfolio.id,
   };
   if (sourceAddress) tx.sourceAddress = sourceAddress;
   if (sourceTxId) tx.sourceTxId = sourceTxId;
   portfolio.transactions.push(tx);
   await save();
   emit("data");
+  if (pricePending) startPriceBackfillIfNeeded();
   return tx;
 }
 
@@ -285,7 +316,7 @@ export async function addTransaction({ type, amountKas, fiatValue, timestamp, no
  * sourceTxId kept, since they are how a re-import of the address recognises it (dropping them
  * made the next import add the same transaction again, undoing a sell re-marked a transfer).
  */
-export async function updateTransaction(id, { type, amountKas, fiatValue, timestamp, notes }) {
+export async function updateTransaction(id, { type, amountKas, fiatValue, fiatCurrency = null, timestamp, notes }) {
   for (const p of store.data.portfolios) {
     const index = p.transactions.findIndex((t) => t.id === id);
     if (index < 0) continue;
@@ -294,6 +325,8 @@ export async function updateTransaction(id, { type, amountKas, fiatValue, timest
     const previous = p.transactions[index];
     p.transactions[index] = {
       id, type: normalType(type), amountSompi, fiatValue: Number(fiatValue) || 0,
+      // typed in the row's own currency (K e0ecf6ec PortfolioTransactionEditor.currency)
+      fiatCurrency: portfolioFiatCurrency(fiatCurrency) || rowCurrencyOf(previous, store.currency),
       timestamp: Number(timestamp) || Date.now(), notes: notes || null, portfolioId: p.id,
     };
     if (previous.sourceAddress) p.transactions[index].sourceAddress = previous.sourceAddress;
@@ -339,31 +372,6 @@ export function portfolioIdsContaining(sourceTxId) {
 // Math (PortfolioViewModel's static functions)
 // =================================================================================================
 
-export function computeSummary(transactions, currentPrice) {
-  let holdingsSompi = 0n;
-  let boughtSompi = 0n;
-  let totalInvested = 0;
-  let totalProceeds = 0;
-  for (const tx of transactions) {
-    const amount = BigInt(tx.amountSompi || "0");
-    if (tx.type === "sell") { holdingsSompi -= amount; totalProceeds += tx.fiatValue; }
-    else if (tx.type === "buy") { holdingsSompi += amount; totalInvested += tx.fiatValue; boughtSompi += amount; }
-    // transfer: your own KAS changing address - no holdings, cost or profit move
-  }
-  const holdingsKas = Number(holdingsSompi) / 1e8;
-  const totalBoughtKas = Number(boughtSompi) / 1e8;
-  // no price yet (or it couldn't be loaded): the value and P&L are unknown, never $0 and a 100%
-  // loss (audit 2026-11-13). Holdings with nothing in them are worth 0 at any price.
-  const priced = currentPrice != null && Number.isFinite(currentPrice) && currentPrice > 0;
-  const currentValue = priced ? holdingsKas * currentPrice : holdingsSompi === 0n ? 0 : null;
-  const totalPL = currentValue == null ? null : (currentValue + totalProceeds) - totalInvested;
-  return {
-    holdingsKas, totalInvested, totalProceeds, currentValue, totalPL,
-    totalPLPercent: totalPL == null ? null : totalInvested > 0 ? (totalPL / totalInvested) * 100 : 0,
-    averageBuyPrice: totalBoughtKas > 0 ? totalInvested / totalBoughtKas : null,
-  };
-}
-
 /** Holdings as of each price point (rows at or before it) times that point's price. */
 export function valueHistory(transactions, points) {
   if (!points?.length) return [];
@@ -381,64 +389,13 @@ export function valueHistory(transactions, points) {
   });
 }
 
-/**
- * FIFO realized profit and loss for the sells dated in `year` (computeRealizedPL). Every buy, from
- * any year, is a lot; each sell, from any year, takes from the oldest lots first, but only this
- * year's sells add to the result. Same timestamp: the buy goes first. A sell larger than the lots
- * left counts the rest at zero cost (uncoveredKas). Transfers are skipped.
- */
-export function computeRealizedPL(transactions, year) {
-  const result = { year, proceeds: 0, costBasis: 0, sellCount: 0, uncoveredKas: 0, pendingPriceCount: 0, amount: 0 };
-  const lots = [];
-  let lotStart = 0;
-  let uncovered = 0n;
-  const ordered = [...transactions].sort((a, b) => (a.timestamp === b.timestamp
-    ? (a.type === "buy" && b.type === "sell" ? -1 : b.type === "buy" && a.type === "sell" ? 1 : 0)
-    : a.timestamp - b.timestamp));
-  for (const tx of ordered) {
-    const sompi = BigInt(tx.amountSompi || "0");
-    if (tx.type === "buy") {
-      if (sompi <= 0n) continue;
-      lots.push({ sompi, costPerSompi: tx.fiatValue / Number(sompi) });
-      if (isPricePending(tx.notes)) result.pendingPriceCount += 1;
-    } else if (tx.type === "sell") {
-      let remaining = sompi;
-      let cost = 0;
-      while (remaining > 0n && lotStart < lots.length) {
-        const lot = lots[lotStart];
-        const take = remaining < lot.sompi ? remaining : lot.sompi;
-        cost += Number(take) * lot.costPerSompi;
-        lot.sompi -= take;
-        remaining -= take;
-        if (lot.sompi === 0n) lotStart += 1;
-      }
-      if (new Date(tx.timestamp).getFullYear() !== year) continue;
-      result.proceeds += tx.fiatValue;
-      result.costBasis += cost;
-      result.sellCount += 1;
-      if (remaining > 0n) uncovered += remaining;
-      if (isPricePending(tx.notes)) result.pendingPriceCount += 1;
-    }
-  }
-  result.uncoveredKas = Number(uncovered) / 1e8;
-  result.amount = result.proceeds - result.costBasis;
-  return result;
-}
-
 export function realizedPLThisYear() {
-  return computeRealizedPL(scopedTransactions(), new Date().getFullYear());
+  return computeRealizedPL(scopedTransactions(), new Date().getFullYear(), store.currency);
 }
 
 /** The Fees Spent card's numbers for the active portfolio. */
 export function feeSummary(portfolioId = store.data.activeId) {
-  const summary = { totalKas: 0, totalFiat: 0, count: 0, unpricedCount: 0 };
-  for (const fee of store.fees) {
-    if (fee.portfolioId !== portfolioId) continue;
-    summary.totalKas += Number(fee.amountSompi) / 1e8;
-    summary.count += 1;
-    if (fee.fiatValue == null) summary.unpricedCount += 1; else summary.totalFiat += fee.fiatValue;
-  }
-  return summary;
+  return computeFeeSummary(store.fees, portfolioId, store.currency);
 }
 
 /** Fees are fractions of a KAS: en_US grouping, 2 to 8 decimals. */
@@ -506,28 +463,29 @@ export function currencySymbol(code = store.currency) {
 }
 
 const fixed = (value, decimals) => Number(value).toFixed(decimals);
-const grouped2 = (value) => Math.abs(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function bitcoin(value) {
-  const magnitude = Math.abs(value);
-  let decimals = 8;
-  if (magnitude > 0 && magnitude < 0.0001) decimals = Math.min(12, Math.max(8, Math.ceil(-Math.log10(magnitude)) + 3));
-  return `${value < 0 ? "-" : ""}₿${fixed(magnitude, decimals)}`;
-}
+// The sign after rounding, and the yen, won and rupiah in whole units (K e0ecf6ec, K-Desktop
+// caf31b5 / 53c3faa): portfolio-currency.js has the figures.
+export function bitcoin(value) { return bitcoinText(value); }
 
-/** Sign, symbol, two grouped decimals: -$1,234.56 (bitcoin: eight decimals). */
+/** Sign, symbol, grouped decimals: -$1,234.56, ¥1,235 (bitcoin: eight decimals). */
 export function currency(value, code = store.currency) {
   // not known (no price yet): a dash, never a made-up zero
   if (value == null || !Number.isFinite(value)) return "—";
-  if (code === "btc") return bitcoin(value);
-  return `${value < 0 ? "-" : ""}${currencySymbol(code)}${grouped2(value)}`;
+  return moneyText(value, code, currencySymbol(code));
 }
 
-/** Per-KAS price: five decimals under 1, else two, no grouping. */
+/** Per-KAS price: five decimals under 1, else the currency's own, no grouping. */
 export function price(value, code = store.currency) {
-  if (code === "btc") return bitcoin(value);
-  return `${currencySymbol(code)}${fixed(value, value < 1 ? 5 : 2)}`;
+  return priceText(value, code, currencySymbol(code));
 }
+
+/** A row's (or fee's) value in the currency it was recorded in (K e0ecf6ec rowFiatText). */
+export function rowCurrency(row) { return rowCurrencyOf(row, store.currency); }
+export function rowMoney(row) { return currency(Number(row?.fiatValue) || 0, rowCurrency(row)); }
+
+/** The figure `currency` shows, for its colour and "+": rounding to nothing is neither. */
+export function displayed(value, code = store.currency) { return displayedFiat(value, code); }
 
 export function pairAmount(value, pair) {
   if (pair === "bitcoin") return bitcoin(value);
@@ -535,15 +493,12 @@ export function pairAmount(value, pair) {
   let decimals = 4;
   if (magnitude > 0 && magnitude < 0.001) decimals = Math.min(12, Math.max(4, Math.ceil(-Math.log10(magnitude)) + 3));
   const suffix = pair === "voo" ? " VOO" : " oz";
-  return `${value < 0 ? "-" : ""}${fixed(magnitude, decimals)}${suffix}`;
+  const text = fixed(magnitude, decimals);
+  return `${value < 0 && /[1-9]/.test(text) ? "-" : ""}${text}${suffix}`;
 }
 
 export function compactCurrency(value, code = store.currency) {
-  const magnitude = Math.abs(value);
-  const [scaled, suffix] = magnitude >= 1e12 ? [magnitude / 1e12, "T"] : magnitude >= 1e9 ? [magnitude / 1e9, "B"]
-    : magnitude >= 1e6 ? [magnitude / 1e6, "M"] : magnitude >= 1e3 ? [magnitude / 1e3, "K"] : [magnitude, ""];
-  const decimals = scaled < 10 ? 2 : scaled < 100 ? 1 : 0;
-  return `${value < 0 ? "-" : ""}${currencySymbol(code)}${fixed(scaled, decimals)}${suffix}`;
+  return compactMoneyText(value, code, currencySymbol(code));
 }
 
 /** en_US grouping, 0-4 decimals, " KAS". */
@@ -963,7 +918,7 @@ export function ensureAltSeries({ force = false } = {}) {
 // --- per-portfolio derived numbers --------------------------------------------------------------
 
 export function summaryFor(portfolioId = store.data.activeId) {
-  return computeSummary(scopedTransactions(portfolioId), market.price?.price ?? null);
+  return computeSummary(scopedTransactions(portfolioId), market.price?.price ?? null, store.currency);
 }
 
 export function todayChangeFor(portfolioId) {
@@ -994,14 +949,6 @@ export function chartCurrentValue() {
 // CSV (CoinMarketCap "Transaction History" format)
 // =================================================================================================
 
-const pad2 = (n) => String(n).padStart(2, "0");
-/** Swift's Double description: integral values keep ".0", others print shortest round-trip. */
-function swiftDouble(value) {
-  const v = Number(value) || 0;
-  if (Number.isInteger(v) && Math.abs(v) < 1e16) return `${v}.0`;
-  return String(v);
-}
-
 /** The export's file name: the name you gave the portfolio ("Long Term 2026-10-08....csv"), so
  *  it is recognizable; "Portfolio" if it has none (iOS 87b2a0b). Characters a file name
  *  can't hold are dropped. */
@@ -1018,20 +965,12 @@ function exportBaseName() {
 // import of a file with that column takes the mark off again (csvTextBack).
 const PORTFOLIO_COLUMN = "Portfolio";
 
-/** { filename, csv } for the active portfolio, oldest first; null when it is empty. */
+/** { filename, csv } for the active portfolio, oldest first; null when it is empty. Each row in
+ *  its own currency, the header naming theirs (K e0ecf6ec, portfolio-currency.js csvExportText). */
 export function buildCsv() {
-  const rows = [...scopedTransactions()].sort((a, b) => a.timestamp - b.timestamp);
+  const rows = scopedTransactions();
   if (!rows.length) return null;
-  const portfolioName = csvText(activePortfolio()?.name ?? "");
-  let csv = `Date (UTC+0:00),Token,Type,Price (USD),Amount,Total value (USD),Fee,Fee Currency,Notes,${PORTFOLIO_COLUMN}\n`;
-  for (const tx of rows) {
-    const d = new Date(tx.timestamp);
-    const date = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
-    const amount = amountKasOf(tx);
-    const perKas = amount !== 0 ? tx.fiatValue / amount : 0;
-    const notes = csvText(tx.notes || "");
-    csv += `"${date}","KAS","${tx.type}","${swiftDouble(perKas)}","${swiftDouble(amount)}","${swiftDouble(tx.fiatValue)}","0.00","USD","${notes}","${portfolioName}"\n`;
-  }
+  const csv = csvExportText(rows, activePortfolio()?.name ?? "", store.currency, PORTFOLIO_COLUMN);
   const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z").replace(/:/g, "-");
   return { filename: `${exportBaseName()} ${stamp}.csv`, csv };
 }
@@ -1117,6 +1056,15 @@ export async function importCsv(text) {
   const headerFields = records.shift();
   const offset = headerOffsetMinutes(headerFields.join(","));
   const nameColumn = headerFields.findIndex((h) => String(h).trim().toLowerCase() === PORTFOLIO_COLUMN.toLowerCase());
+  // Which currency the money columns are in (K e0ecf6ec, K-Desktop 53c3faa): a row's Currency
+  // column (exports from here), else what the header names ("Total value (EUR)"), else the app's.
+  // Each row is stamped with it, so it's never read as another currency later.
+  const currencyColumn = headerFields.findIndex((h) => String(h).trim().toLowerCase() === CSV_CURRENCY_COLUMN.toLowerCase());
+  const fileCurrency = csvHeaderCurrency(headerFields, isAppCurrency) || store.currency;
+  const rowCurrency = (f) => {
+    const own = currencyColumn >= 0 && f.length > currencyColumn ? portfolioFiatCurrency(f[currencyColumn]) : null;
+    return own && isAppCurrency(own) ? own : fileCurrency;
+  };
   const active = activePortfolio();
   const targetByName = new Map();
   const target = (f) => {
@@ -1151,19 +1099,21 @@ export async function importCsv(text) {
     // a negative amount or total isn't a trade: the form refuses them, and so does the import
     // (audit 2026-11-13)
     if (!(amount > 0) || total < 0) continue;
-    if (f.length > 7 && String(f[7]).trim().toUpperCase() === "USD") {
+    const fiatCurrency = rowCurrency(f);
+    // a fee in the row's own currency folds in; any other can't be added to it
+    if (f.length > 7 && String(f[7]).trim().toLowerCase() === fiatCurrency) {
       const fee = lenient(f[6]) || 0;
       if (type === "buy") total += fee;
       else if (type === "sell") total = Math.max(total - fee, 0);
     }
     // this app's export (it has the Portfolio column) wrote the note defused
-    const notes = f.length > 8 && f[8] && nameColumn !== 8 ? (nameColumn >= 0 ? csvTextBack(f[8]) : f[8]) : null;
+    const notes = f.length > 8 && f[8] && nameColumn !== 8 && currencyColumn !== 8 ? (nameColumn >= 0 ? csvTextBack(f[8]) : f[8]) : null;
     const amountSompi = kasToSompiString(amount);
     if (amountSompi == null) continue;
     const portfolio = target(f);
     if (!targets.includes(portfolio)) targets.push(portfolio);
     const existing = matchIn(portfolio, timestamp);
-    const row = { type, amountSompi, fiatValue: total, timestamp, notes, portfolioId: portfolio.id };
+    const row = { type, amountSompi, fiatValue: total, fiatCurrency, timestamp, notes, portfolioId: portfolio.id };
     if (existing >= 0) {
       // the row keeps its own time to the millisecond, and the address and transaction it came from
       // (how a re-import of the address recognises it)
@@ -1302,7 +1252,7 @@ export async function importAddress(addressInput, onProgress = () => {}) {
     const amountKas = Number(c.amountSompi) / 1e8;
     portfolio.transactions.push({
       id: uuid(), type: c.isOutgoing ? "sell" : "buy", amountSompi: c.amountSompi.toString(),
-      fiatValue: amountKas * (priced ? dayPrice : 0), timestamp: c.timestamp,
+      fiatValue: amountKas * (priced ? dayPrice : 0), fiatCurrency: cur, timestamp: c.timestamp,
       notes: priced ? null : PRICE_PENDING_NOTE, portfolioId: portfolio.id,
       sourceAddress: address, sourceTxId: c.txId,
     });
@@ -1310,6 +1260,8 @@ export async function importAddress(addressInput, onProgress = () => {}) {
   const fees = feeCandidates.map((c) => ({
     txId: c.txId, portfolioId: portfolio.id, sourceAddress: address, amountSompi: c.sompi.toString(), timestamp: c.timestamp,
     fiatValue: Number.isFinite(prices[c.day]) ? (Number(c.sompi) / 1e8) * prices[c.day] : null,
+    // priced in the app's currency (K e0ecf6ec); an unpriced fee gets its currency when it's priced
+    ...(Number.isFinite(prices[c.day]) ? { fiatCurrency: cur } : {}),
   }));
   await save();
   if (fees.length) { store.fees.push(...fees); await saveFees(); }
@@ -1381,6 +1333,7 @@ async function backfillPass(accountId, token) {
     const dayPrice = prices[utcDayKey(tx.timestamp)];
     if (!Number.isFinite(dayPrice)) continue;
     tx.fiatValue = amountKasOf(tx) * dayPrice;
+    tx.fiatCurrency = cur; // priced in the app's currency (K e0ecf6ec)
     tx.notes = null;
     changed = true;
   }
@@ -1390,6 +1343,7 @@ async function backfillPass(accountId, token) {
     const dayPrice = prices[utcDayKey(fee.timestamp)];
     if (!Number.isFinite(dayPrice)) continue;
     fee.fiatValue = (Number(fee.amountSompi) / 1e8) * dayPrice;
+    fee.fiatCurrency = cur;
     feesChanged = true;
   }
   if (feesChanged) await saveFees();

@@ -259,6 +259,29 @@ export function freshRegularIndex(maxIndex, takenIndices = []) {
   return index;
 }
 
+/** Why no fresh slot was handed out (audit 2026-11-29 #4). */
+export const FRESH_SLOT_UNCHECKED_MESSAGE = "K couldn't check that a fresh address was never used. Check your connection and try again.";
+export const FRESH_SLOT_ALL_USED_MESSAGE = "K couldn't find a fresh address: the next ones have all been used. Choose an address instead.";
+
+/** The first slot from `start` the network says was never used (audit 2026-11-29 #4), every
+ *  candidate checked, the last one too: `usedState(index)` answers true (used), false (never used)
+ *  or null (couldn't tell), and a null is asked once more before the search stops - a slot that
+ *  can't be checked is never taken as fresh. `next(index)` is the candidate after `index`.
+ *  Resolves { index } or { index: null, reason: "unchecked" | "allUsed" | "noAddress" }
+ *  (`usedState` answering undefined: there's no address there). */
+export async function firstVerifiedFreshIndex({ start, next = (i) => i + 1, usedState, tries = 20 } = {}) {
+  let index = start;
+  for (let n = 0; n < tries; n += 1) {
+    let used = await usedState(index);
+    if (used === undefined) return { index: null, reason: "noAddress" };
+    if (typeof used !== "boolean") used = await usedState(index);
+    if (typeof used !== "boolean") return { index: null, reason: "unchecked" };
+    if (used === false) return { index };
+    index = next(index);
+  }
+  return { index: null, reason: "allUsed" };
+}
+
 /** §11, Manage Addresses' Hide on `index`: the refusal text when Manage kUSDT lists it, else null. */
 export function manageAddressesHideRefusal(index, listedIndices) {
   return listedIndices?.has?.(Number(index)) ? KUSDT_LISTED_HIDE_MESSAGE : null;
@@ -276,10 +299,18 @@ export function hideAllKeepingListed(revealed = [], listedIndices = new Set()) {
   return revealed.filter((i) => !listedIndices.has(Number(i)));
 }
 
-/** Whether the 90 s poll checks now (iOS startPolling): the page is showing, an account is open,
- *  Address Activity notifications are on, and the account uses kUSDT. */
-export function shouldPoll({ visible, account, notificationsEnabled, usesTokens }) {
-  return Boolean(visible && account && notificationsEnabled && usesTokens);
+/** Whether the poll checks now (iOS startPolling): the page is showing, an account is open, and
+ *  the account uses kUSDT. With Address Activity off too since K 01f71184 (owner 2026-11-27): the
+ *  bell still gets Received kUSDT, only less often (pollMaxAgeMs). */
+export function shouldPoll({ visible, account, usesTokens }) {
+  return Boolean(visible && account && usesTokens);
+}
+
+/** With Address Activity notifications off the balances are looked up every 5 minutes instead of
+ *  every beat (K 01f71184 TokenWallet.startPolling: refreshIfStale(maxAge: 290)). */
+export const KUSDT_QUIET_POLL_MAX_AGE_MS = 290_000;
+export function pollMaxAgeMs(notificationsEnabled) {
+  return notificationsEnabled ? KUSDT_POLL_MAX_AGE_MS : KUSDT_QUIET_POLL_MAX_AGE_MS;
 }
 
 /** One holding (iOS TokenHolding): `units` BigInt, `coinCount` coins. */
@@ -298,13 +329,19 @@ export function makeHolding(spendingIndex, address, units, coinCount) {
  *   engine                      the KaspaEngine (getUtxosWithCovenants, submitRpcTransaction, kaspa)
  *   fetchImpl                   fetch for Trestly (direct, never the relay)
  *   maxSpendingIndex()          the active account's last revealed regular index
+ *   reservedSpendingIndices({ exceptReceiveHold })  regular slots handed out elsewhere (waiting,
+ *                               Receive's pointer, other screens' holds; Receive kUSDT's own hold
+ *                               too unless `exceptReceiveHold`)
+ *   heldFreshReceiveIndex() / holdFreshReceiveIndex(index) / releaseFreshReceiveIndex()
+ *                               Receive kUSDT's held fresh slot (K e0ecf6ec .kusdtReceive)
  *   spendingAddressAt(index)    a regular address of the active account (memoized), or null
  *   spendingAddressesInRange(start, end) -> Promise<Map(index -> address)> (Discover)
  *   revealSpendingSlot(index, owner)    puts a slot on Manage Addresses' list (Discover, Generate)
  *   spendingLabel(index)        "Address #3" or the label given to it
  *   ownAddresses()              every address of the account (findReceived)
  *   fetchTransactionInputs(txid) -> [{ hash, index, address }] | { inputs, blockTimeMs } | null
- *   notificationsEnabled()      Settings > Notifications > Address Activity
+ *   notificationsEnabled()      Settings > Notifications > Address Activity: the ping and the poll's
+ *                               pace only; the bell gets every Received kUSDT (K 01f71184)
  *   notify({ title, body, ring, happenedAtMs })  the desktop notification (only when `ring`: a coin
  *                               from the last six minutes, K 961fc05a) and the bell (dated
  *                               `happenedAtMs`, when the newest came)
@@ -455,10 +492,9 @@ export function createKusdtWallet(deps) {
           const key = `${String(coin.transactionId).toLowerCase()}:${coin.index}`;
           let filed = false;
           try { filed = Boolean(deps.isNoticeFiled?.(String(coin.transactionId || "").toLowerCase())); } catch { filed = false; }
-          // with notifications off there is no second ping to spare, so no wait for the history row
-          let ringing = true;
-          try { ringing = deps.notificationsEnabled?.() !== false; } catch { ringing = true; }
-          if (filed || !ringing || holdingId !== CHATTING_HOLDING_ID) { awaitingNotice.delete(key); return false; }
+          // with notifications off too: the bell gets it either way, and the chat's notice is the
+          // one row a contact's Send Dollars should have (K 01f71184)
+          if (filed || holdingId !== CHATTING_HOLDING_ID) { awaitingNotice.delete(key); return false; }
           const firstSeen = awaitingNotice.get(key) ?? now();
           awaitingNotice.set(key, firstSeen);
           if (now() - firstSeen < KUSDT_NOTICE_WAIT_MS) return true;
@@ -469,7 +505,9 @@ export function createKusdtWallet(deps) {
     } catch (error) { log(`[kUSDT] received check failed: ${error?.message || error}`); return; }
     if (account() !== owner || !found.received.length) return;
     emit(); // the new history rows
-    if (!deps.notificationsEnabled?.()) return;
+    // The bell always gets it; only the ping follows Address Activity (K 01f71184, owner 2026-11-27).
+    let ringing = false;
+    try { ringing = deps.notificationsEnabled?.() !== false; } catch { ringing = false; }
     // a contact's Send Dollars the chat already showed and announced: no second banner (KaChat iOS
     // 5b7c772c isNoticeBubble); its history row stays
     const announced = found.received.filter((r) => {
@@ -480,7 +518,7 @@ export function createKusdtWallet(deps) {
     const labels = (holdings || []).filter((h) => ids.includes(h.id)).map(labelOf);
     const note = receivedNotification(announced, labels.length ? labels : ids.map(() => "address"), (u) => formatKusdt(u));
     const { ring, happenedAtMs } = receivedRing(announced, { windowMs: deps.ringWindowMs ?? KUSDT_RING_WINDOW_MS, now: now() });
-    try { deps.notify?.({ ...note, ring, happenedAtMs }); } catch { /* the notification's own problem */ }
+    try { deps.notify?.({ ...note, ring: ring && ringing, happenedAtMs }); } catch { /* the notification's own problem */ }
   }
 
   function scheduleFollowUp(ms, owner) {
@@ -657,6 +695,18 @@ export function createKusdtWallet(deps) {
     writeList(keys(owner).shown, next.shown);
     emit();
   }
+  /** Manage Addresses' Hide All (owner 2026-11-28, K 09c9e601 setShownEmptyIndices([])): every
+   *  empty address comes off Manage kUSDT's list, so only those holding kUSDT stay listed. */
+  //  Not while the holdings aren't known (audit 2026-11-29 wallet 6): which shown ones are empty
+  //  can't be told, so nothing is cleared. Answers whether it could run.
+  function clearShownEmpty() {
+    const owner = current();
+    if (!owner || holdings == null) return false;
+    if (!shownIndices(owner).length) return true;
+    writeList(keys(owner).shown, []);
+    emit();
+    return true;
+  }
   function hiddenCount() {
     return (heldHoldings() || []).filter((h) => !isListed(h)).length;
   }
@@ -692,13 +742,26 @@ export function createKusdtWallet(deps) {
     return Boolean((heldHoldings() || []).length || shownIndices(owner).length || store.activity().length
       || store.expectedCoins().length || knownIndices(owner).length);
   }
-  /** A fresh regular address to receive on (iOS freshReceiveAddress): derived only. */
-  function freshReceive() {
+  /** A fresh regular address to receive on (iOS freshReceiveAddress): derived only. `hold`: Receive
+   *  kUSDT shows it, so it's held (K e0ecf6ec freshReceiveAddress(for: .kusdtReceive)) - the same one
+   *  again while it's still unrevealed and free, and skipped by every other hand-out until
+   *  `releaseFreshReceive`. Without it (Generate New Address) Receive kUSDT's held one is skipped. */
+  function freshReceive({ hold = false } = {}) {
     current();
-    const taken = (heldHoldings() || []).map((h) => h.spendingIndex).filter((i) => i != null);
-    const index = freshRegularIndex(Number(deps.maxSpendingIndex?.() ?? -1), taken);
+    // and never one already handed out to be paid (audit 2026-11-29 wallet 1)
+    const taken = [...(heldHoldings() || []).map((h) => h.spendingIndex).filter((i) => i != null),
+      ...(deps.reservedSpendingIndices?.({ exceptReceiveHold: hold }) || [])];
+    const max = Number(deps.maxSpendingIndex?.() ?? -1);
+    const held = hold ? deps.heldFreshReceiveIndex?.() : null;
+    const index = Number.isInteger(held) && held > max && !taken.map(Number).includes(held) ? held : freshRegularIndex(max, taken);
     const address = deps.spendingAddressAt?.(index);
-    return address ? { index, address } : null;
+    if (!address) return null;
+    if (hold) deps.holdFreshReceiveIndex?.(index);
+    return { index, address };
+  }
+  /** Receive kUSDT closed: its fresh address is no longer held. */
+  function releaseFreshReceive() {
+    deps.releaseFreshReceiveIndex?.();
   }
   /** Generate New Address (iOS generateFreshAddress): the next unused regular address, revealed and
    *  checked on in Manage kUSDT's list. Answers its number, or null. */
@@ -802,8 +865,10 @@ export function createKusdtWallet(deps) {
     // on the shared beat, a second and a half after the room sweep (K 961fc05a ForegroundBeat)
     pollTimer = onForegroundBeat(() => {
       const owner = account();
-      if (!shouldPoll({ visible: deps.isVisible?.() ?? true, account: owner, notificationsEnabled: deps.notificationsEnabled?.(), usesTokens: usesTokens() })) return;
-      refreshIfStale(KUSDT_POLL_MAX_AGE_MS).catch(() => {});
+      if (!shouldPoll({ visible: deps.isVisible?.() ?? true, account: owner, usesTokens: usesTokens() })) return;
+      let ringing = false;
+      try { ringing = deps.notificationsEnabled?.() !== false; } catch { ringing = false; }
+      refreshIfStale(pollMaxAgeMs(ringing)).catch(() => {});
     }, { offsetMs: 1_500, isVisible: () => true });
   }
   function stopPolling() { if (pollTimer) pollTimer(); pollTimer = null; }
@@ -821,8 +886,8 @@ export function createKusdtWallet(deps) {
   return {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     refresh, refreshIfStale, discover, discoverIfStale, submit, startPolling, stopPolling, forgetAccount, followTrade,
-    heldHoldings, balance, listed, listedSpendingIndices, isListed, toggleListed, hideAll, hiddenCount,
-    holdingById, coinsOf, activity, usesTokens, freshReceive, generateFresh, ownTokenAddress, addShown,
+    heldHoldings, balance, listed, listedSpendingIndices, isListed, toggleListed, hideAll, clearShownEmpty, hiddenCount,
+    holdingById, coinsOf, activity, usesTokens, freshReceive, releaseFreshReceive, generateFresh, ownTokenAddress, addShown,
     labelOf, heldOnText: () => heldOnText(heldHoldings(), labelOf), kasHeld: () => kasHeldSompi(heldHoldings() || []),
     storeFor, canHold: (address) => canHoldKusdt(address, deps.network),
     get account() { return current(); },

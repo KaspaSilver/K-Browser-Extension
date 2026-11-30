@@ -283,18 +283,26 @@ export function showValueScreen({ onBack }) {
     bindRangePicker(() => { state.scrubbed = null; state.range = null; });
   };
 
+  // Rows in another currency (K e0ecf6ec): the figures built from what was paid would add two
+  // currencies together, so they read "—" with a note under them; Holdings and Current Value stay.
+  // "+"/colour and the percent only as they show once rounded (no "-0.0%").
   const paintStats = () => {
     const s = core.summaryFor();
+    const mixed = Boolean(s.fiatCurrencyMismatch);
+    const dash = core.MIXED_CURRENCY_DASH;
     const row = (label, value, cls = "") => `<div class="pf-stat-row"><span class="muted">${esc(label)}</span><span class="pf-stat-value ${cls}">${esc(value)}</span></div>`;
+    const shown = s.totalPL == null ? 0 : core.displayed(s.totalPL);
+    const percent = s.totalPL == null ? "" : `${core.percentFixed(s.totalPLPercent, 1)}%`;
     $("#pf-stats").innerHTML = `
       <div class="pf-glass pf-stats">
         ${row("Holdings", hidden() ? `${core.MASKED} KAS` : core.kas(s.holdingsKas))}
         ${row("Current Value", money(s.currentValue))}
-        ${row("Total Invested", money(s.totalInvested))}
-        ${s.totalPL == null
+        ${row("Total Invested", mixed ? dash : money(s.totalInvested))}
+        ${s.totalPL == null || mixed
           ? row("Total P&L", "—")
-          : row("Total P&L", hidden() ? `${s.totalPLPercent.toFixed(1)}%` : `${core.currency(s.totalPL)} (${s.totalPLPercent.toFixed(1)}%)`, s.totalPL >= 0 ? "up" : "down")}
-        ${s.averageBuyPrice != null ? row("Avg. Buy Price", core.price(s.averageBuyPrice)) : ""}
+          : row("Total P&L", hidden() ? percent : `${core.currency(s.totalPL)} (${percent})`, shown === 0 ? "" : shown > 0 ? "up" : "down")}
+        ${s.averageBuyPrice != null ? row("Avg. Buy Price", mixed ? dash : core.price(s.averageBuyPrice)) : ""}
+        ${mixed ? `<div class="pf-stat-row"><span class="muted pf-caption">${esc(core.MIXED_CURRENCY_NOTE)}</span></div>` : ""}
       </div>`;
   };
 

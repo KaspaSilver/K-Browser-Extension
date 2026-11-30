@@ -166,6 +166,38 @@ export function answerMatches(response, { from, to, amountText, payoutAddress, e
   return true;
 }
 
+/** What the deposit asks for (audit 2026-11-29 #5): ChangeNOW's own `fromAmount` (answerMatches
+ *  lets it differ from the typed one by up to 1%), as plain decimal text, rounded UP to `places`
+ *  (8 for Kaspa: a send can't carry less than a sompi, and less would underpay); the typed amount
+ *  when ChangeNOW names none or one that can't be read. */
+export function changeNowFromAmountText(answered, typed, places = 18) {
+  const fallback = String(typed ?? "");
+  const exact = scaledAmount(answered, 40);
+  if (exact == null || exact <= 0n) return fallback;
+  const unit = 10n ** BigInt(40 - places);
+  const v = (exact + unit - 1n) / unit;
+  const scale = 10n ** BigInt(places);
+  const frac = places > 0 ? (v % scale).toString().padStart(places, "0").replace(/0+$/, "") : "";
+  return `${v / scale}${frac ? `.${frac}` : ""}`;
+}
+
+/** K's send of a swap's deposit, recorded on it (audit 2026-11-29 #2): the moment the node takes it
+ *  (its txid), or as pending (`unconfirmed`, its txid if known) when the network never answered.
+ *  Either way "Send KAS from K" gives way to it. True when the record changed. */
+export function recordDepositSend(swap, { txid = null, unconfirmed = false } = {}) {
+  if (!swap) return false;
+  if (unconfirmed) {
+    if (swap.kasSendTxId && !swap.kasSendUnconfirmed) return false; // already known sent
+    swap.kasSendTxId = txid || swap.kasSendTxId || null;
+    swap.kasSendUnconfirmed = true;
+    return true;
+  }
+  if (swap.kasSendTxId && !swap.kasSendUnconfirmed && (!txid || swap.kasSendTxId === txid)) return false;
+  swap.kasSendTxId = txid || "sent";
+  delete swap.kasSendUnconfirmed;
+  return true;
+}
+
 /** ChangeNOW's status in words (K audit 2026-11-24 #35). */
 export function swapStatusName(status) {
   const names = {
@@ -310,10 +342,15 @@ export function createChangeNowClient({ fetchImpl, urlFor = (url) => url, timeou
     },
     /** Opens an exchange; its payinAddress is where the "from" coin has to arrive. `extraId` is the
      *  payout's tag (XRP's destination tag, ChangeNOW v2's `extraId`), left out of the body when
-     *  there is none (K audit 2026-11-24 #1). */
-    create: (from, to, fromAmount, address, extraId = null) => request("/v2/exchange", {
+     *  there is none (K audit 2026-11-24 #1). `refundAddress`: where ChangeNOW refunds a failed
+     *  Kaspa sale, one of the account's regular addresses (K 09c9e601, audit 2026-11-28 L6), left
+     *  out when there is none. */
+    create: (from, to, fromAmount, address, extraId = null, refundAddress = null) => request("/v2/exchange", {
       method: "POST",
-      body: { ...pair(from, to), fromAmount, address, ...(extraId ? { extraId: String(extraId) } : {}), flow: "standard" },
+      body: {
+        ...pair(from, to), fromAmount, address, ...(extraId ? { extraId: String(extraId) } : {}),
+        ...(refundAddress ? { refundAddress: String(refundAddress) } : {}), flow: "standard",
+      },
     }),
     /** Status of an exchange created earlier. */
     status: (id) => request("/v2/exchange/by-id", { query: { id } }),
@@ -416,15 +453,27 @@ export function portfolioPrefill(swap) {
   const kasText = kasReceived ? swap?.toAmount : swap?.fromAmount;
   const otherText = kasReceived ? swap?.fromAmount : swap?.toAmount;
   const amountKas = kasText === "" || kasText == null ? NaN : Number(kasText);
-  const fiatValue = otherText === "" || otherText == null ? NaN : Number(otherText);
-  if (!Number.isFinite(amountKas) || !Number.isFinite(fiatValue)) return null;
+  const otherAmount = otherText === "" || otherText == null ? NaN : Number(otherText);
+  if (!Number.isFinite(amountKas) || !Number.isFinite(otherAmount)) return null;
+  // A dollar stablecoin's amount is US dollars; any other coin's (BTC, ETH...) is no price at all:
+  // that entry goes in unpriced, and Portfolio's backfill prices it by its date (K e0ecf6ec
+  // SwapService.portfolioPrefill: it used to record the coin's amount as money).
+  const dollar = isDollarTicker(kasReceived ? swap?.fromTicker : swap?.toTicker);
   return {
     type: kasReceived ? "buy" : "sell",
     amountKas,
-    fiatValue,
+    fiatValue: dollar ? otherAmount : 0,
+    fiatCurrency: dollar ? "usd" : null,
     timestamp: Number(swap.createdAt) || Date.now(),
     notes: swap?.provider === "trestly" ? `kUSDT swap (Trestly) ${swap.id}` : `ChangeNOW swap ${swap.id}`,
   };
+}
+
+/** Tickers whose amount is a US dollar figure (K e0ecf6ec isDollarTicker): kUSDT, DAI and ChangeNOW's
+ *  USDT / USDC on any network. */
+export function isDollarTicker(ticker) {
+  const t = String(ticker || "").toLowerCase();
+  return t === "kusdt" || t === "dai" || t.startsWith("usdt") || t.startsWith("usdc");
 }
 
 /** The key a ChangeNOW swap is recorded under in a portfolio (iOS PortfolioViewModel.swapSourceTxId):

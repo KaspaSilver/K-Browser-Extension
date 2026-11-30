@@ -1,0 +1,49 @@
+/* Buy and Sell's newer steps (src/swaps.js, src/buy-kaspa.js; K iOS 09c9e601 / efebfbf2 / 4ada9c85 /
+   7dcef32f, as K-Desktop ui/swaps.css has them since 6dfa609 / e88ea0a / e4439c2 / c739567). Imported
+   by src/swaps.js; the older swap styles stay in src/styles.css. */
+
+/* The coin chip shows the coin's whole name, never cut: a long one ("USD Coin (Polygon)") wraps to a
+   second line, and the amount field gives way first (K 4ada9c85); a rounded rectangle, not a
+   capsule, so two lines fit. */
+.swap-card-row .swap-amount { min-width: 90px; }
+.swap-card-row .swap-badge { flex: 0 1 auto; min-width: 0; border-radius: 18px; white-space: normal; }
+.swap-card-row .swap-badge > span:last-child { min-width: 0; line-height: 1.2; overflow-wrap: break-word; }
+
+/* The order's title: the coin's whole name, on two lines if it needs them (K 4ada9c85). */
+.panel-bar .nav-title.swap-form-title {
+  white-space: normal; line-height: 1.15; overflow-wrap: break-word; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
+
+/* Sell's first step and Buy kUSDT's (K 09c9e601 SwapSellFromStep): each address with its KAS (and
+   kUSDT) on the right; one that can't be picked dimmed, with a lock, and why at full strength below. */
+.swap-sell-from-row { flex-wrap: wrap; }
+.swap-sell-from-balances { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+.swap-sell-from-balances > span:first-child { font-size: 15px; font-weight: 650; }
+.swap-sell-from-row .ss-source-name .quantum-tag { padding: 2px 7px; }
+.swap-sell-from-row.blocked { cursor: default; }
+.swap-sell-from-row.blocked > .ss-source-copy,
+.swap-sell-from-row.blocked > .ss-source-balance,
+.swap-sell-from-row.blocked > .ss-source-check { opacity: .55; }
+.ss-source-check.locked { border: 0; background: transparent; color: var(--muted); }
+.ss-source-check.locked svg { width: 14px; height: 14px; stroke-width: 2; }
+.swap-blocked-note {
+  flex: 1 0 100%; display: flex; align-items: flex-start; gap: 8px; padding: 10px; border-radius: 12px;
+  background: rgba(255, 159, 10, .14); color: #ff9f0a; font-size: 12.5px; font-weight: 500; line-height: 1.4;
+}
+.swap-blocked-note svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; }
+.swap-sell-from-short { flex: 1 0 100%; color: #ff453a; font-size: 12.5px; font-weight: 600; line-height: 1.4; }
+.swap-choice-footnote { margin: -2px 0 4px; }
+
+/* The order's red note: the picked address can't cover it (K-Desktop 6dfa609 L5). */
+.swap-max-note.swap-shortfall { color: #ff453a; font-size: 13px; font-weight: 600; }
+/* Buying Kaspa with kUSDT and none is held (K 4ada9c85): why Buy Kaspa is off, and Buy kUSDT. */
+.swap-no-kusdt { display: grid; gap: 10px; margin: -4px 4px 4px; }
+.swap-no-kusdt .swap-max-note { margin: 0; }
+
+/* Buy kUSDT's "How do you want to pay?" (K 7dcef32f): the card row's icon. */
+.swap-how-card { display: inline-grid; place-items: center; border-radius: 0; }
+
+/* Buy Kaspa with Debit Card's first step (K 09c9e601 BuyKaspaView.addressStep). */
+.swap-card-buy { padding-bottom: 8px; }
+.swap-card-buy .swap-mono { text-align: left; }

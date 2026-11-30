@@ -57,6 +57,7 @@ function harness({ execute = () => ({ result: { txid: "a".repeat(64), amountOut:
       outpointsOf: async () => [...present],
       secretFor: () => { log.push("key"); return key; },
       noteSpentOutpoints: (keys) => h.spent.push(...keys),
+      heldOutpoints: () => new Set(h.spent.map((k) => String(k).toLowerCase())),
       markOwnTransaction: () => {},
       afterTrade: () => log.push("after"),
     }),
@@ -155,7 +156,7 @@ await check("the extension's Swap: Approve armed late and never while blocked, c
   assert.match(swaps, /open\.timer = setTimeout\(\(\) => \{ if \(approval === open && !approvalBlocked\(p\)\) button\.disabled = false; \}, APPROVE_ARM_MS\);/);
   assert.match(swaps, /<button class="big" data-swap-approve disabled>Approve<\/button>/);
   assert.match(swaps, /onClose: \(\) => answerApproval\(false\)/);
-  assert.match(swaps, /onClose: \(\) => \{ clearTimeout\(estimateTimer\); clearTimeout\(depositTimer\); depositTimer = null; document\.removeEventListener\("visibilitychange", onVisibility\); answerApproval\(false\); \}/, "closing Buy/Sell declines");
+  assert.match(swaps, /onClose: \(\) => \{ clearTimeout\(estimateTimer\); clearTimeout\(depositTimer\); depositTimer = null; document\.removeEventListener\("visibilitychange", onVisibility\); answerApproval\(false\); releasePayoutHold\(\); \}/, "closing Buy/Sell declines, and lets the previewed payout slot go");
   const glue = read("src/swap-kusdt.js");
   assert.match(glue, /const key = unlocked;\n\s+unlocked = null;\n\s+return key && key\.address === target\?\.address \? key\.hex : null;/, "once, for that address only");
   assert.match(glue, /\} finally \{\n\s+unlocked = null;/, "dropped whatever happens");
@@ -200,7 +201,8 @@ await check("comma decimals: \"1,5\" is 1.5, never 15, for ChangeNOW and both kU
 await check("kUSDT is a Buy/Sell coin, first on the coin step", () => {
   assert.equal(coinByKey("kusdt:kaspa-trestly"), KUSDT_COIN);
   assert.equal(isTrestlyCoin(KUSDT_COIN), true);
-  assert.match(read("src/swaps.js"), /const every = \[KUSDT_COIN, \.\.\.PINNED_GROUP_TICKERS/);
+  // first, except on Sell's coin step from a quantum address (K efebfbf2: kUSDT can't be held there)
+  assert.match(read("src/swaps.js"), /const every = \[\.\.\.\(coinChoiceOffersKusdt\(\) \? \[KUSDT_COIN\] : \[\]\), \.\.\.PINNED_GROUP_TICKERS/);
 });
 
 await check("Max on a kUSDT swap (K iOS 6b99c6dd): a buy keeps back 1.8 KAS, a sell spends all the kUSDT", () => {

@@ -83,7 +83,9 @@ check("the list: the balance - the last known at once, then live, kept as the la
   assert.match(totals, /balances = await wallet\.balancesFor\(entries\.map\(\(e\) => e\.address\)\)/);
   assert.match(totals, /if \(!accountTotals\.has\(account\.id\)\) accountTotals\.set\(account\.id, null\);/);
   assert.match(totals, /keepKnownBalances\(entries\.map\(\(e\) => e\.address\)\);/);
-  assert.match(list, /total === undefined \? '<span class="spinner small-spin"><\/span>' : total === null \? '<span class="muted">—<\/span>'/);
+  // unknown reads "--", never 0 (K iOS e0ecf6ec, K-Desktop caf31b5)
+  assert.match(list, /total === undefined \? '<span class="spinner small-spin"><\/span>' : esc\(cardKasText\(total\)\)/);
+  assert.match(cold, /function cardKasText\(sompi\) \{\n\s+if \(sompi == null\) return UNKNOWN_KAS;/);
 });
 
 check("renames in place save once, when they end; an emptied account name keeps the old one; screens wait while one is typed", () => {

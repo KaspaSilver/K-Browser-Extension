@@ -55,12 +55,13 @@ await check("Buy/Sell History: the kUSDT swap recorded after the trade, its row 
 await check("the deposit: Send KAS from K only while waiting and not sent; the send's txid shown instead", () => {
   assert.match(swaps, /if \(swap\.kasSendTxId\) \{/);
   assert.match(swaps, /if \(status !== "new" && status !== "waiting"\) return "";/);
-  assert.match(swaps, /order\.kasSendTxId = txid \|\| "sent";\n\s+write\(HISTORY_KEY, saved\);/);
-  assert.match(swaps, /if \(!swap\?\.payinAddress \|\| swap\.kasSendTxId \|\| amountSompi == null \|\| !main\) return;/);
+  // recorded through the engine's recordDepositSend (K-Desktop caf31b5 #2), pending on an unknown outcome
+  assert.match(swaps, /if \(!recordDepositSend\(order, what\)\) return;\n\s+write\(HISTORY_KEY, saved\);/);
+  assert.match(swaps, /if \(!swap\?\.payinAddress \|\| swap\.kasSendTxId \|\| swap\.kasSendUnconfirmed \|\| amountSompi == null \|\| !main\) return;/);
   assert.match(send, /try \{ opts\.onSent\?\.\(\{ txid \}\); \}/, "Send Kaspa hands its txid on");
-  // a send whose outcome is unknown may land: the order is marked sent too (K iOS d88891ea)
+  // a send whose outcome is unknown may land: the order is kept as pending, never sent again (K iOS d88891ea)
   assert.match(send, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN\) \{ try \{ opts\.onOutcomeUnknown\?\.\(\{ txid: error\.txid/);
-  assert.match(swaps, /onOutcomeUnknown: \(\{ txid \} = \{\}\) => markSent\(txid\),/);
+  assert.match(swaps, /onOutcomeUnknown: \(\{ txid \} = \{\}\) => note\(\{ txid, unconfirmed: true \}\),/);
 });
 
 await check("the deposit's checks stop at any end state, and a status is saved only when it moved", () => {
@@ -147,10 +148,13 @@ await check("reminders for every name: the last call on the chatting address's t
 
 await check("a fresh payout: past every revealed slot, skipping kUSDT ones, checked on chain; the slot shown is the one reserved", () => {
   assert.match(wallet, /export async function nextSwapPayoutAddress\(\{ skip = \[\] \} = \{\}\)/);
-  assert.match(wallet, /if \(\(await addressUsed\(address\)\) !== true\) return \{ index, address \};/);
+  // every candidate checked, a failed lookup never fresh (K-Desktop caf31b5: firstVerifiedFreshIndex)
+  assert.match(wallet, /return verifiedFreshRegularSlot\(account, \{ skip, purpose: FRESH_SLOT_PURPOSE\.swapPayout \}\);/);
+  assert.match(wallet, /const found = await firstVerifiedFreshIndex\(\{/);
   assert.match(wallet, /export async function reserveSwapPayoutAddress\(shown = null, \{ skip = \[\] \} = \{\}\)/);
   assert.match(wallet, /picked\.index > state\.maxIndex/, "a slot another window took isn't reserved twice");
-  assert.match(swaps, /wallet\.reserveSwapPayoutAddress\(state\.nextPayout \|\| null, \{ skip: kusdtListedIndices\(\) \}\)/);
+  // exactly the slot previewed (K e0ecf6ec): none shown refuses, and a different one too
+  assert.match(swaps, /const reserved = await wallet\.reserveSwapPayoutAddress\(state\.nextPayout, \{ skip: kusdtListedIndices\(\) \}\);/);
 });
 
 await check("Send refuses From = To (Compound UTXOs aside)", () => {

@@ -1406,3 +1406,60 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
   font-size: 12px; font-weight: 600; white-space: nowrap;
 }
 .swipe-hide svg { width: 18px; height: 18px; }
+
+/* The bell's Clear All and Delete (K iOS a0271930, K-Desktop 0642315): Clear All at the top left of
+   the bar; a row swipes left to a red Delete (swipe-hide.js), the list's own lines kept between
+   rows. */
+.bell-list > .bell-swipe { border-radius: 0; border-bottom: .5px solid var(--line); }
+.bell-list > .bell-swipe:last-child { border-bottom: 0; }
+.bell-list .bell-swipe .bell-row { width: 100%; border-bottom: 0; }
+.bell-list .bell-swipe .swipe-card { background: var(--panel); }
+.swipe-hide.bell-delete { border-radius: 0; background: #ff3b30; }
+#bell-clear:disabled { opacity: .4; cursor: default; }
+
+/* Notifies / Silent beside Used / Unused (K iOS b2d6775c ReceiveNotifyTag, K-Desktop 0642315):
+   whether a receive here lights the bell. Drawn like the quantum tag, in the accent when it does. */
+.ac-usage-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.ac-usage-row .ac-usage { margin-top: 0; }
+.receive-notify-tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.receive-notify-tag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.receive-notify-tag.on { color: var(--kaspa-ink); background: color-mix(in srgb, var(--kaspa) 15%, transparent); }
+.receive-notify-tag.off { color: var(--muted); background: rgba(120, 120, 128, .2); }
+
+/* Manage Addresses' Total Balance: Chatting / Spending under a divider (K iOS 09c9e601, K-Desktop
+   6dfa609). */
+.bal-card .bal-card-parts { margin-top: 10px; padding-top: 10px; }
+
+/* The Wallet tab's balance list (K iOS 09c9e601 WalletView.balanceList / WalletBalanceRow, K-Desktop
+   6dfa609): a row per asset - its logo, name, total and worth, a chevron - in one glass card. */
+.wallet-balance-list {
+  display: flex; flex-direction: column; overflow: hidden; border-radius: 18px;
+  background: rgba(44, 44, 46, .72); border: .8px solid rgba(255, 255, 255, .18); box-shadow: 0 5px 10px rgba(0, 0, 0, .12);
+}
+@media (prefers-color-scheme: light) {
+  .wallet-balance-list { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .08); }
+}
+.wallet-balance-row {
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; margin: 0; padding: 14px 16px;
+  border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-weight: 400; text-align: left; cursor: pointer;
+}
+.wallet-balance-row + .wallet-balance-row::before { content: ""; position: absolute; top: 0; left: 66px; right: 0; height: .5px; background: var(--line); }
+.wallet-balance-row:hover { background: rgba(142, 142, 147, .08); }
+.wallet-balance-row-icon { display: inline-flex; flex: 0 0 36px; width: 36px; height: 36px; }
+.wallet-balance-row-name { flex: 0 0 auto; font-size: 17px; font-weight: 600; }
+.wallet-balance-row-figures { flex: 1 1 auto; min-width: 0; margin-left: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.wallet-balance-row-amount { max-width: 100%; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wallet-balance-row-worth { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wallet-balance-row .chev { flex: none; color: var(--muted); }
+
+/* Tap To Fund Your Chatting Address (K iOS 09c9e601 FundChattingAddressButton): the top bar's balance
+   as a tinted capsule while the chatting balance is 0, the whole of it a button. */
+.toolbar-balance.toolbar-fund {
+  min-height: 34px; padding: 0 14px; border-radius: 999px; color: var(--kaspa);
+  background: rgba(112, 199, 186, .16); box-shadow: inset 0 0 0 1px rgba(112, 199, 186, .45);
+}
+.toolbar-balance.toolbar-fund span { font-size: 12px; font-weight: 600; }
+/* the popup's 360 px leaves the pill too little room for the whole line: it wraps onto two rather
+   than cut off "Address" (K shows it in full) */
+.toolbar-balance.toolbar-fund { padding: 3px 12px; }
+.toolbar-balance.toolbar-fund span { white-space: normal; text-align: center; line-height: 1.15; font-size: 11.5px; }

@@ -612,7 +612,7 @@ export function savedNameHtml(address) {
 //
 // The export is plain JSON that any KaChat (iOS, Android, Desktop) and any wallet can read:
 // { type: "kachat-address-book", version: 1, exportedAt, walletAddress, entries } with each
-// entry's photo (base64 JPEG) attached. The file is "KaPay Contacts <date>.json" (KaPay 8118f09);
+// entry's photo (base64 JPEG) attached. The file is "K Contacts <date>.json" (K iOS 01f71184);
 // the type inside is unchanged, so a "KaPay Address Book" or "KaChat Address Book" file from
 // before still imports. Import adds every address not saved here (even one deleted
 // since - importing is asking for it back, and it's dated after the deletion so the deletion can't
@@ -663,7 +663,9 @@ function exportFile() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `KaChat Contacts ${stamp}.json`;
+    // "K Contacts <date>.json" (K iOS 01f71184, K-Desktop 14489c5; "KaChat Contacts" until then):
+    // an import goes by the file's type, never its name, so the older files still import
+    link.download = `K Contacts ${stamp}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -679,7 +681,7 @@ async function importText(text) {
   if (!walletKey) throw new Error("Open a wallet first.");
   let file = null;
   try { file = JSON.parse(text); } catch { file = null; }
-  if (!file || file.type !== EXPORT_KIND || !Array.isArray(file.entries)) throw new Error("That file isn't a contacts export.");
+  if (!file || file.type !== EXPORT_KIND || !Array.isArray(file.entries)) throw new Error("That file isn't a K contacts export.");
   // only the running network's addresses (iOS 218dc42, IOS-063): a mainnet book never takes testnet ones
   // and says so (EXT-017): how many were the other network's, or that every one was
   // A nameless entry is a real entry (note, photo) and merges like any other: a newer one with an

@@ -26,7 +26,7 @@ import { openPanel } from "./kachat-ui.js";
 import { KAS_UNIT } from "./net.js";
 import { parsePaymentRequestLink, paymentRequestAmountText, paymentRequestUniversalLink } from "../shared/engine/payment-request.js";
 import { SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT } from "../shared/engine/transactions.js";
-import { maxPinCurrent, selectionKey } from "./send-guards.js";
+import { maxPinCurrent, selectionKey, lockedSourceMismatch, LOCKED_SOURCE_NOT_IN_ACCOUNT } from "./send-guards.js";
 import { oneTransactionChunk, SEND_FEE_CHANGED } from "./send-coins.js";
 import { logWarn } from "./log.js";
 import { entryFor, entryName } from "./address-book.js";
@@ -1036,6 +1036,27 @@ export function showSend(opts) {
     if (handle?.swipe === swipe) paintReview({ force: true });
   };
 
+  /** A send locked to one address is acted on by its index (or the chatting key): refused, before
+   *  anything is typed, when that index's address isn't the one shown - an account switched under
+   *  it (K-Desktop 6dfa609, audit 2026-11-28 L7). The send itself checks the key by address too. */
+  async function checkLockedSource() {
+    if (!opts.lockedSource || !opts.fromAddress) return;
+    let derived = null;
+    try {
+      const view = await vault.readAccounts();
+      const saved = await wallet.cachedAddresses(view.activeAccountId);
+      if (opts.source?.kind === "spending") {
+        const index = opts.source.index;
+        derived = saved?.spending?.[index] || (await wallet.spendingAddressRange(index, 1))[index] || null;
+      } else {
+        derived = saved?.main || null;
+      }
+    } catch { derived = null; }
+    if (!lockedSourceMismatch({ expectedAddress: opts.fromAddress, derivedAddress: derived })) return;
+    toast(LOCKED_SOURCE_NOT_IN_ACCOUNT);
+    opts.onClose?.();
+  }
+
   // --- start -----------------------------------------------------------------------------
   if (!opts.compound && opts.amountSompi != null && BigInt(opts.amountSompi) > 0n) setAmountKas(wallet.sompiToKasText(BigInt(opts.amountSompi)));
   if (!opts.compound && state.recipientInput) {
@@ -1045,6 +1066,7 @@ export function showSend(opts) {
   // iOS initialStep: Compound on the review; a request or a pre-filled recipient after To.
   flow.go(opts.compound ? "review" : (state.request || state.recipientInput ? afterRecipient() : "to"));
   load();
+  checkLockedSource();
   loadChatting().then(() => paint());
   // the recipient card marks one of your own addresses (iOS 56f004f); a request link it opened with
   // that turns out to be your own shows as Your Payment Request instead (K iOS)

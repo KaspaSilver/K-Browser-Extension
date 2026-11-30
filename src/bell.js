@@ -7,6 +7,14 @@
 // Nothing else: no chats, no KaPosts. Rows are kept per account and network, deduped by id,
 // capped at 100; opening the list marks everything seen (the red dot goes away).
 //
+// Clear All at the top left (asks first) and Delete on a left swipe, or a right-click with a mouse
+// (K iOS a0271930, K-Desktop 0642315 / 6dfa609 / caf31b5): a removed row stays gone on this
+// device, by id (bell-removed.js), and Clear All takes only the rows shown.
+//
+// Every receive is listed (K iOS 01f71184, K-Desktop 14489c5). An address's own Received switch in
+// Manage Addresses (K iOS b2d6775c, K-Desktop 0642315) decides only the ping, which here is the red
+// dot: a silenced address's row comes in already seen.
+//
 // A browser wallet only runs while it is open, so receipts are found the way iOS's catch-up finds
 // them: each address's balance is compared with the last one seen, and a rise is attributed to the
 // transactions that paid it since then - leaving out any whose inputs come from this wallet's own
@@ -16,12 +24,17 @@
 // the chat's own news, and its balance gets no "increased by" row (it moves with every chat). The first look at an address only records
 // where it stands, so importing a wallet never fills the bell with old payments.
 
-import { esc } from "./ui.js";
+import { esc, showSheet } from "./ui.js";
 import { SYMBOLS, openPanel } from "./kachat-ui.js";
 import { NETWORK, KAS_UNIT, reencodeAddress } from "./net.js";
 import * as wallet from "./wallet.js";
 import { mergeBellEntries } from "./account-scope.js";
 import { logWarn } from "./log.js";
+import { bindSwipeToHide } from "./swipe-hide.js";
+import { checkedSompiSum } from "../shared/engine/amounts.js";
+import {
+  parseRemovedIds, rememberRemovedIds, rowsToClear, parseMutedAddresses, withAddressSwitch, CATCH_UP_TX_COUNT,
+} from "./bell-removed.js";
 
 const MAX_ENTRIES = 100;
 const MAX_HANDLED = 500;
@@ -31,12 +44,18 @@ const RECEIPT_INTERVAL_MS = 25_000;
 let scope = ""; // `${network}:${chatting address}`
 let entries = [];
 let lastSeenAt = 0;
+// removed by Clear All or Delete (K iOS a0271930 globalNotifCenter.removed.<wallet>), oldest first
+let removedList = [];
+let removedIds = new Set();
 const listeners = new Set();
 
 const entriesKey = () => `kachat_bell_entries:${scope}`;
 const seenKey = () => `kachat_bell_seen:${scope}`;
 const baselineKey = () => `kachat_bell_balances:${scope}`;
 const handledKey = () => `kachat_bell_handled:${scope}`;
+const removedKey = () => `kachat_bell_removed:${scope}`;
+// each address's own Received switch, per account (K iOS b2d6775c kachat_receive_notify_muted_<wallet>)
+const mutedKeyFor = (main) => `kachat_bell_receive_muted:${scopeFor(main)}`;
 
 function read(key, fallback) {
   try {
@@ -61,7 +80,23 @@ export function useAccount(main) {
   // Wallet and .kachat rows only, whatever an older build kept.
   entries = Array.isArray(stored) ? stored.filter((e) => e && (e.source === "wallet" || e.source === "kachat")) : [];
   lastSeenAt = scope ? Number(read(seenKey(), 0)) || 0 : 0;
+  removedList = scope ? parseRemovedIds(read(removedKey(), [])) : [];
+  removedIds = new Set(removedList);
+  // a row another window deleted, written back by a window that still had it: kept out
+  entries = entries.filter((e) => !removedIds.has(String(e.id)));
   changed();
+}
+
+/** What other windows removed meanwhile (the popup and a full tab each keep their own copy): the
+ *  stored list merged in and those rows dropped from this window's, before anything is written -
+ *  so a window that still holds a cleared row never writes it back. */
+function syncRemoved() {
+  if (!scope) return;
+  const stored = parseRemovedIds(read(removedKey(), []));
+  if (stored.every((id) => removedIds.has(id))) return;
+  removedList = rememberRemovedIds(removedList, stored);
+  removedIds = new Set(removedList);
+  entries = entries.filter((e) => !removedIds.has(String(e.id)));
 }
 
 /** A deleted account's notifications go with it (KaPay iOS 99ab88a), on both networks. */
@@ -77,7 +112,7 @@ export function forgetAccount(main) {
   }
 }
 
-const BELL_KEYS = ["kachat_bell_entries", "kachat_bell_seen", "kachat_bell_balances", "kachat_bell_handled"];
+const BELL_KEYS = ["kachat_bell_entries", "kachat_bell_seen", "kachat_bell_balances", "kachat_bell_handled", "kachat_bell_removed", "kachat_bell_receive_muted"];
 
 /** Change Chatting Address: the account's feed moves to its new chatting address, on both networks
  *  (account-data.js carryAccountData). A feed the new address already had is merged with it. */
@@ -88,13 +123,16 @@ export function carryAccount(fromMain, toMain) {
     if (!from || !to || from.toLowerCase() === to.toLowerCase()) continue;
     const fromKey = `${network}:${from.toLowerCase()}`;
     const toKey = `${network}:${to.toLowerCase()}`;
-    const [entriesName, seenName, balancesName, handledName] = BELL_KEYS;
+    const [entriesName, seenName, balancesName, handledName, removedName, mutedName] = BELL_KEYS;
     const at = (name, key, fallback) => read(`${name}:${key}`, fallback);
     write(`${entriesName}:${toKey}`, mergeBellEntries(at(entriesName, toKey, []), at(entriesName, fromKey, []), MAX_ENTRIES));
     write(`${seenName}:${toKey}`, Math.max(Number(at(seenName, toKey, 0)) || 0, Number(at(seenName, fromKey, 0)) || 0));
     // the spending addresses' last balances stay; the new chatting address gets its first look
     write(`${balancesName}:${toKey}`, { ...at(balancesName, fromKey, {}), ...at(balancesName, toKey, {}) });
     write(`${handledName}:${toKey}`, [...new Set([...at(handledName, fromKey, []), ...at(handledName, toKey, [])])].slice(-MAX_HANDLED));
+    // what was cleared stays cleared; the silenced addresses stay silent
+    write(`${removedName}:${toKey}`, rememberRemovedIds(parseRemovedIds(at(removedName, toKey, [])), parseRemovedIds(at(removedName, fromKey, []))));
+    write(`${mutedName}:${toKey}`, [...new Set([...parseMutedAddresses(at(mutedName, fromKey, [])), ...parseMutedAddresses(at(mutedName, toKey, []))])].sort());
     for (const name of BELL_KEYS) {
       try { localStorage.removeItem(`${name}:${fromKey}`); } catch { /* nothing kept */ }
     }
@@ -109,16 +147,21 @@ export function onBellChange(fn) {
 }
 function changed() { for (const fn of listeners) { try { fn(); } catch { /* a listener's own problem */ } } }
 
-export const unreadCount = () => entries.filter((e) => e.timestamp > lastSeenAt).length;
+// a quiet row (a silenced address's receive) is listed but never lights the dot
+export const unreadCount = () => entries.filter((e) => !e.quiet && e.timestamp > lastSeenAt).length;
 
 /** Adds a row once (by id). `source`: "wallet" or "kachat"; `targetId`: the name for .kachat rows.
  *  `account`: the chatting address the row is about - dropped when the bell has moved to another
- *  account meanwhile (a check that started before an account switch). */
-export function record({ id, source, title, body = "", timestamp = Date.now(), targetId = null, account = null }) {
+ *  account meanwhile (a check that started before an account switch). `quiet`: listed without the
+ *  red dot (an address whose Received switch is off). A row removed with Clear All or Delete is
+ *  refused: it stays gone on this device (K iOS a0271930). */
+export function record({ id, source, title, body = "", timestamp = Date.now(), targetId = null, account = null, quiet = false }) {
   if (!scope || !id || (source !== "wallet" && source !== "kachat")) return;
   if (account && scopeFor(account) !== scope) return;
+  syncRemoved();
+  if (removedIds.has(String(id))) return;
   if (entries.some((e) => e.id === id)) return;
-  entries.unshift({ id, source, title, body, timestamp, targetId });
+  entries.unshift({ id, source, title, body, timestamp, targetId, ...(quiet ? { quiet: true } : {}) });
   if (entries.length > MAX_ENTRIES) entries = entries.slice(0, MAX_ENTRIES);
   write(entriesKey(), entries);
   changed();
@@ -130,10 +173,55 @@ function markAllSeen() {
   changed();
 }
 
-function clearAll() {
-  entries = [];
+function rememberRemoved(ids) {
+  syncRemoved();
+  removedList = rememberRemovedIds(removedList, ids);
+  removedIds = new Set(removedList);
+  write(removedKey(), removedList);
+}
+
+/** Delete on one row (K iOS a0271930 GlobalNotificationCenter.remove): gone for good here. */
+export function removeEntry(id) {
+  const clean = String(id || "");
+  if (!scope || !entries.some((e) => e.id === clean)) return;
+  rememberRemoved([clean]);
+  entries = entries.filter((e) => e.id !== clean);
   write(entriesKey(), entries);
   changed();
+}
+
+/** Clear All (K iOS a0271930 clearAll): the rows the bell last drew (`drawnIds`, K-Desktop caf31b5),
+ *  remembered by id. A row recorded since, never seen, stays. */
+export function clearShown(drawnIds) {
+  if (!scope || !entries.length) return;
+  const cleared = rowsToClear(entries, drawnIds);
+  if (!cleared.length) return;
+  rememberRemoved(cleared.map((e) => e.id));
+  const gone = new Set(cleared.map((e) => e.id));
+  entries = entries.filter((e) => !gone.has(e.id));
+  write(entriesKey(), entries);
+  changed();
+}
+
+// --- Each address's own Received switch (K iOS b2d6775c, K-Desktop 0642315) -------------------
+// Manage Addresses' ⋮ on a spending address, and on the Chatting Address, turns it off or on, per
+// account (`main`: its chatting address). Off: the receive is still listed, just without the dot.
+
+function mutedSet(main) {
+  if (!main) return new Set();
+  try { return parseMutedAddresses(localStorage.getItem(mutedKeyFor(main)) || "[]"); } catch { return new Set(); }
+}
+/** Whether `address`'s Received switch is on for the account whose chatting address is `main`. */
+export function isReceiveSwitchOn(main, address) {
+  return !mutedSet(main).has(String(address || "").trim().toLowerCase());
+}
+/** Turns `address`'s Received switch on or off; true when it changed. */
+export function setReceiveSwitch(main, address, on) {
+  if (!main) return false;
+  const next = withAddressSwitch(mutedSet(main), address, on);
+  if (!next) return false;
+  write(mutedKeyFor(main), next);
+  return true;
 }
 
 // --- The bell button and its sheet ---------------------------------------------------------
@@ -159,23 +247,42 @@ function relative(ms) {
   return "";
 }
 
+const TRASH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/><path d="M9 7V4h6v3"/></svg>';
+
+/** Clear All's question (K iOS a0271930 confirmationDialog, K-Desktop's words: "on this device"). */
+function confirmClearAll(onConfirm) {
+  showSheet({
+    title: "Clear All Notifications?",
+    rows: [{ label: "Clear All", subtitle: "They're removed from this list on this device. New notifications still come in.", icon: TRASH, danger: true, onClick: onConfirm }],
+  });
+}
+
 /**
- * The bell's sheet: newest first, each row tagged with its source, Clear All. Opening it marks
- * everything seen. A tapped row opens its subject: a receipt the history of the address it reached
- * (iOS 95e2cba), a .kachat row the name.
+ * The bell's sheet: newest first, each row tagged with its source. Clear All at the top left (asks
+ * first) and Done at the top right (K iOS a0271930); a row swipes left to a red Delete, and a mouse
+ * right-clicks it for the same Delete (K-Desktop 0642315). Opening it marks everything seen. A
+ * tapped row opens its subject: a receipt the history of the address it reached (iOS 95e2cba), a
+ * .kachat row the name.
  *   openWallet(address|null), openName(name)
  */
 export function showBell({ openWallet, openName }) {
   let handle = null;
+  // the rows the bell last drew: Clear All takes only these (K-Desktop caf31b5)
+  let drawnIds = [];
   const rowHtml = (e) => `
-    <button class="bell-row" data-entry="${esc(e.id)}">
-      <span class="bell-row-icon accent">${e.source === "kachat" ? SYMBOLS.at : RECEIVED}</span>
-      <span class="bell-row-text">
-        <span class="strong small">${esc(e.title)}</span>
-        ${e.body ? `<span class="muted tiny bell-row-body">${esc(e.body)}</span>` : ""}
-        <span class="muted tiny">${e.source === "kachat" ? ".kachat" : "Wallet"} · ${esc(relative(e.timestamp))}</span>
-      </span>
-    </button>`;
+    <div class="swipe-wrap bell-swipe" data-bell-swipe="${esc(e.id)}">
+      <button class="swipe-hide bell-delete" tabindex="-1" aria-label="Delete">${TRASH}<span>Delete</span></button>
+      <div class="swipe-card">
+        <button class="bell-row" data-entry="${esc(e.id)}">
+          <span class="bell-row-icon accent">${e.source === "kachat" ? SYMBOLS.at : RECEIVED}</span>
+          <span class="bell-row-text">
+            <span class="strong small">${esc(e.title)}</span>
+            ${e.body ? `<span class="muted tiny bell-row-body">${esc(e.body)}</span>` : ""}
+            <span class="muted tiny">${e.source === "kachat" ? ".kachat" : "Wallet"} · ${esc(relative(e.timestamp))}</span>
+          </span>
+        </button>
+      </div>
+    </div>`;
   const bodyHtml = () => (entries.length
     ? `<div class="bell-list">${entries.map(rowHtml).join("")}</div>`
     : `<div class="bell-empty">
@@ -187,25 +294,48 @@ export function showBell({ openWallet, openName }) {
     if (!handle?.isOpen()) return;
     const host = handle.panel.querySelector("[data-bell]");
     host.innerHTML = bodyHtml();
+    drawnIds = entries.map((e) => e.id);
     const clear = handle.panel.querySelector("#bell-clear");
     if (clear) clear.disabled = !entries.length;
-    for (const row of host.querySelectorAll("[data-entry]")) {
+    for (const wrap of host.querySelectorAll("[data-bell-swipe]")) {
+      const id = wrap.dataset.bellSwipe;
+      const swipe = bindSwipeToHide(wrap, { onHide: () => removeEntry(id) });
+      const row = wrap.querySelector("[data-entry]");
       row.onclick = () => {
-        const entry = entries.find((e) => e.id === row.dataset.entry);
+        // the click that ended a swipe, or closed an open row, opens nothing
+        if (swipe.wasSwiped()) return;
+        const entry = entries.find((e) => e.id === id);
         if (!entry) return;
         handle.close();
         if (entry.source === "kachat" && entry.targetId) openName(entry.targetId);
         // a receipt opens the history of the address it reached; rows saved before that, Portfolio
         else if (entry.source === "wallet") openWallet(entry.targetId || null);
       };
+      // A right-click: Delete, what a finger's left swipe shows (K-Desktop 0642315). A mouse has no
+      // swipe; a long press on a touch screen is left to the swipe.
+      wrap.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        if (event.pointerType === "touch" || event.pointerType === "pen") return;
+        const entry = entries.find((e) => e.id === id);
+        if (!entry) return;
+        showSheet({
+          title: entry.title,
+          rows: [{ label: "Delete", subtitle: "Removes it from this list on this device.", icon: TRASH, danger: true, onClick: () => removeEntry(id) }],
+        });
+      });
     }
   };
   handle = openPanel({
-    title: "Notifications", leading: "Done", full: true,
-    body: `<div class="bell-actions"><button class="bar-text strong" id="bell-clear">Clear All</button></div><div data-bell></div>`,
+    title: "Notifications", trailing: "Done", full: true,
+    body: '<div data-bell></div>',
     onClose: () => off(),
   });
-  handle.panel.querySelector("#bell-clear").onclick = () => clearAll();
+  // Clear All at the top left (K iOS a0271930 .cancellationAction), Done at the top right
+  handle.panel.querySelector(".panel-bar").firstElementChild.outerHTML = '<button class="bar-text" id="bell-clear">Clear All</button>';
+  handle.panel.querySelector("#bell-clear").onclick = (event) => {
+    if (event.currentTarget.disabled || !entries.length) return;
+    confirmClearAll(() => clearShown(drawnIds));
+  };
   const off = onBellChange(paint);
   markAllSeen();
   paint();
@@ -225,10 +355,15 @@ const shortAddress = (a) => (a.length > 20 ? `${a.slice(0, 14)}...${a.slice(-6)}
 
 /**
  * Checks the wallet's own addresses for Kaspa that arrived since the last look and records a row
- * per paying transaction. `addresses`: `[{ address, label, chatting? }]` - every address of
+ * per paying transaction. `addresses`: `[{ address, label, chatting?, quiet? }]` - every address of
  * this account (the chatting address, all spending addresses, KasSigner addresses); all of them
  * count as "yours" for the self-send check. `chatting`: plain transfers only. `account`: their
  * chatting address (the feed they belong to). Never throws.
+ *
+ * Every receive goes in the bell, whatever the address's Received switch says; the switch decides
+ * only the ping - here the red dot (K iOS 01f71184, K-Desktop 14489c5). A look reads the address's
+ * 3 newest transactions (CATCH_UP_TX_COUNT, K 01f71184 audit B6), and a transaction whose sum to
+ * this address can't be real (past u64, K 01f71184 R6) is skipped.
  */
 export async function checkReceipts(addresses, { force = false, account = null } = {}) {
   if (!scope || receiptsRunning || !addresses?.length) return;
@@ -243,12 +378,17 @@ export async function checkReceipts(addresses, { force = false, account = null }
     // the first label an address gets wins: chatting, then spending, then cold storage
     const labels = new Map();
     const chattingSet = new Set();
+    const quietSet = new Set();
     for (const a of addresses) {
       const key = String(a.address).toLowerCase();
       if (!labels.has(key)) labels.set(key, a.label);
       if (a.chatting) chattingSet.add(key);
+      // `quiet`: listed without the dot (a Cold Storage account with Alerts Off, K 01f71184)
+      if (a.quiet) quietSet.add(key);
     }
     const own = new Set(list);
+    // silenced addresses (Manage Addresses' ⋮): listed, without the red dot
+    const muted = mutedSet(account);
     let now;
     try { now = await wallet.balancesFor(list); } catch { return; }
     if (scope !== myScope) return;
@@ -267,7 +407,7 @@ export async function checkReceipts(addresses, { force = false, account = null }
       const delta = balance - prev;
       const label = labels.get(address) || "Your address";
       const chatting = chattingSet.has(address);
-      const txs = await wallet.recentTransactions(address, 10);
+      const txs = await wallet.recentTransactions(address, CATCH_UP_TX_COUNT);
       if (scope !== myScope) return;
       let attributed = false;
       if (txs) {
@@ -275,10 +415,10 @@ export async function checkReceipts(addresses, { force = false, account = null }
         const since = Number(before.at || 0) - 120_000;
         for (const tx of txs) {
           const txId = tx.transaction_id;
-          const toAddress = (tx.outputs || [])
+          const toAddress = checkedSompiSum((tx.outputs || [])
             .filter((o) => String(o.script_public_key_address || "").toLowerCase() === address)
-            .reduce((sum, o) => sum + BigInt(o.amount || 0), 0n);
-          if (!txId || toAddress <= 0n) continue;
+            .map((o) => o.amount ?? 0));
+          if (!txId || toAddress == null || toAddress <= 0n) continue;
           if (handled.has(txId)) { attributed = true; continue; }
           if (Number(tx.block_time || 0) < since) continue;
           attributed = true;
@@ -295,6 +435,7 @@ export async function checkReceipts(addresses, { force = false, account = null }
             timestamp: Number(tx.block_time) || stamp,
             // the address it reached: the row opens its history (iOS 95e2cba)
             targetId: address,
+            quiet: muted.has(address) || quietSet.has(address),
           });
         }
       }
@@ -306,6 +447,7 @@ export async function checkReceipts(addresses, { force = false, account = null }
           body: `${label} ${shortAddress(address)}`,
           timestamp: stamp,
           targetId: address,
+          quiet: muted.has(address) || quietSet.has(address),
         });
       }
     }

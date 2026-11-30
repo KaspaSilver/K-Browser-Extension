@@ -3,7 +3,7 @@
 // tap-to-send review of Send Kaspa (send-steps.js), Manage Addresses' rows and floating button,
 // the receive screens' white QR card, the half sheets and alerts (ui.js).
 //
-//   the Wallet tab's kUSDT card (on the card pager beside Kaspa's), Send's
+//   the Wallet tab's kUSDT row (its balance list, under Kaspa's), Send's
 //   "What are you sending?", Send kUSDT (To / From / How much / Review) with Fund This Address,
 //   Combine Coins, Manage kUSDT (laid out as Manage Addresses since K iOS 824a30bb: a card per
 //   address, kUSDT Address Visibility and Discover at the top right, the floating + adding a fresh
@@ -141,24 +141,21 @@ export async function startKusdt() {
   W().startPolling();
 }
 
-// --- §1 The Wallet card ------------------------------------------------------------------------
+// --- §1 The Wallet's balance list ---------------------------------------------------------------
 
-/** The kUSDT page of the Wallet's card pager (iOS TokenBalanceCard): USDT green, where it's held
- *  and the KAS held with it; opens Manage kUSDT (#kusdt-card). */
+/** The kUSDT row of the Wallet's balance list (K iOS 09c9e601 WalletTokenRows, K-Desktop 6dfa609):
+ *  the coin, its total and what it's worth, "--" while unknown; opens Manage kUSDT (#kusdt-card). */
 export function kusdtCardHtml() {
-  const w = W();
-  const units = w.balance();
+  const units = W().balance();
   return `
-    <button class="wallet-balance-card kusdt-balance-card" id="kusdt-card" aria-label="kUSDT balance, open Manage kUSDT">
-      <div class="wallet-balance-head">
-        <span class="wallet-balance-top"><span class="kusdt-card-title">${kusdtCoinIconHtml(22)}<span class="muted">${esc(SYMBOL)} Balance</span></span><span class="wallet-manage-hint">Tap to Manage ›</span></span>
-        <span class="wallet-balance-total">${esc(units == null ? "--" : formatKusdt(units))}</span>
-        ${units != null ? `<span class="muted">${esc(kusdtDollars(units))}</span>` : ""}
-      </div>
-      <div class="wallet-balance-parts">
-        <div><span class="muted tiny">Held On</span><span class="strong small">${esc(w.heldOnText())}</span></div>
-        <div><span class="muted tiny">KAS Held With It</span><span class="strong small mono-digits">${esc(units == null ? "--" : kas(w.kasHeld()))}</span></div>
-      </div>
+    <button class="wallet-balance-row" id="kusdt-card" aria-label="kUSDT balance, open Manage kUSDT">
+      <span class="wallet-balance-row-icon">${kusdtCoinIconHtml(36)}</span>
+      <span class="wallet-balance-row-name">${esc(SYMBOL)}</span>
+      <span class="wallet-balance-row-figures">
+        <span class="wallet-balance-row-amount">${esc(units == null ? "--" : formatKusdt(units))}</span>
+        ${units != null ? `<span class="wallet-balance-row-worth">${esc(kusdtDollars(units))}</span>` : ""}
+      </span>
+      ${ICONS.chevron}
     </button>`;
 }
 
@@ -1165,12 +1162,20 @@ export function openAboutKusdt({ onBack }) {
 // --- §10 Receive kUSDT ----------------------------------------------------------------------------
 
 /** Receive kUSDT (iOS TokenReceiveSheet): Fresh Address first, or the Chatting Address; from an
- *  address's page or row (`fixedHolding`) that address only. */
+ *  address's page or row (`fixedHolding`) that address only. The fresh address is held while it's
+ *  shown, so no other screen gives it out (K iOS e0ecf6ec, K-Desktop 53c3faa), and let go on Done
+ *  (one copied is revealed waiting, so it stays reserved anyway). */
 export function openKusdtReceive({ fixedHolding = null, onBack }) {
   const owner = kusdtAccount();
   if (!owner) return;
   const w = W();
-  const R = { useFresh: true, fresh: fixedHolding ? null : w.freshReceive() };
+  const R = { useFresh: true, fresh: fixedHolding ? null : w.freshReceive({ hold: true }) };
+  // only the account that opened it: another's hold is its own (popup.js lets every hold go when
+  // it leaves an account)
+  const done = () => {
+    if (R.fresh && kusdtAccount() === owner) { try { w.releaseFreshReceive(); } catch { /* nothing held */ } }
+    onBack();
+  };
   const paint = async () => {
     const address = fixedHolding ? fixedHolding.address : (R.useFresh ? (R.fresh?.address || "") : owner);
     const screen = fixedHolding ? (fixedHolding.spendingIndex == null ? "kusdt-chatting" : "kusdt-spending") : (R.useFresh ? "kusdt-fresh" : "kusdt-chatting");
@@ -1195,7 +1200,7 @@ export function openKusdtReceive({ fixedHolding = null, onBack }) {
         <p class="rcv-hint">Tap anywhere to copy</p>
         ${notes.length ? `<div class="rcv-notes">${notes.map((n) => noteHtml(n, "rcv-note")).join("")}</div>` : ""}
       </section>`, "kusdt-receive");
-    $("#back").onclick = onBack;
+    $("#back").onclick = done;
     const fresh = $("#kusdt-fresh");
     if (fresh) fresh.onclick = (event) => { event.stopPropagation(); R.useFresh = true; paint(); };
     const chatting = $("#kusdt-chatting");
@@ -1203,9 +1208,10 @@ export function openKusdtReceive({ fixedHolding = null, onBack }) {
     $("#qr-page").onclick = async (event) => {
       if (String(window.getSelection?.() || "").trim() || event.target.closest("button, a") || !address) return;
       await copyText(address);
-      // a fresh address handed out goes on the list from now on (iOS revealIfFresh)
+      // a fresh address handed out is revealed from now on (iOS revealIfFresh), but stays off
+      // Manage Addresses until it's paid (K 09c9e601 revealFreshReceiveAddress)
       if (!fixedHolding && R.useFresh && R.fresh && kusdtAccount() === owner) {
-        try { await revealKusdtSlot(R.fresh.index, owner); } catch { /* shown on the next Discover */ }
+        try { await revealKusdtSlot(R.fresh.index, owner, { waiting: true }); } catch { /* shown on the next Discover */ }
       }
     };
     if (address) { try { await drawKaspaQr($("#qr"), address, { dark: "#000000", light: "#ffffff" }); } catch { /* the address is still there to copy */ } }

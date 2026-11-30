@@ -1,4 +1,4 @@
-/* kUSDT (K-Desktop ui/kusdt-*.js, KaPay iOS 3d126db): the coin, the Wallet card pager, the send
+/* kUSDT (K-Desktop ui/kusdt-*.js, KaPay iOS 3d126db): the coin, the send
    and combine reviews, Manage kUSDT, the receive pills and the guide. */
 
 :root { --usdt-green: #26a17b; }
@@ -14,22 +14,6 @@
 .sheet-icon .kusdt-ic { width: 20px; height: 20px; }
 .fab .kusdt-ic { width: 22px; height: 22px; stroke-width: 2.2; }
 .kusdt-note-icon .kusdt-ic { width: 16px; height: 16px; stroke-width: 2.2; }
-
-/* The Wallet tab: Kaspa's card and kUSDT's side by side, the pills under them choosing (iOS
-   SlidingCardPager / BalancePagePills). */
-.wallet-card-pager { overflow: hidden; border-radius: 22px; }
-.wallet-card-track { display: flex; transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
-.wallet-card-track > * { flex: 0 0 100%; }
-.wallet-card-track.no-anim { transition: none; }
-.wallet-card-pills { display: flex; justify-content: center; gap: 8px; margin-top: -4px; }
-.wallet-card-pill { padding: 5px 14px; border-radius: 999px; background: transparent; color: var(--muted); border: .8px solid var(--line); font-size: 12px; font-weight: 600; }
-.wallet-card-pill.on { color: #000; background: var(--kaspa); border-color: var(--kaspa); }
-.kusdt-balance-card {
-  background: linear-gradient(135deg, rgba(38, 161, 123, .34), rgba(38, 161, 123, .08));
-  border-color: rgba(38, 161, 123, .45);
-}
-.kusdt-balance-card .wallet-manage-hint { color: var(--usdt-green); }
-.kusdt-card-title { display: inline-flex; align-items: center; gap: 8px; }
 
 /* Lines with an icon: a status, a warning, a note. */
 .kusdt-status { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; line-height: 1.35; }

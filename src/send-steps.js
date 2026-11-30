@@ -33,8 +33,9 @@
 //   reviewAddressHtml({ name, address }), reviewCardHtml(rowsHtml[])
 //   mountOwnAddressList(el, { selectedAddress, onPick, excludeQuantum }) -> { setSelected(a) }
 //       Your addresses right on the screen (iOS OwnAddressList): the Chatting Address, then the
-//       spending addresses (visible ones, plus hidden ones holding Kaspa) with balance, Used /
-//       Unused and a check on the selected one. onPick({ kind: "chatting", address }) or
+//       spending addresses (visible ones, plus hidden ones holding Kaspa) - regular, then quantum
+//       with its tag (K iOS 01f71184) - with balance, Used / Unused and a check on the selected
+//       one; the saved list at once, then the live one (K 09c9e601). onPick({ kind: "chatting", address }) or
 //       onPick({ kind: "spending", index, address, label }).
 //   showFeeEditor({ screen, feeSompi, minimumSompi, onConfirm, onCancel, direction })
 //       iOS SendFeeEditorScreen: the whole fee typed on the keypad. Says the network's minimum
@@ -64,6 +65,7 @@ import { sompiFromUserText } from "./amounts.js";
 import { trimmedKas } from "./send-pieces.js";
 import { applyKeypadKey, usesCommaDecimal, keypadKeyForKeyboard, keypadFontSize, keypadDisplayText } from "./keypad.js";
 import { swipeUpThreshold, swipeUpEnding, tapBarTitle, TAP_SLOP_PX, tapRiseMs, tapRiseLift } from "./swipe-up.js";
+import { ownAddressSpendingRows, QUANTUM_NOT_USABLE_HERE } from "./own-address-rows.js";
 import "./send-steps.css";
 
 export { applyKeypadKey, keypadKeyForKeyboard, keypadFontSize, keypadDisplayText, usesCommaDecimal };
@@ -73,6 +75,9 @@ const ICON = {
   delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 5.5H20a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H8.6L2.5 12z"/><path d="m11.5 9.5 5 5M16.5 9.5l-5 5"/></svg>',
   swap: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M21 16l-4 4-4-4"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4.2 4.2 8.8-9.2"/></svg>',
+  // lock.fill on a chooser row that can't be picked, and the warning under it (K 09c9e601)
+  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>',
+  warning: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19Z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>',
   up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>',
   open: '<svg class="sk-sent-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></svg>',
   fail: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5Z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>',
@@ -336,6 +341,34 @@ function usedTagHtml(used) {
   return '<span class="ss-used checking">Checking</span>';
 }
 
+/** The list as this device last saw it (K 09c9e601 savedEntries): the chatting address and the
+ *  revealed spending addresses with the balances read last time, from storage alone - so every
+ *  address with a balance is listed the moment the list opens; the live read replaces it. Null when
+ *  nothing was saved. */
+async function savedOwnAddresses() {
+  const view = await vault.readAccounts();
+  const accountId = view.activeAccountId;
+  const [addresses, balances, state] = await Promise.all([
+    wallet.cachedAddresses(accountId), wallet.cachedBalances(accountId), wallet.spendingState(accountId),
+  ]);
+  if (!addresses || !balances) return null;
+  const qSpent = new Set((state?.qSpent || []).map((a) => String(a).toLowerCase()));
+  const hidden = new Set(state?.hidden || []);
+  const rows = Object.entries(addresses.spending || {})
+    .map(([key, address]) => ({ index: Number(key), address }))
+    .filter((r) => Number.isInteger(r.index) && r.address && balances.spending?.[r.index] != null)
+    .map((r) => ({
+      ...r, label: wallet.labelFor(state, r.index), hidden: hidden.has(r.index),
+      balanceSompi: balances.spending[r.index], quantum: wallet.isQuantumIndex(r.index),
+      spent: wallet.isQuantumIndex(r.index) && qSpent.has(String(r.address).toLowerCase()),
+    }));
+  return { main: addresses.main || null, mainBalance: balances.main ?? null, rows };
+}
+
+/**
+ * `excludeQuantum`: quantum-safe addresses can't be picked here (the .kachat market signs as plain
+ * P2PK); one holding Kaspa is still listed, dimmed and locked, with why (K 09c9e601).
+ */
 export function mountOwnAddressList(list, { selectedAddress = null, onPick, excludeQuantum = false } = {}) {
   if (!list) return { setSelected() {} };
   let rows = [];
@@ -352,24 +385,45 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
   list.onclick = (event) => {
     const row = event.target.closest("[data-source-key]");
     const picked = row && rows.find((r) => r.key === row.dataset.sourceKey);
-    if (picked) onPick?.(picked.source);
+    if (picked && !picked.blocked) onPick?.(picked.source);
   };
 
   const rowHtml = (r) => {
-    const current = selected != null && r.address === selected;
+    const current = !r.blocked && selected != null && r.address === selected;
     const funded = BigInt(r.balanceSompi || 0n) > 0n;
     // a balance that couldn't be read is a dash, never 0 KAS (KaPay 953b255)
     const balance = r.balanceSompi == null ? "—" : unitText(`${trimmedKas(r.balanceSompi)} ${KAS_UNIT}`);
     return `
-      <button type="button" class="ss-source-row${current ? " current" : ""}" role="option" aria-selected="${current}" data-source-key="${esc(r.key)}" data-source-address="${esc(r.address)}">
+      <button type="button" class="ss-source-row${current ? " current" : ""}${r.blocked ? " blocked" : ""}" role="option" aria-selected="${current}"${r.blocked ? ' aria-disabled="true"' : ""} data-source-key="${esc(r.key)}" data-source-address="${esc(r.address)}">
         <span class="ss-source-copy">
           <span class="ss-source-name"><span class="ellipsis">${esc(r.title)}</span><span data-used="${esc(r.key)}">${usedTagHtml(used.get(r.address))}</span></span>
+          ${r.quantumTag || ""}
           <span class="mono tiny muted">${esc(short(r.address))}</span>
+          ${r.blocked ? `<span class="ss-blocked-note" role="note">${ICON.warning}<span>${esc(QUANTUM_NOT_USABLE_HERE)}</span></span>` : ""}
         </span>
         <span class="ss-source-balance${funded ? "" : " muted"}">${esc(balance)}</span>
-        <span class="ss-source-check" aria-hidden="true">${current ? ICON.check : ""}</span>
+        <span class="ss-source-check${r.blocked ? " locked" : ""}" aria-hidden="true">${current ? ICON.check : r.blocked ? ICON.lock : ""}</span>
       </button>`;
   };
+
+  /** Paints `chatting` and the spending `entries` (wallet.spendingList()'s rows, or the saved ones). */
+  const paint = (main, mainBalance, entries) => {
+    const chatting = main ? [{ key: "chatting", title: "Chatting Address", address: main, balanceSompi: mainBalance, source: { kind: "chatting", address: main } }] : [];
+    // regular ones by number, then the quantum ones with their tag (K iOS 01f71184)
+    const spending = ownAddressSpendingRows(entries, { excludeQuantum });
+    rows = [...chatting, ...spending];
+    for (const r of rows) if (BigInt(r.balanceSompi || 0n) > 0n) used.set(r.address, true);
+    list.innerHTML = `
+      ${chatting.length ? `<p class="ss-list-section">Chatting Address</p>${chatting.map(rowHtml).join("")}` : ""}
+      <p class="ss-list-section">Spending Addresses</p>
+      ${spending.length ? spending.map(rowHtml).join("") : '<p class="muted small">No spending addresses yet.</p>'}`;
+  };
+
+  // the saved list at once (K 09c9e601), when there is one; the node's answer replaces it
+  savedOwnAddresses().then((saved) => {
+    if (!alive() || rows.length || !saved || (!saved.main && !saved.rows.length)) return;
+    paint(saved.main, saved.mainBalance, saved.rows);
+  }).catch(() => {});
 
   (async () => {
     const view = await vault.readAccounts();
@@ -380,29 +434,20 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
     const mainRead = main ? await wallet.balancesFor([main]).catch(() => null) : null;
     const mainBalance = mainRead?.[main] != null ? BigInt(mainRead[main]) : (main ? (await wallet.cachedBalances(view.activeAccountId))?.main ?? null : null);
     if (!alive()) return;
-    const chatting = main ? [{ key: "chatting", title: "Chatting Address", address: main, balanceSompi: mainBalance, source: { kind: "chatting", address: main } }] : [];
-    const spending = spendingList.rows
-      .filter((r) => !r.hidden || r.balanceSompi > 0n)
-      .filter((r) => !excludeQuantum || !r.quantum)
-      .sort((a, b) => a.index - b.index)
-      .map((r) => ({
-        key: `spending-${r.index}`, title: r.label, address: r.address, balanceSompi: r.balanceSompi,
-        source: { kind: "spending", index: r.index, address: r.address, label: r.label },
-      }));
-    rows = [...chatting, ...spending];
+    paint(main, mainBalance, spendingList.rows);
     // Used: a balance means used, else what is already known; the rest are looked up below.
     const toProbe = [];
     for (const r of rows) {
-      if (BigInt(r.balanceSompi || 0n) > 0n) { used.set(r.address, true); continue; }
+      if (used.has(r.address)) continue;
       const known = await wallet.knownUsedState(r.address).catch(() => null);
       if (known === true || known === false) used.set(r.address, known);
       else toProbe.push(r);
     }
     if (!alive()) return;
-    list.innerHTML = `
-      ${chatting.length ? `<p class="ss-list-section">Chatting Address</p>${chatting.map(rowHtml).join("")}` : ""}
-      <p class="ss-list-section">Spending Addresses</p>
-      ${spending.length ? spending.map(rowHtml).join("") : '<p class="muted small">No spending addresses yet.</p>'}`;
+    for (const r of rows) {
+      const slot = list.querySelector(`[data-used="${CSS.escape(r.key)}"]`);
+      if (slot) slot.innerHTML = usedTagHtml(used.get(r.address));
+    }
     // Eight at a time, like iOS (a burst gets rate-limited).
     let next = 0;
     const worker = async () => {
@@ -419,17 +464,19 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
     };
     await Promise.all(Array.from({ length: Math.min(8, toProbe.length) }, worker));
   })().catch((error) => {
-    if (alive()) list.innerHTML = `<p class="error-text small">${esc(error?.message || "Couldn't load your addresses.")}</p>`;
+    // the saved list stays when the node couldn't be asked
+    if (alive() && !rows.length) list.innerHTML = `<p class="error-text small">${esc(error?.message || "Couldn't load your addresses.")}</p>`;
   });
 
   return {
     setSelected(address) {
       selected = address ?? null;
       for (const row of list.querySelectorAll("[data-source-key]")) {
-        const on = selected != null && row.dataset.sourceAddress === selected;
+        const blocked = row.classList.contains("blocked");
+        const on = !blocked && selected != null && row.dataset.sourceAddress === selected;
         row.classList.toggle("current", on);
         row.setAttribute("aria-selected", String(on));
-        row.querySelector(".ss-source-check").innerHTML = on ? ICON.check : "";
+        row.querySelector(".ss-source-check").innerHTML = on ? ICON.check : blocked ? ICON.lock : "";
       }
     },
   };

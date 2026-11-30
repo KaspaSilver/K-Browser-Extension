@@ -60,3 +60,15 @@ export function coldRecipientMassError(unsigned) {
   const amount = BigInt(unsigned.finalAmountSompi ?? outputs[0].valueSompi);
   return fitsStorageMass(inputAmounts, [amount]) ? null : new Error(SMALL_SEND_MASS_MESSAGE);
 }
+
+/** A send locked to one address but acted on by its index (K-Desktop 6dfa609, audit 2026-11-28
+ *  L7): refused when that index's address isn't the one shown (an account switched under it). */
+export const LOCKED_SOURCE_NOT_IN_ACCOUNT = "This address isn't part of the account you're signed in to.";
+
+/** True when a locked send must refuse: an expected address was given, the index's address is
+ *  known, and it isn't that one (letter case aside). An address that couldn't be worked out says
+ *  nothing here - the send itself still checks the key against the address (sourceChangedError). */
+export function lockedSourceMismatch({ expectedAddress = null, derivedAddress = null } = {}) {
+  if (!lower(expectedAddress) || !lower(derivedAddress)) return false;
+  return lower(derivedAddress) !== lower(expectedAddress);
+}

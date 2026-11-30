@@ -72,10 +72,10 @@ export function recipientStatusHtml({ input = "", status = {}, extraHtml = "" })
   if (trimmed) {
     if (status.resolving) line = '<div class="sk-status muted"><span class="spinner small-spin"></span><span>Looking up username...</span></div>';
     else if (status.error) line = `<div class="sk-status bad">${ICONS.xCircle}<span>${esc(status.error)}</span></div>`;
-    else if (status.resolvedAddress) {
-      line = `<div class="sk-status good">${ICONS.checkFill}<span>Resolved: ${esc(status.resolvedName || "")}</span></div>
-        <div class="mono tiny muted ellipsis">${esc(status.resolvedAddress)}</div>`;
-    } else {
+    // resolved: the card above already shows the name over the address - no "Resolved: name"
+    // and the address again under it (K iOS 01f71184 release audit, K-Desktop 14489c5 cardShown)
+    else if (status.resolvedAddress) line = "";
+    else {
       line = status.valid
         ? `<div class="sk-status good">${ICONS.checkFill}<span>Valid address</span></div>`
         : `<div class="sk-status bad">${ICONS.xCircle}<span>${esc(status.invalidReason || "Invalid address format")}</span></div>`;

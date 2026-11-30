@@ -13,8 +13,11 @@
 //   SpendingAddressVisibilityView, the private / public key sheets, Rename UTXO, the Transaction
 //   sheet.
 //
-// Left out because the extension has no counterpart: "Notify on receive" (no notifications) and
-// the Chat Privacy tab (chats only).
+// Each address's ⋮, and the Chatting Address's own ⋮, turns its Received notification off or on,
+// and the cards say Notifies or Silent (K iOS b2d6775c, K-Desktop 0642315). The extension has no
+// notifications (owner 2026-10-16: bell only), so the switch decides the bell's red dot: a silenced
+// address's receives are still listed (bell.js). Left out because the extension has no
+// counterpart: the app-wide "Notify on receive" switch and the Chat Privacy tab (chats only).
 
 import { remember } from "./dock.js";
 import * as wallet from "./wallet.js";
@@ -68,7 +71,8 @@ import { ownHistoryAmount } from "../shared/engine/history-amounts.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { spendingIndexTitle } from "../shared/engine/quantum.js";
-import { kusdtListedIndices } from "./kusdt.js";
+import { kusdt, kusdtAccount, kusdtListedIndices } from "./kusdt.js";
+import { isReceiveSwitchOn, setReceiveSwitch } from "./bell.js";
 import { KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE } from "../shared/ui/kusdt-wallet.js";
 
 /** §11 (K-Desktop, KaPay iOS 3d126db): an address Manage kUSDT lists stays on Manage Addresses.
@@ -116,6 +120,36 @@ const CARD_ICONS = {
   bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
   bellSlash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.6A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17"/><path d="M10 20.5a2 2 0 0 0 4 0M3 3l18 18"/></svg>',
 };
+/** Whether a receive here rings (K iOS b2d6775c ReceiveNotifyTag, K-Desktop 0642315): a bell beside
+ *  Used / Unused, slashed when the address's ⋮ switched it off. */
+export function receiveNotifyTagHtml(on) {
+  return `<span class="receive-notify-tag ${on ? "on" : "off"}" role="img" aria-label="${on ? "Receive notifications on" : "Receive notifications off"}">${on ? CARD_ICONS.bell : CARD_ICONS.bellSlash}${on ? "Notifies" : "Silent"}</span>`;
+}
+
+/** An address card's balance (K iOS 01f71184 ManagedAddressCardAmount, K-Desktop 14489c5 / caf31b5
+ *  addressCardKasText): every decimal, but an empty address reads "0 KAS", and one whose balance
+ *  isn't known "-- KAS", never 0. */
+export function addressCardKasText(sompi) {
+  if (sompi == null) return "-- KAS";
+  let value;
+  try { value = BigInt(sompi); } catch { return "-- KAS"; }
+  return value === 0n ? "0 KAS" : `${groupedKas8(value)} KAS`;
+}
+
+/** Manage Addresses' Total Balance (K iOS 09c9e601 KaspaAddressBalanceCard parts, K-Desktop 6dfa609
+ *  / caf31b5 addressListTotals): Chatting, Spending and Total in sompi. `rowSompis`: every revealed
+ *  spending address, hidden ones too, null while unknown. One unknown address makes Spending
+ *  unknown, and either part unknown the Total: a partial sum would read as the whole wallet. */
+export function addressListTotals(chattingSompi, rowSompis = []) {
+  let spending = 0n;
+  for (const value of rowSompis) {
+    if (value == null) { spending = null; break; }
+    try { spending += BigInt(value); } catch { spending = null; break; }
+  }
+  const chatting = chattingSompi == null ? null : BigInt(chattingSompi);
+  return { chatting, spending, total: chatting == null || spending == null ? null : chatting + spending };
+}
+
 const CHEVRON_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 
 /**
@@ -129,6 +163,7 @@ const CHEVRON_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6
  * @param {string} [o.worth]     its worth in your currency
  * @param {boolean|null|"checking"} [o.used]  Used / Unused, Checking while unknown
  * @param {string} [o.extraHtml] under Used: Contains username, KAS held with it
+ * @param {string} [o.notifyTagHtml] beside Used / Unused: Notifies / Silent (K iOS b2d6775c)
  * @param {{action:string,title:string,icon:string,disabled?:boolean}[]} o.buttons
  * Cold Storage's cards (K iOS b49a021d, K-Desktop 9024bfe) also use:
  * @param {string} [o.leadHtml]   before the name: an account's lock
@@ -136,14 +171,14 @@ const CHEVRON_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6
  * @param {boolean} [o.showsUsage] false on an account's card: no Used / Unused
  * @param {string} [o.footer]     "Tap to View Addresses" on an account's card
  */
-export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = null, amountHtml, worth = "", used = null, extraHtml = "", buttons, leadHtml = "", cornerHtml = "", showsUsage = true, footer = "Tap to View History" }) {
+export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = null, amountHtml, worth = "", used = null, extraHtml = "", notifyTagHtml = "", buttons, leadHtml = "", cornerHtml = "", showsUsage = true, footer = "Tap to View History" }) {
   const usage = used === true ? '<span class="ac-usage used">Used</span>' : used === false ? '<span class="ac-usage unused">Unused</span>' : '<span class="ac-usage checking">Checking</span>';
   return `
     <div class="managed-card" ${attrs} role="button" tabindex="0">
       <div class="ac-head">${leadHtml}<span class="ac-name">${esc(name)}</span>${tagHtml}${menuAttr ? `<button type="button" class="icon plain ac-menu" ${menuAttr} aria-label="More for ${esc(name)}">${SF.ellipsisV}</button>` : ""}${cornerHtml}</div>
       <div class="ac-amount">${amountHtml}</div>
       ${worth ? `<div class="ac-worth">${esc(worth)}</div>` : ""}
-      ${showsUsage ? usage : ""}
+      ${showsUsage ? (notifyTagHtml ? `<div class="ac-usage-row">${usage}${notifyTagHtml}</div>` : usage) : ""}
       ${extraHtml}
       <div class="ac-actions">${buttons.map((b) => `<button type="button" class="ac-action" data-card-action="${esc(b.action)}"${b.disabled ? " disabled" : ""}><span class="ac-action-circle">${CARD_ICONS[b.icon]}</span><span>${esc(b.title)}</span></button>`).join("")}</div>
       <div class="ac-history">${esc(footer)}${CHEVRON_SMALL}</div>
@@ -187,6 +222,9 @@ const SF = {
   doc: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg>',
   star: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9L12 3z"/></svg>',
   starFill: '<svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9L12 3z" fill="currentColor"/></svg>',
+  // bell / bell.slash: an address's Received switch (K iOS b2d6775c)
+  bell: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
+  bellSlash: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 5.6A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17"/><path d="M10 20.5a2 2 0 0 0 4 0M3 3l18 18"/></svg>',
   eyeSlash: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.5-.6 4.9-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
   ellipsis: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="19" cy="12" r="2.1" fill="currentColor"/></svg>',
   ellipsisV: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>',
@@ -654,6 +692,23 @@ function sortRows(rows, usedMap) {
   });
 }
 
+/** The Total Balance card with what makes it up under a divider (K iOS 09c9e601, K-Desktop 6dfa609
+ *  "Manage Addresses' total shows Chatting / Spending"): "--" for any part not known (caf31b5). */
+function totalBalanceCardHtml({ totals, loading = false, fiatText = "" }) {
+  const part = (sompi) => (sompi == null ? "--" : `${wallet.formatKas(sompi, 8)} KAS`);
+  const amount = totals.total != null ? `${esc(groupedKas8(totals.total))} KAS` : loading ? '<span class="spinner small-spin"></span>' : "-- KAS";
+  return `
+    <div class="bal-card">
+      <div class="bal-card-label">Total Balance</div>
+      <div class="bal-card-amount">${amount}</div>
+      ${fiatText ? `<div class="bal-card-detail">${esc(fiatText)}</div>` : ""}
+      <div class="wallet-balance-parts bal-card-parts">
+        <div><span class="muted tiny">Chatting</span><span class="strong small mono-digits">${esc(part(totals.chatting))}</span></div>
+        <div><span class="muted tiny">Spending</span><span class="strong small mono-digits">${esc(part(totals.spending))}</span></div>
+      </div>
+    </div>`;
+}
+
 export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   // the chatting address leads the list (iOS 6333dd3): { address, balance }
   const state = { list: listSnapshot, loading: !listSnapshot, used: new Map(), busy: null, discovery: null, summary: "", error: "", chatting: null, allTotal: null };
@@ -758,8 +813,32 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     return used === true || used === false ? used : null;
   };
 
+  // Each address's own Received switch (K iOS b2d6775c receiveSwitchRow, K-Desktop 0642315
+  // receiveSwitchOption), kept for the account by its chatting address. Only the ping - the bell's
+  // red dot here: the receive is still listed in Notifications.
+  const main = () => state.chatting?.address || null;
+  const receiveSwitchRow = (address, { isChatting = false } = {}) => {
+    const on = isReceiveSwitchOn(main(), address);
+    return {
+      label: on ? "Turn Off Notifications" : "Turn On Notifications",
+      subtitle: on
+        ? (isChatting
+          ? "Stops the bell's red dot when Kaspa is sent to this address outside a chat. It's still listed in Notifications."
+          : "Stops the bell's red dot when Kaspa arrives on this address. It's still listed in Notifications.")
+        : "Notifies you when Kaspa arrives on this address.",
+      icon: on ? SF.bellSlash : SF.bell,
+      onClick: () => {
+        // the account on screen only: another window may have switched it meanwhile
+        if (!main()) return;
+        setReceiveSwitch(main(), address, !on);
+        if (here()) paint();
+      },
+    };
+  };
+  const notifyTag = (address) => receiveNotifyTagHtml(isReceiveSwitchOn(main(), address));
+
   // The ⋮ keeps Send to Chatting Address and Hide (K iOS 824a30bb): Copy, Send, Receive and Rename
-  // are the card's buttons.
+  // are the card's buttons; its Received switch between them (K iOS b2d6775c).
   const rowActions = (row) => {
     showSheet({
       title: displayLabel(row),
@@ -777,9 +856,17 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
             onClose: () => back(),
           }),
         }] : []),
+        ...(main() ? [receiveSwitchRow(row.address)] : []),
         { label: "Hide Address", subtitle: "Removes it from this list. Re-enable it in Address Visibility.", icon: SF.eyeSlash, tint: "orange", onClick: () => hideAddress(row) },
       ],
     });
+  };
+  // The Chatting Address's ⋮: only its Received switch (K iOS b2d6775c chattingActionsSheet; it
+  // can't be hidden or sent to itself).
+  const chattingActions = () => {
+    const address = state.chatting?.address;
+    if (!address) return;
+    showSheet({ title: "Chatting Address", subtitle: shortAddress(address), cancel: false, rows: [receiveSwitchRow(address, { isChatting: true })] });
   };
   /** A card's own buttons: Copy, Send, Receive, Rename. */
   const cardAction = (row, action) => {
@@ -913,19 +1000,25 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     // a card's name is being typed: the rename's end repaints (inline-rename.js)
     if (inlineRenameActive()) return;
     const rows = sortRows(visibleRows(), state.used);
-    // every address of the account, hidden ones and the chatting address too (iOS 245a5d2)
-    const total = (state.list?.rows || []).reduce((sum, r) => sum + r.balanceSompi, 0n) + BigInt(state.chatting?.balance ?? 0n);
-    // the chatting address's balance couldn't be read: no total to show (a dash, never a short one)
+    // every address of the account, hidden ones and the chatting address too (iOS 245a5d2); an
+    // unknown balance - the chatting address's or any spending address's - makes the total "--",
+    // never a short one (K-Desktop caf31b5)
     const chattingUnread = Boolean(state.chatting) && state.chatting.balance == null;
+    const totals = state.list
+      ? addressListTotals(state.chatting?.balance ?? null, state.list.rows.map((r) => r.balanceSompi))
+      : { chatting: state.chatting?.balance ?? null, spending: null, total: null };
     const repaint = () => { if (here()) paint(); };
     const contains = (address) => (domainOwners.get(address) ? '<span class="domain-tag">Contains username</span>' : "");
     const chattingCard = state.chatting ? managedAddressCardHtml({
       attrs: 'id="open-chatting"',
       name: "Chatting Address",
       tagHtml: quantumTagHtml(),
-      amountHtml: chattingUnread ? '<span class="muted small">Couldn\'t load the coins at this address</span>' : `${esc(groupedKas8(state.chatting.balance))} KAS`,
+      // its ⋮ has only its Received switch (K iOS b2d6775c)
+      menuAttr: "data-chatting-menu",
+      amountHtml: esc(addressCardKasText(state.chatting.balance)),
       worth: chattingUnread ? "" : fiatTextFor(state.chatting.balance, repaint),
       used: state.used.get(state.chatting.address) === true ? true : state.used.get(state.chatting.address) === false ? false : null,
+      notifyTagHtml: notifyTag(state.chatting.address),
       extraHtml: contains(state.chatting.address),
       buttons: [
         { action: "copy", icon: "copy", title: "Copy" },
@@ -945,11 +1038,10 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
         </div>
       </header>
       <div class="manage-scroll">
-        ${balanceCardHtml({
-          label: "Total Balance",
-          sompi: state.list ? total : null,
-          unknown: (!state.list && Boolean(state.error)) || (Boolean(state.list) && chattingUnread),
-          fiatText: state.list && !chattingUnread ? fiatTextFor(total, repaint) : "",
+        ${totalBalanceCardHtml({
+          totals,
+          loading: !state.list && !state.error,
+          fiatText: totals.total != null ? fiatTextFor(totals.total, repaint) : "",
         })}
         ${state.error ? `<p class="error">${esc(state.error)}</p>` : ""}
         ${state.loading && !state.list ? '<div class="center-text"><span class="spinner"></span></div>' : ""}
@@ -965,9 +1057,10 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
               name: displayLabel(row),
               tagHtml: quantumTagHtml({ quantum: row.quantum, spent: row.spent, funded: row.balanceSompi > 0n }),
               menuAttr: `data-menu="${row.index}"`,
-              amountHtml: `${esc(groupedKas8(row.balanceSompi))} KAS`,
+              amountHtml: esc(addressCardKasText(row.balanceSompi)),
               worth: fiatTextFor(row.balanceSompi, repaint),
               used: usedOf(row),
+              notifyTagHtml: notifyTag(row.address),
               extraHtml: contains(row.address),
               buttons: [
                 { action: "copy", icon: "copy", title: "Copy" },
@@ -990,6 +1083,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     const chattingEl = $("#open-chatting");
     if (chattingEl) {
       chattingEl.onclick = (event) => {
+        if (event.target.closest("[data-chatting-menu]")) { chattingActions(); return; }
         const button = event.target.closest("[data-card-action]");
         if (button) { if (!button.disabled) chattingAction(button.dataset.cardAction); return; }
         // its Send and Receive are on this card (K iOS 824a30bb)
@@ -1231,7 +1325,23 @@ function showVisibility({ onBack }) {
       message: "Every spending address leaves the list; only the chatting address stays. Their Kaspa still counts in your totals, and you can show any of them again here.",
       confirmLabel: "Hide All",
       cancelLabel: "Cancel",
-      onConfirm: async () => { try { await wallet.hideAllSpending(kusdtListedIndices()); } catch (error) { toast(error.message); } await loadList(); if (here()) paint(); },
+      onConfirm: async () => {
+        // Which addresses hold kUSDT has to be known first, or they'd be hidden too (K iOS e0ecf6ec,
+        // K-Desktop caf31b5): looked up now when it isn't, refused if it still can't be. Then an
+        // empty address comes off Manage kUSDT's list as well (K iOS 09c9e601, K-Desktop 6dfa609
+        // clearShownEmpty), so only the kUSDT-listed ones holding kUSDT stay shown.
+        const tokens = kusdt();
+        const owner = kusdtAccount();
+        if (tokens.heldHoldings() == null) { try { await tokens.refreshIfStale(); } catch { /* checked below */ } }
+        if (kusdtAccount() !== owner) return;
+        if (tokens.heldHoldings() == null || tokens.clearShownEmpty() === false) {
+          toast("Your kUSDT balances couldn't be checked yet. Try Hide All again in a moment.");
+          return;
+        }
+        try { await wallet.hideAllSpending(kusdtListedIndices()); } catch (error) { toast(error.message); }
+        await loadList();
+        if (here()) paint();
+      },
     });
   }
 
@@ -1328,7 +1438,7 @@ function showChattingAddressPicker({ onBack, onChanged }) {
           ${shown.map((row) => `
             <button class="list-row identity-row" data-index="${row.index}">
               <span class="identity-index">#${row.index}</span>
-              <span class="tx-meta"><span class="mono small">${esc(row.address.slice(0, 10))}...${esc(row.address.slice(-6))}</span><span class="muted tiny">${esc(wallet.formatKas(row.balanceSompi, 8))} KAS</span></span>
+              <span class="tx-meta"><span class="mono small">${esc(row.address.slice(0, 10))}...${esc(row.address.slice(-6))}</span><span class="muted tiny">${esc(row.balanceSompi == null ? "--" : wallet.formatKas(row.balanceSompi, 8))} KAS</span></span>
               ${nameCount(row) ? `<span class="chip accent">${esc(onlyName(row) || `${nameCount(row)} names`)}</span>` : ""}
               <span class="${row.index === state.current ? "accent strong" : "muted strong"} tiny">${row.index === state.current ? "Current" : row.index === 0 ? "Default" : ""}</span>
               ${ICONS.chevron}
@@ -1362,7 +1472,7 @@ function showIdentityDetail({ row, current, onBack, onChanged }) {
       <h2>Address #${row.index}</h2>
       <button class="manage-address mono" id="copy">${esc(row.address)}</button>
       <p class="muted tiny center-text">Tap the address to copy it</p>
-      <div class="glass list"><div class="list-row"><span>Balance</span><span>${esc(wallet.formatKas(row.balanceSompi, 8))} KAS</span></div></div>
+      <div class="glass list"><div class="list-row"><span>Balance</span><span>${esc(row.balanceSompi == null ? "--" : wallet.formatKas(row.balanceSompi, 8))} KAS</span></div></div>
       ${row.kachatNames?.length ? `
         <div class="section-header">.kachat Names (${row.kachatNames.length})</div>
         ${row.kachatNames.map((n) => `<div class="domain-card small-card"><span class="domain-name">${esc(kachatLabel(n))}</span></div>`).join("")}` : ""}

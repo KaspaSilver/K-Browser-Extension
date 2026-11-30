@@ -41,7 +41,7 @@ import { scanQr } from "./camera.js";
 import { showCoinControl, heldCoinReason } from "./send.js";
 import { loadOwnAddresses } from "./own-addresses.js";
 import { SF } from "./cold-common.js";
-import { KAS_UNIT } from "./net.js";
+import { KAS_UNIT, IS_TESTNET } from "./net.js";
 import { sompiFromUserText } from "./amounts.js";
 import { coldRecipientMassError } from "./send-guards.js";
 import { logWarn } from "./log.js";
@@ -836,7 +836,9 @@ export function showColdSend(opts) {
 
   // iOS: Compound opens on the review (its recipient and amount are set).
   flow.go(compound ? "review" : "to");
-  settings().then((st) => {
+  // no fiat on testnet (K-Desktop caf31b5, audit 2026-11-29 wallet 11): test KAS is worth nothing,
+  // so there is no price, no currency switch and no worth line
+  if (!IS_TESTNET) settings().then((st) => {
     s.currency = st.currency || "usd";
     return wallet.price(s.currency);
   }).then((p) => { s.price = p; paint(); }).catch(() => {});
