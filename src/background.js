@@ -130,7 +130,44 @@ async function balanceOf(address) {
   return { result: { confirmed: total, unconfirmed: 0, total } };
 }
 
-async function openApproval(origin, kind, params) {
+// Where a site's request is answered: K's own toolbar popup, over the site's window (owner
+// 2026-11-30: "it should remain in the browser extension" - a window of its own came up full
+// screen when the browser was). The popup's page is pointed at the request just for that one
+// opening, then set back. A browser that can't open the popup itself (Firefox without a click,
+// Chromium before 127) gets the small window as before.
+const POPUP_PAGE = "popup.html";
+async function resetActionPopup() {
+  try { await ext.action?.setPopup?.({ popup: POPUP_PAGE }); } catch { /* as it was */ }
+}
+// a worker that restarted holds no requests: the popup is K's own again
+resetActionPopup();
+async function openInToolbarPopup(id, windowId) {
+  if (typeof ext.action?.openPopup !== "function" || typeof ext.action?.setPopup !== "function") return false;
+  try {
+    await ext.action.setPopup({ popup: `${POPUP_PAGE}?view=approve&id=${encodeURIComponent(id)}` });
+    await ext.action.openPopup(Number.isInteger(windowId) ? { windowId } : {});
+    return true;
+  } catch {
+    await resetActionPopup();
+    return false;
+  }
+}
+// The page answering a request connects a port named for it (approve.js): the popup closing - a
+// click elsewhere closes it - is a rejection, or "may have been sent" once it was sending, as
+// closing the window is.
+const POPUP_LOAD_MS = 15_000;
+ext.runtime.onConnect?.addListener((port) => {
+  if (!String(port?.name || "").startsWith("approval:") || !fromExtensionPage(port.sender)) return;
+  const entry = approvals.get(port.name.slice("approval:".length));
+  if (!entry) { try { port.disconnect(); } catch { /* gone */ } return; }
+  entry.port = port;
+  if (entry.inPopup) resetActionPopup();
+  port.onDisconnect.addListener(() => {
+    if (entry.port === port) settle(entry, entry.sending ? maybeSent() : rejected());
+  });
+});
+
+async function openApproval(origin, kind, params, windowId = null) {
   for (const entry of approvals.values()) {
     if (entry.origin === origin) return { error: { code: -32002, message: "A request from this site is already waiting in K." } };
   }
@@ -142,25 +179,32 @@ async function openApproval(origin, kind, params) {
   const entry = { id, origin, kind, params, createdAt: Date.now(), windowId: null, done: false, keepWindow: false };
   const answer = new Promise((resolve) => { entry.resolve = resolve; });
   approvals.set(id, entry);
-  try {
-    const win = await ext.windows.create({
-      url: ext.runtime.getURL(`popup.html?view=approve&id=${encodeURIComponent(id)}`),
-      type: "popup", width: 380, height: 640, focused: true,
-    });
-    entry.windowId = win?.id ?? null;
-  } catch {
-    approvals.delete(id);
-    return { error: { code: 4900, message: "Couldn't open K." } };
+  entry.inPopup = await openInToolbarPopup(id, windowId);
+  if (entry.inPopup) {
+    // a popup that closed before its page could say so: the request ends as rejected
+    setTimeout(() => { if (!entry.port && !entry.done) settle(entry, rejected()); }, POPUP_LOAD_MS);
+  } else {
+    try {
+      const win = await ext.windows.create({
+        url: ext.runtime.getURL(`${POPUP_PAGE}?view=approve&id=${encodeURIComponent(id)}`),
+        type: "popup", width: 380, height: 640, focused: true,
+      });
+      entry.windowId = win?.id ?? null;
+    } catch {
+      approvals.delete(id);
+      return { error: { code: 4900, message: "Couldn't open K." } };
+    }
   }
   const result = await answer;
   approvals.delete(id);
+  if (entry.inPopup) resetActionPopup();
   if (result?.error?.code === 4001) lastRejected.set(origin, Date.now());
   // a "Not confirmed" send stays on screen until the user closes it
   if (entry.windowId != null && !entry.keepWindow) ext.windows.remove(entry.windowId).catch(() => {});
   return result;
 }
 
-async function handleSiteRequest(method, params, origin) {
+async function handleSiteRequest(method, params, origin, windowId = null) {
   let connection = (await connections())[origin] || null;
   // A connection to an account no longer in the vault is no connection (audit EXT-002).
   const accountIds = (await ext.storage.local.get("kachat.accountIds"))["kachat.accountIds"];
@@ -174,7 +218,7 @@ async function handleSiteRequest(method, params, origin) {
       return { result: open ? [connection.address] : [] };
     case "requestAccounts":
       if (open) return { result: [connection.address] };
-      return openApproval(origin, "connect", []);
+      return openApproval(origin, "connect", [], windowId);
     case "getPublicKey":
       return open ? { result: connection.publicKey } : unauthorized();
     case "getBalance":
@@ -196,14 +240,14 @@ async function handleSiteRequest(method, params, origin) {
       // capped (audit 2026-11-07): the approval window shows it as its own "set by this site" row
       const priorityFee = sitePriorityFee(options?.priorityFee);
       if (priorityFee.error) return invalid(priorityFee.error);
-      return openApproval(origin, "sendKaspa", [to.trim().toLowerCase(), String(sompi), priorityFee.sompi]);
+      return openApproval(origin, "sendKaspa", [to.trim().toLowerCase(), String(sompi), priorityFee.sompi], windowId);
     }
     case "signMessage": {
       if (!connection) return unauthorized();
       const [message] = params;
       if (typeof message !== "string" || !message.length) return invalid("signMessage: the message is required.");
       if (message.length > MAX_MESSAGE_LENGTH) return invalid(`signMessage: messages are limited to ${MAX_MESSAGE_LENGTH} characters.`);
-      return openApproval(origin, "signMessage", [message]);
+      return openApproval(origin, "signMessage", [message], windowId);
     }
     default:
       return { error: { code: 4200, message: `K does not support ${String(method).slice(0, 40)}.` } };
@@ -227,7 +271,7 @@ async function siteConnection(origin) {
 
 const trestlyError = (code, message) => ({ error: { code, message } });
 
-async function handleTrestlyRequest(method, rawParams, origin) {
+async function handleTrestlyRequest(method, rawParams, origin, windowId = null) {
   const { connection, open } = await siteConnection(origin);
   const testnet = await onTestnet();
   const checked = trestlyParams(rawParams);
@@ -236,7 +280,7 @@ async function handleTrestlyRequest(method, rawParams, origin) {
   switch (method) {
     case "kaspa_requestAccounts":
       if (open) return { result: [connection.address] };
-      return openApproval(origin, "connect", []);
+      return openApproval(origin, "connect", [], windowId);
     case "kaspa_getAccounts":
       return { result: open ? [connection.address] : [] };
     case "kaspa_getNetwork":
@@ -253,7 +297,7 @@ async function handleTrestlyRequest(method, rawParams, origin) {
       if (TRESTLY_TRADE_METHODS.includes(method)) {
         if (!open) return trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
         if (params == null || typeof params !== "object" || Array.isArray(params)) return trestlyError(TRESTLY_CODE.invalid, TRESTLY_TEXT.expectedParams);
-        return openApproval(origin, "trestlyTrade", [method, params]);
+        return openApproval(origin, "trestlyTrade", [method, params], windowId);
       }
       return trestlyError(TRESTLY_CODE.unsupported, TRESTLY_TEXT.unsupported(method));
   }
@@ -337,7 +381,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!origin || !isTrestlySiteOrigin(origin)) { sendResponse(trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.notThisSite)); return false; }
       const method = String(message.method || "");
       if (!method || method.length > 64) { sendResponse(trestlyError(TRESTLY_CODE.invalid, TRESTLY_TEXT.expectedParams)); return false; }
-      handleTrestlyRequest(method, message.params ?? null, origin)
+      handleTrestlyRequest(method, message.params ?? null, origin, sender?.tab?.windowId ?? null)
         .then(sendResponse, () => sendResponse(trestlyError(TRESTLY_CODE.failed, "K hit an error.")));
       return true;
     }
@@ -345,7 +389,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       rememberSiteTab(sender).catch(() => {});
       const origin = siteOrigin(sender);
       if (!origin) { sendResponse({ error: { code: 4100, message: "Requests are only accepted from the page itself." } }); return false; }
-      handleSiteRequest(String(message.method || ""), Array.isArray(message.params) ? message.params : [], origin)
+      handleSiteRequest(String(message.method || ""), Array.isArray(message.params) ? message.params : [], origin, sender?.tab?.windowId ?? null)
         .then(sendResponse, () => sendResponse({ error: { code: 4900, message: "K hit an error." } }));
       return true;
     }

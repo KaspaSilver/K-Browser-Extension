@@ -176,6 +176,11 @@ export async function showApproval(id) {
     return;
   }
 
+  // Tells the worker this page is up, and - by going away - that it closed: in K's toolbar popup a
+  // click elsewhere closes it, and that ends the request as closing the window does (rejected, or
+  // "may have been sent" once sending).
+  try { ext.runtime.connect({ name: `approval:${id}` }); } catch { /* the window's own close still counts */ }
+
   let answered = false;
   // An approved payment on its way: closing the window now must not tell the site "rejected" - the
   // browser asks "Leave site?" first, and the worker answers "may have been sent" (audit EXT-012).

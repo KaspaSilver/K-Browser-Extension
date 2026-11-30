@@ -114,11 +114,11 @@ await check("the worker answers Trestly's origins only, checking the sender itse
 
 await check("accounts through K's Connect window; reads need a connection; trades open K's approval window; the rest is 4200", () => {
   const handler = background.slice(background.indexOf("async function handleTrestlyRequest"), background.indexOf("// The offscreen page (offscreen.html)"));
-  assert.match(handler, /case "kaspa_requestAccounts":\n\s+if \(open\) return \{ result: \[connection\.address\] \};\n\s+return openApproval\(origin, "connect", \[\]\);/);
+  assert.match(handler, /case "kaspa_requestAccounts":\n\s+if \(open\) return \{ result: \[connection\.address\] \};\n\s+return openApproval\(origin, "connect", \[\], windowId\);/);
   assert.match(handler, /case "kaspa_getAccounts":\n\s+return \{ result: open \? \[connection\.address\] : \[\] \};/);
   assert.match(handler, /case "kusdt_getBalances":\n\s+if \(!open\) return trestlyError\(TRESTLY_CODE\.unauthorized, TRESTLY_TEXT\.connectFirst\);\n\s+return trestlyBalances\(connection\.address\);/);
   assert.match(handler, /if \(TRESTLY_TRADE_METHODS\.includes\(method\)\) \{\n\s+if \(!open\) return trestlyError\(TRESTLY_CODE\.unauthorized, TRESTLY_TEXT\.connectFirst\);/);
-  assert.match(handler, /return openApproval\(origin, "trestlyTrade", \[method, params\]\);/);
+  assert.match(handler, /return openApproval\(origin, "trestlyTrade", \[method, params\], windowId\);/);
   assert.match(handler, /return trestlyError\(TRESTLY_CODE\.unsupported, TRESTLY_TEXT\.unsupported\(method\)\);/);
   assert.deepEqual([...TRESTLY_TRADE_METHODS], ["kusdt_swap", "kusdt_addLiquidity", "kusdt_removeLiquidity"]);
   for (const method of ["kusdt_send", "kusdt_redeem", "kusdt_buyPermitContext", "kusdt_pairSwap"]) assert.ok(!TRESTLY_SITE_METHODS.includes(method), method);
@@ -205,6 +205,22 @@ await check("the approval's warnings, and Approve off while Trestly says it woul
   assert.equal(trestlyApprovalBlocked({ blocked: true }), true);
   assert.equal(trestlyApprovalBlocked({}), false);
   assert.deepEqual(trestlyTradeResult({ txid: "a".repeat(64), amountOut: "5", confirmed: true }), { txid: "a".repeat(64), amountOut: "5", confirmed: true });
+});
+
+await check("approvals open in K's toolbar popup over the site's window, a window only where the popup can't be opened (owner 2026-11-30)", () => {
+  assert.match(background, /await ext\.action\.setPopup\(\{ popup: `\$\{POPUP_PAGE\}\?view=approve&id=\$\{encodeURIComponent\(id\)\}` \}\);\n\s+await ext\.action\.openPopup\(Number\.isInteger\(windowId\) \? \{ windowId \} : \{\}\);/);
+  assert.match(background, /entry\.inPopup = await openInToolbarPopup\(id, windowId\);\n\s+if \(entry\.inPopup\) \{/);
+  assert.match(background, /\} else \{\n\s+try \{\n\s+const win = await ext\.windows\.create\(\{/, "the window only as the fallback");
+  // the popup is K's own again: once the request's page is up, when it's answered, and on a restart
+  assert.match(background, /entry\.port = port;\n\s+if \(entry\.inPopup\) resetActionPopup\(\);/);
+  assert.match(background, /approvals\.delete\(id\);\n\s+if \(entry\.inPopup\) resetActionPopup\(\);/);
+  assert.match(background, /\/\/ a worker that restarted holds no requests: the popup is K's own again\nresetActionPopup\(\);/);
+  // the site's own window, from the browser's record of the sender
+  assert.match(background, /handleTrestlyRequest\(method, message\.params \?\? null, origin, sender\?\.tab\?\.windowId \?\? null\)/);
+  // closing the popup (a click elsewhere) is a rejection, or "may have been sent" once sending
+  assert.match(approve, /ext\.runtime\.connect\(\{ name: `approval:\$\{id\}` \}\);/);
+  assert.match(background, /port\.onDisconnect\.addListener\(\(\) => \{\n\s+if \(entry\.port === port\) settle\(entry, entry\.sending \? maybeSent\(\) : rejected\(\)\);/);
+  assert.match(background, /setTimeout\(\(\) => \{ if \(!entry\.port && !entry\.done\) settle\(entry, rejected\(\)\); \}, POPUP_LOAD_MS\);/);
 });
 
 await check("the offscreen page is built, with both its jobs", () => {
