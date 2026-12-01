@@ -96,8 +96,9 @@ export function quantumShieldHtml(row) {
 }
 
 // --- The address card (K iOS 824a30bb ManagedAddressCard, owner 2026-11-26; K-Desktop d1d0d07) ---
-// Drawn like the Total Balance card: the name with its Quantum Protected / Not Quantum Protected tag
-// (none for kUSDT) and the ⋮, the balance large, its worth, Used / Unused large, then Copy, Send,
+// Drawn like the Total Balance card: the name and the ⋮, the Quantum Protected / Not Quantum
+// Protected tag on its own line under the name (none for kUSDT; K iOS ad71d70b, owner 2026-11-30:
+// beside the name it squeezed both), the balance large, its worth, Used / Unused large, then Copy, Send,
 // Receive and Rename (no Rename on the Chatting Address), and "Tap to View History". The address
 // itself isn't on the card: its history page shows it in full. Manage kUSDT draws the same card.
 
@@ -175,7 +176,8 @@ export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = n
   const usage = used === true ? '<span class="ac-usage used">Used</span>' : used === false ? '<span class="ac-usage unused">Unused</span>' : '<span class="ac-usage checking">Checking</span>';
   return `
     <div class="managed-card" ${attrs} role="button" tabindex="0">
-      <div class="ac-head">${leadHtml}<span class="ac-name">${esc(name)}</span>${tagHtml}${menuAttr ? `<button type="button" class="icon plain ac-menu" ${menuAttr} aria-label="More for ${esc(name)}">${SF.ellipsisV}</button>` : ""}${cornerHtml}</div>
+      <div class="ac-head">${leadHtml}<span class="ac-name">${esc(name)}</span>${menuAttr ? `<button type="button" class="icon plain ac-menu" ${menuAttr} aria-label="More for ${esc(name)}">${SF.ellipsisV}</button>` : ""}${cornerHtml}</div>
+      ${tagHtml ? `<div class="ac-tag-row">${tagHtml}</div>` : ""}
       <div class="ac-amount">${amountHtml}</div>
       ${worth ? `<div class="ac-worth">${esc(worth)}</div>` : ""}
       ${showsUsage ? (notifyTagHtml ? `<div class="ac-usage-row">${usage}${notifyTagHtml}</div>` : usage) : ""}
@@ -444,13 +446,29 @@ export function addressActionsFabHtml(busy) {
   return `<button class="fab" id="address-actions" aria-label="Address Actions" title="Address Actions" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : SLIDERS}</button>`;
 }
 
+/** The newest 25 of a history read, shown while the rest comes, unless a list is showing by now. */
+export function showFirstHistory(state, first, repaintIfHere) {
+  if (state.history?.txs?.length) return;
+  state.history = first;
+  repaintIfHere();
+}
+
+/** What a history page shows after a read (K iOS 9e6d97bf): the read when it came back; a failed
+ *  read keeps what is shown (the last list, or the first 25), marked incomplete. */
+export function historyAfterRead(shown, result) {
+  if (result) return result;
+  return { txs: shown?.txs || [], complete: false };
+}
+
 function loaders(state, address, repaintIfHere) {
   const loadHistory = () => {
     state.historyLoading = true;
+    // the last list read for this address, drawn at once while a fresh read runs (K iOS 9e6d97bf)
+    if (!state.history?.txs?.length) state.history = wallet.rememberedHistory(address);
     repaintIfHere();
-    Promise.all([wallet.history(address), loadOwnAddresses().catch(() => false)])
-      .then(([result]) => { state.history = result; })
-      .catch(() => { state.history = { txs: [], complete: false }; })
+    Promise.all([wallet.readHistory(address, { shown: Boolean(state.history?.txs?.length), onFirst: (first) => showFirstHistory(state, first, repaintIfHere) }), loadOwnAddresses().catch(() => false)])
+      .then(([result]) => { state.history = historyAfterRead(state.history, result); })
+      .catch(() => { state.history = historyAfterRead(state.history, null); })
       .finally(() => { state.historyLoading = false; repaintIfHere(); });
   };
   const loadCoins = () => {

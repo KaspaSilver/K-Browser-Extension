@@ -35,14 +35,15 @@ check("the quantum tag: green until a quantum address spends, orange when it spe
   assert.match(quantumTagHtml(), /class="quantum-tag plain">Not Quantum Protected</, "a regular address, the Chatting Address too");
 });
 
-check("the card: name, tag, ⋮, the balance, its worth, Used / Unused / Checking, the buttons, Tap to View History", () => {
+check("the card: name and ⋮, the tag on its own line (K iOS ad71d70b), the balance, its worth, Used / Unused / Checking, the buttons, Tap to View History", () => {
   const html = managedAddressCardHtml({
     attrs: 'data-open="3"', name: "Savings", tagHtml: quantumTagHtml(), menuAttr: 'data-menu="3"',
     amountHtml: "1.00000000 KAS", worth: "$0.05", used: false,
     buttons: [{ action: "copy", icon: "copy", title: "Copy" }, { action: "send", icon: "send", title: "Send", disabled: true }],
   });
   assert.match(html, /<div class="managed-card" data-open="3" role="button" tabindex="0">/);
-  assert.match(html, /<span class="ac-name">Savings<\/span><span class="quantum-tag plain">/);
+  assert.match(html, /<span class="ac-name">Savings<\/span><button type="button" class="icon plain ac-menu"/);
+  assert.match(html, /<div class="ac-tag-row"><span class="quantum-tag plain">Not Quantum Protected<\/span><\/div>\s*<div class="ac-amount">/);
   assert.match(html, /data-menu="3" aria-label="More for Savings"/);
   assert.match(html, /<div class="ac-amount">1\.00000000 KAS<\/div>/);
   assert.match(html, /<div class="ac-worth">\$0\.05<\/div>/);

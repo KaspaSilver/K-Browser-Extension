@@ -1,6 +1,6 @@
 // Rename in place on an address card (K iOS b49a021d InlineRename / InlineRenameField, as K-Desktop
 // 6b42f14 / c8e775a ui/inline-rename.js has it; owner, 2026-11-27: "no pop-up"). Rename turns the
-// card's name into a text field with the cursor in it, the quantum tag steps aside and the Rename
+// card's name into a text field with the cursor in it (the quantum tag stays on its line) and the Rename
 // button reads Done. The name is saved once, when Enter, Done or a click elsewhere ends it (K
 // d88891ea: saving each keystroke left a cleared name as its first letter); an empty name goes back
 // to the default; Escape ends it without saving.

@@ -1064,8 +1064,9 @@ export async function recentTransactions(address, limit = 10) {
   }
 }
 
-export async function history(address) {
-  const url = `${restBase()}/addresses/${encodeURIComponent(address)}/full-transactions?limit=200&offset=0&resolve_previous_outpoints=light`;
+/** An address's history, newest first: up to `limit` transactions (200, the most K reads). */
+export async function history(address, { limit = 200 } = {}) {
+  const url = `${restBase()}/addresses/${encodeURIComponent(address)}/full-transactions?limit=${limit}&offset=0&resolve_previous_outpoints=light`;
   for (const delay of [0, 600, 2000, 5000]) {
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     let response;
@@ -1078,11 +1079,52 @@ export async function history(address) {
       const txs = await response.json().catch(() => null);
       if (!Array.isArray(txs)) return { txs: [], complete: false };
       // a block reward the chain never accepted paid nothing: not history (iOS d194a38)
-      return { txs: txs.filter(transactionBelongsInHistory).map((tx) => describeTransaction(tx, address)), complete: true };
+      // `fetched`: how many the server returned, before that filter (a short page is the end)
+      return { txs: txs.filter(transactionBelongsInHistory).map((tx) => describeTransaction(tx, address)), complete: true, fetched: txs.length };
     }
     if (response.status !== 429 && response.status < 500) break;
   }
   return { txs: [], complete: false };
+}
+
+// The last complete history read for each address while this page is open (K iOS 9e6d97bf
+// AddressHistoryMemory, owner 2026-11-30: history took long to show), so reopening an address's
+// history draws it at once and reads again underneath. Memory only, the last 12 addresses.
+const HISTORY_MEMORY_LIMIT = 12;
+const historyMemory = new Map();
+/** The newest transactions an address's history shows first when it has nothing to show yet. */
+export const HISTORY_FIRST_PAGE = 25;
+
+/** The last complete history read for `address` on this page, or null. */
+export function rememberedHistory(address) {
+  return historyMemory.get(String(address || "").toLowerCase()) || null;
+}
+
+function rememberHistory(address, result) {
+  const key = String(address || "").toLowerCase();
+  historyMemory.delete(key);
+  historyMemory.set(key, result);
+  while (historyMemory.size > HISTORY_MEMORY_LIMIT) historyMemory.delete(historyMemory.keys().next().value);
+}
+
+/**
+ * An address's history as K iOS 9e6d97bf reads it: with nothing on screen (`shown` false), the
+ * newest 25 first, handed to `onFirst` as soon as they're in (a short list is the whole history),
+ * then up to 200. A complete read is remembered (rememberedHistory). Resolves the full read, or
+ * null when it failed with nothing: the caller keeps what it shows, marked incomplete.
+ */
+export async function readHistory(address, { shown = false, onFirst = () => {} } = {}) {
+  if (!shown) {
+    const first = await history(address, { limit: HISTORY_FIRST_PAGE });
+    if (first.complete && first.fetched < HISTORY_FIRST_PAGE) {
+      rememberHistory(address, first);
+      return first;
+    }
+    if (first.txs.length) onFirst({ txs: first.txs, complete: true });
+  }
+  const result = await history(address);
+  if (result.complete) { rememberHistory(address, result); return result; }
+  return result.txs.length ? result : null;
 }
 
 // iOS KaspaFullTransactionResponse.direction(for:) and feeText(): outgoing when this address

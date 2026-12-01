@@ -44,3 +44,16 @@
 /* Buy kUSDT's "How do you want to pay?" (K 7dcef32f): the card row's icon. */
 .swap-how-card { display: inline-grid; place-items: center; border-radius: 0; }
 
+
+/* Sending… over the whole panel once a kUSDT trade is approved, until Trestly's pool answers
+   (K iOS 9e6d97bf SwapSendingOverlay): Send's BlockDAG, the title, what is traded, a note. */
+.panel:has(> .swap-sending) { position: relative; }
+.swap-sending {
+  position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center;
+  background: inherit; color: var(--text); text-align: center; cursor: default;
+}
+.swap-sending-dag { width: 100%; height: 200px; margin-top: 48px; flex: none; color: var(--text); }
+.swap-sending-copy { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 28px 0; }
+.swap-sending-title { font-size: 30px; font-weight: 800; letter-spacing: -.3px; }
+.swap-sending-summary { font-size: 18px; font-weight: 650; color: var(--kaspa); }
+.swap-sending-copy .spinner { margin-top: 14px; }

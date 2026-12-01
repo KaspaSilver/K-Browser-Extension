@@ -1327,15 +1327,15 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 #app[data-screen="manage-list"] .manage-scroll > .bal-card, #app[data-screen="kusdt-manage"] .manage-scroll > .bal-card { margin: 4px 0 0; }
 .ac-head { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .ac-name { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-/* Rename in place (K b49a021d InlineRenameField): the name as a field in its own place and size; the
-   quantum tag steps aside while it's typed. */
+/* Rename in place (K b49a021d InlineRenameField): the name as a field in its own place and size. */
 .ac-rename-input {
   flex: 1 1 auto; min-width: 0; box-sizing: border-box; margin: 0; padding: 4px 8px;
   font: inherit; font-size: 17px; font-weight: 600; color: var(--text);
   background: rgba(127, 127, 127, .14); border: 1px solid rgba(112, 199, 186, .6); border-radius: 8px; outline: none;
 }
 .ac-rename-input::placeholder { color: var(--muted); font-weight: 500; }
-.managed-card.renaming .quantum-tag { display: none; }
+/* the quantum tag's own line, under the name and above the balance (K iOS ad71d70b) */
+.ac-tag-row { display: flex; }
 .ac-menu { margin-left: auto; color: var(--text); padding: 2px; }
 .ac-amount { font-size: 26px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; max-width: 100%; overflow-wrap: anywhere; }
 .ac-worth { font-size: 15px; color: var(--muted); }

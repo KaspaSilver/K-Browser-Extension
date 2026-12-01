@@ -45,7 +45,7 @@ import { showAddToPortfolio } from "./portfolio.js";
 import { showColdSend } from "./cold-send.js";
 import {
   unreadableBalanceHtml, addressOptionsButtonHtml, showAddressActions, showPublicKey, fiatTextFor, quantumShieldHtml,
-  managedAddressCardHtml, quantumTagHtml,
+  managedAddressCardHtml, quantumTagHtml, showFirstHistory, historyAfterRead,
 } from "./manage.js";
 import { SF, txDate, feeText, portfolioKas, middle, shortAddress, fieldSheet, xOnlyKeyFromAddress } from "./cold-common.js";
 // Rename in place and swipe left to hide, as Manage Addresses has both (K iOS b49a021d)
@@ -1588,10 +1588,12 @@ function showAddress({ accountId, entry, account = null, entries = null, onBack 
 
   const loadHistory = () => {
     state.historyLoading = true;
+    // the last list read for this address, drawn at once while a fresh read runs (K iOS 9e6d97bf)
+    if (!state.history?.txs?.length) state.history = wallet.rememberedHistory(address);
     repaintIfHere();
-    wallet.history(address)
-      .then((result) => { state.history = result; })
-      .catch(() => { state.history = { txs: [], complete: false }; })
+    wallet.readHistory(address, { shown: Boolean(state.history?.txs?.length), onFirst: (first) => showFirstHistory(state, first, repaintIfHere) })
+      .then((result) => { state.history = historyAfterRead(state.history, result); })
+      .catch(() => { state.history = historyAfterRead(state.history, null); })
       .finally(() => { state.historyLoading = false; repaintIfHere(); });
   };
   const loadCoins = () => {

@@ -902,7 +902,7 @@ function dagParents(column, row) {
  * the highlight on, the block entering on the right then is the transaction's: filled in the
  * accent with a pulsing glow, and the blocks after it point back at it in the same colour.
  */
-function blockDagAnimation(canvas) {
+export function blockDagAnimation(canvas) {
   const SPACING = 54;
   const SPEED = 60;
   const BLOCK = 18;

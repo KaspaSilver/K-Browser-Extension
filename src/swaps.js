@@ -38,7 +38,7 @@
 // listed, or when the server has no key, Swap says "Swap is not available right now".
 
 import { esc, toast, showSheet, showAlert, ICONS } from "./ui.js";
-import { stepQuestionHtml, stepNoteHtml, choicePillsHtml, mountOwnAddressList } from "./send-steps.js";
+import { stepQuestionHtml, stepNoteHtml, choicePillsHtml, mountOwnAddressList, blockDagAnimation } from "./send-steps.js";
 import { sompiFromUserText } from "./amounts.js";
 import { groupAmountInputsIn } from "./grouped-amount.js";
 import { kusdtCoinIconHtml } from "./kusdt-icons.js";
@@ -142,6 +142,28 @@ export function recordSiteKusdtSwap(record, address, main) {
 /// deposit page is drawn again with every 10 s status check, and each draw made the QR afresh, so it
 /// blinked blank until the new one was ready. Made once, then copied in.
 const swapQrCache = new Map();
+/** "10 KAS → 0.26 kUSDT" for the Sending… screen (K iOS 9e6d97bf): what is paid, and what the
+ *  quote says comes back when there is one. */
+export function kusdtSendingSummary({ amountText = "", receiveAmountText = "", buying = true } = {}) {
+  const paying = `${String(amountText).trim()} ${buying ? "KAS" : "kUSDT"}`;
+  const getting = String(receiveAmountText || "").trim();
+  return getting ? `${paying} → ${getting} ${buying ? "kUSDT" : "KAS"}` : paying;
+}
+
+/** Text the Sending… screen shows under its title (K iOS SwapSendingOverlay). */
+export const KUSDT_SENDING_NOTE = "Trestly's pool is taking your trade. Keep K open; this takes a few seconds.";
+
+/** The Sending… screen's markup: the BlockDAG, "Sending…", the summary, the note and a spinner. */
+export function kusdtSendingHtml(summary) {
+  return `<canvas class="swap-sending-dag" aria-hidden="true"></canvas>
+    <div class="swap-sending-copy">
+      <div class="swap-sending-title">Sending…</div>
+      ${summary ? `<div class="swap-sending-summary">${esc(summary)}</div>` : ""}
+      <p class="muted small">${esc(KUSDT_SENDING_NOTE)}</p>
+      <span class="spinner"></span>
+    </div>`;
+}
+
 function paintSwapQrs(root) {
   for (const qr of root.querySelectorAll("[data-swap-qr]")) {
     const text = qr.dataset.swapQr;
@@ -623,11 +645,20 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     const owner = main;
     state.create = { status: "creating", result: null };
     paintForm();
+    // what the Sending… screen says is traded, taken now (K iOS 9e6d97bf kusdtExecutingSummary)
+    const sendingSummary = kusdtSendingSummary({ amountText: state.amountText, receiveAmountText: state.receiveAmountText, buying });
     try {
       const done = await runKusdtSwap({
         params: { side: buying ? "buy" : "sell", amountIn: String(amountIn), minOut: String(minimumOut(q.quote)) },
         target,
-        askApproval: (request) => askApproval(request),
+        // Approved: "Sending…" covers Swap until the pool answers (K iOS 9e6d97bf, owner
+        // 2026-11-30: a few seconds of nothing read as a dead tap); off for a requote's approval.
+        askApproval: async (request) => {
+          hideKusdtSending();
+          const approved = await askApproval(request);
+          if (approved === true) showKusdtSending(sendingSummary);
+          return approved;
+        },
         isClosed: () => !handle?.isOpen(),
       });
       const record = kusdtSwapRecord(done);
@@ -652,9 +683,39 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         state.create = { status: "failed", result: null };
         toast(String(error?.message || "Swap failed"));
       }
+    } finally {
+      // Order Sent (pushed above) or the order again with the error shows from under it
+      hideKusdtSending();
     }
     paintForm();
   };
+
+  // --- Sending… (K iOS 9e6d97bf SwapSendingOverlay) ---
+  // An approved kUSDT trade on its way to Trestly's pool: Send's BlockDAG and "Sending…" over the
+  // whole panel, its bar too, so nothing under it can be clicked twice. The DAG runs only while it
+  // shows.
+  let sending = null; // { el, dag }
+  function showKusdtSending(summary) {
+    hideKusdtSending();
+    if (!handle?.isOpen()) return;
+    const el = document.createElement("div");
+    el.className = "swap-sending";
+    el.setAttribute("role", "alertdialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Sending");
+    el.innerHTML = kusdtSendingHtml(summary);
+    handle.panel.appendChild(el);
+    const dag = blockDagAnimation(el.querySelector("canvas"));
+    dag.setHighlight(true);
+    dag.start();
+    sending = { el, dag };
+  }
+  function hideKusdtSending() {
+    if (!sending) return;
+    sending.dag.stop();
+    sending.el.remove();
+    sending = null;
+  }
 
   // --- The approval (K iOS TrestlyApprovalSheet, `native`) ---
   let approval = null; // { resolve, timer, sheet }
