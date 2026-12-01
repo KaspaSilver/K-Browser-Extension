@@ -201,7 +201,7 @@ export async function saveSpendingState(accountId, patch) {
   return withSpendingLock(accountId, () => writeSpendingState(accountId, patch));
 }
 
-async function writeSpendingState(accountId, patch) {
+async function writeSpendingState(accountId, patch, { quantumEndBack = null } = {}) {
   if (!(await accountStillExists(accountId))) return spendingState(accountId);
   const previous = (await getLocal(spendingStateKey(accountId))) || {};
   const current = await spendingState(accountId);
@@ -221,6 +221,13 @@ async function writeSpendingState(accountId, patch) {
     // handed out stays handed out: unpaid, it still reads unused on chain (K e0ecf6ec)
     receiveHandedOut: indexList([...current.receiveHandedOut, ...indexList(next.receiveHandedOut)]),
   };
+  // The one way back (releaseUnusedChangeSlot): the quantum end only grows (spendingRecordFromState),
+  // except for a change slot whose send paid it nothing - one step, from the end it was claimed at,
+  // and never under the primary or Receive.
+  if (Number.isInteger(quantumEndBack) && quantumEndBack >= -1 && quantumEndBack === current.qMaxIndex - 1 && record.qMaxIndex === current.qMaxIndex) {
+    const slot = QUANTUM_INDEX_BASE + current.qMaxIndex;
+    if (next.activeIndex !== slot && next.receiveIndex !== slot) record.qMaxIndex = quantumEndBack;
+  }
   await setLocal(spendingStateKey(accountId), record);
   return noteKnownState(accountId, stateFromStoredRecord(record));
 }
@@ -269,6 +276,33 @@ async function claimFreshQuantumSlot(account, { unhide = false } = {}) {
   };
   const locks = globalThis.navigator?.locks;
   return locks?.request ? locks.request(`kapay-fresh-slot-${account.id}`, claim) : claim();
+}
+
+/**
+ * Gives back the fresh quantum slot a send claimed for its change when the built transaction paid
+ * it nothing (K iOS 9e6d97bf changeLanded, the engine's transactionsPayAddress, K-Desktop a52324d):
+ * the change folded into the fee, so the slot goes back to fresh and no empty quantum address is
+ * listed. Only while it is still the chain's end, so nothing claimed after it (under the same two
+ * locks a claim takes, in the same order), and never the primary's or Receive's. True when given back.
+ */
+async function releaseUnusedChangeSlot(accountId, fresh) {
+  const local = Number.isInteger(fresh?.index) && isQuantumIndex(fresh.index) ? chainLocalIndex(fresh.index) : -1;
+  if (local < 0) return false;
+  const release = () => withSpendingLock(accountId, async () => {
+    const state = await spendingState(accountId);
+    if (state.qMaxIndex !== local || state.activeIndex === fresh.index || state.receiveIndex === fresh.index) return false;
+    const after = await writeSpendingState(accountId, {}, { quantumEndBack: local - 1 });
+    if (after.qMaxIndex !== local - 1) return false;
+    const cached = await cachedAddresses(accountId);
+    if (cached?.spending && fresh.index in cached.spending) {
+      const spending = { ...cached.spending };
+      delete spending[fresh.index];
+      await setLocal(addressCacheKey(accountId), { ...cached, spending });
+    }
+    return true;
+  });
+  const locks = globalThis.navigator?.locks;
+  return locks?.request ? locks.request(`kapay-fresh-slot-${accountId}`, release) : release();
 }
 
 /** A quantum-safe address that has spent: its key is on chain for good (the shield comes off). */
@@ -956,12 +990,22 @@ export async function send({ source, destination, amountKas = null, tipKas = "0"
   // quantum-safe slot: nothing is signed yet, and a legacy source keeps its change instead. (A
   // quantum-safe source can't keep it, its key is revealed; its sends never chain.)
   let changeAddress = fresh?.address || null;
+  // whether the built transaction paid the change slot anything (the engine's changeLanded): null
+  // when it couldn't be read, which counts as paid
+  let changeLanded = null;
   const sending = build(changeAddress).catch((error) => {
     if (error?.code !== CHAINED_CHANGE || from.quantum) throw error;
     changeAddress = null;
     return build(null);
-  });
+  }).then(
+    (result) => { changeLanded = result?.changeLanded ?? null; return result; },
+    (error) => { changeLanded = error?.changeLanded ?? null; throw error; },
+  );
   return afterSend(sending, async () => {
+    // No change at all (the amount took everything but a fee): the slot goes back to fresh and the
+    // primary stays where it is, so no empty quantum address appears (K iOS 9e6d97bf, owner
+    // 2026-11-30)
+    if (changeAddress && changeLanded === false && await releaseUnusedChangeSlot(from.accountId, fresh)) changeAddress = null;
     await noteSpend(source, from, changeAddress);
     // only the primary follows its change: from another quantum-safe address the fresh slot is
     // listed (above) and the primary stays where it is (KaPay iOS 2da5f4b)
@@ -1111,7 +1155,8 @@ function rememberHistory(address, result) {
  * An address's history as K iOS 9e6d97bf reads it: with nothing on screen (`shown` false), the
  * newest 25 first, handed to `onFirst` as soon as they're in (a short list is the whole history),
  * then up to 200. A complete read is remembered (rememberedHistory). Resolves the full read, or
- * null when it failed with nothing: the caller keeps what it shows, marked incomplete.
+ * null when it failed with nothing (the first 25 failing ends it there): the caller keeps what it
+ * shows, marked incomplete.
  */
 export async function readHistory(address, { shown = false, onFirst = () => {} } = {}) {
   if (!shown) {
@@ -1120,6 +1165,9 @@ export async function readHistory(address, { shown = false, onFirst = () => {} }
       rememberHistory(address, first);
       return first;
     }
+    // failed with nothing: said now, not after the long read's own retries too (K iOS ad477625);
+    // Try Again reads again
+    if (!first.complete && !first.txs.length) return null;
     if (first.txs.length) onFirst({ txs: first.txs, complete: true });
   }
   const result = await history(address);
@@ -1388,8 +1436,10 @@ export async function spendingList() {
 
 // Whether a quantum-safe address has ever SPENT - the one event that puts its key on chain
 // (receiving reveals nothing; iOS ChatService.quantumAddressSpentState). true is remembered for
-// good; false = no spend in its whole history (reused for a minute, so repaints don't flood the
-// REST server); null = the history can't be read now.
+// good; false = no spend in its whole history (reused for 10 minutes, K iOS ad477625: screens ask
+// on every load, and K's own spends are marked at broadcast, so only a spend made elsewhere waits);
+// null = the history can't be read now.
+export const QUANTUM_UNSPENT_REUSE_MS = 10 * 60_000;
 const quantumUnspentSeenAt = new Map();
 export async function quantumSpentState(address, accountId = null) {
   // marks go to the account whose row was probed (IOS-109), not whichever is active when it answers
@@ -1397,7 +1447,7 @@ export async function quantumSpentState(address, accountId = null) {
   const lowered = String(address || "").toLowerCase();
   if (!lowered) return null;
   if ((await spendingState(account.id)).qSpent.includes(lowered)) return true;
-  if (Date.now() - (quantumUnspentSeenAt.get(lowered) || 0) < 60_000) return false;
+  if (Date.now() - (quantumUnspentSeenAt.get(lowered) || 0) < QUANTUM_UNSPENT_REUSE_MS) return false;
   // the whole history, page by page, until a spend is found (iOS da2c8e2 / IOS-105): an unreadable
   // page, or a history deeper than 10,000, answers unknown - never "not spent"
   const PAGE = 500;

@@ -48,18 +48,20 @@ export async function knownSpentQuantum(addresses) {
   return new Set((addresses || []).map((a) => String(a).toLowerCase()).filter((a) => spent.has(a)));
 }
 
+// a "not spent" answer, reused for 10 minutes (K iOS ad477625, wallet.QUANTUM_UNSPENT_REUSE_MS):
+// Cold Storage asks on every load, and its own sends are marked at broadcast (markQuantumAddress)
 const unspentSeenAt = new Map();
 
 /**
  * Whether a quantum address has ever SPENT, the one event that puts its key on chain (K
  * quantumAddressSpentState): true is marked for good; false means no spend in its whole history
- * (reused for a minute); null when the history can't be read now - never "not spent" then.
+ * (reused for 10 minutes); null when the history can't be read now - never "not spent" then.
  */
 export async function coldQuantumSpentState(address) {
   const lowered = String(address || "").toLowerCase();
   if (!lowered) return null;
   if ((await loadMarks()).spent.has(lowered)) return true;
-  if (Date.now() - (unspentSeenAt.get(lowered) || 0) < 60_000) return false;
+  if (Date.now() - (unspentSeenAt.get(lowered) || 0) < wallet.QUANTUM_UNSPENT_REUSE_MS) return false;
   const base = wallet.restApiUrl().replace(/\/+$/, "");
   const spent = await quantumSpentFromHistory(lowered, async (offset, limit) => {
     const url = `${base}/addresses/${encodeURIComponent(lowered)}/full-transactions?limit=${limit}&offset=${offset}&resolve_previous_outpoints=light`;
