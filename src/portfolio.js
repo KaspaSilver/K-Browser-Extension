@@ -588,13 +588,9 @@ function bindReorderDrag(list, onMove) {
  *  portfolio, then importing and exporting it. They rise out of the button (action-panel.js). */
 let chattingAddress = null; // { accountId, address }, read before the + is pressed
 function actionItems() {
-  const chatting = chattingAddress?.accountId === store.accountId ? chattingAddress.address : null;
   return [
     { title: "Add Transaction", icon: SF.pencil(20), action: () => showEditor(null) },
     { title: "Add Kaspa Address", icon: SF.arrowLeftRight(20), action: () => showAddAddress() },
-    // One tap for the address the wallet itself spends from: its buys and sells, and every
-    // network fee it paid for the Fees Spent card.
-    ...(chatting ? [{ title: "Add Chatting Address", icon: SF.bubbles(20), action: () => showAddAddress(chatting) }] : []),
     { title: "Import CSV", icon: SF.importFile(20), action: importCsv },
     { title: "Export CSV", icon: SF.exportFile(20), action: exportCsv },
   ];
@@ -762,9 +758,11 @@ function toLocalInput(ms) {
 // Add Kaspa Address
 // =================================================================================================
 
-/** Add Kaspa Address; with `preset` (Add Chatting Address) there is no field - the import of that
- *  address starts as the sheet opens and the sheet shows only its progress. */
-function showAddAddress(preset = null) {
+/** Add Kaspa Address. Use My Chatting Address fills in the address this account spends from: its buys
+ *  and sells, and every network fee it paid for the Fees Spent card (K iOS 1de489f0, owner 2026-12-03:
+ *  it was a choice of its own on the +, which did the same thing). */
+function showAddAddress() {
+  const chatting = chattingAddress?.accountId === store.accountId ? chattingAddress.address : null;
   const s = { input: "", resolving: false, resolved: null, notFound: false, importing: false, progress: "Starting…" };
   let seq = 0;
   const looksRaw = (text) => /^kaspa(test)?:/i.test(text);
@@ -807,18 +805,20 @@ function showAddAddress(preset = null) {
           <button class="link-button" id="pf-addr-paste">${SF.clipboard(16)}<span>Paste</span></button>
           <button class="link-button" id="pf-addr-scan">${SF.qrViewfinder(16)}<span>Scan QR</span></button>
         </div>
+        ${chatting ? `<div class="form-row" id="pf-addr-own"${s.input === chatting ? " hidden" : ""}><button class="link-button" id="pf-addr-chatting">${SF.bubbles(16)}<span>Use My Chatting Address</span></button></div>` : ""}
       </div>
       <div class="form-footer">Enter a Kaspa address or a username like name.kachat. Every received transaction on this address becomes a buy, every sent transaction becomes a sell, priced at that day's historical K&#x41;S price. Re-adding the same address later only imports transactions found since the last import.</div>
     </div>`;
   const bar = () => ({
     leading: { label: "Cancel", disabled: s.importing, onClick: () => panel.close() },
-    trailing: preset ? null : { label: "Import", strong: true, disabled: !canImport(), onClick: start },
+    trailing: { label: "Import", strong: true, disabled: !canImport(), onClick: start },
   });
-  if (preset) s.importing = true;
-  const panel = openPanel({ title: preset ? "Add Chatting Address" : "Add Kaspa Address", ...bar(), body: bodyHtml(), locked: () => s.importing });
+  const panel = openPanel({ title: "Add Kaspa Address", ...bar(), body: bodyHtml(), locked: () => s.importing });
   const refreshExtra = () => {
     const extra = panel.body.querySelector("#pf-addr-extra");
     if (extra) extra.innerHTML = `${cardHtml()}${statusHtml() ? `<div class="form-row">${statusHtml()}</div>` : ""}`;
+    const own = panel.body.querySelector("#pf-addr-own");
+    if (own) own.hidden = s.input === chatting;
     panel.setBar(bar());
   };
   const onInput = (raw) => {
@@ -856,6 +856,8 @@ function showAddAddress(preset = null) {
     panel.body.querySelector("#pf-addr-paste").onclick = async () => {
       try { fill(await navigator.clipboard.readText()); } catch { pfToast("Couldn't read the clipboard", { error: true }); }
     };
+    const own = panel.body.querySelector("#pf-addr-chatting");
+    if (own) own.onclick = () => fill(chatting);
     panel.body.querySelector("#pf-addr-scan").onclick = async () => {
       const text = await scanQr({ title: "Scan QR Code", hint: "Point camera at a Kaspa address" });
       if (text && panel.isOpen() && !s.importing) fill(text);
@@ -863,8 +865,8 @@ function showAddAddress(preset = null) {
     field.focus();
   };
   async function start() {
-    if (!preset && !canImport()) return;
-    const address = preset || effective();
+    if (!canImport()) return;
+    const address = effective();
     s.importing = true;
     s.progress = "Starting…";
     panel.setBody(bodyHtml());
@@ -888,7 +890,7 @@ function showAddAddress(preset = null) {
       pfToast(error instanceof core.ImportError ? error.message : "Import failed.", { error: true, duration: 2600 });
     }
   }
-  if (preset) start(); else bind();
+  bind();
 }
 
 // =================================================================================================

@@ -1,5 +1,5 @@
-/* Username Fees (K iOS 30eefd5b KachatFeeStatsView): All Time on a big card, the last 7 and 30 days
-   side by side, the note under them; the stats button at the top left of Usernames. */
+/* Username Fees (K iOS 30eefd5b KachatFeeStatsView): All Time on a big card, the last 24 hours, the last 7
+   and 30 days side by side, the note under them; the stats button at the top left of Usernames. */
 .kachat-fees-button svg { width: 22px; height: 22px; }
 #app[data-screen="kachat:fees"] .bar-circle:disabled { background: rgba(120,120,128,.24) !important; }
 .kachat-fees { display: flex; flex-direction: column; gap: 14px; padding: 12px 16px 0; }

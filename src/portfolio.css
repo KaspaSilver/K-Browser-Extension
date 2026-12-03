@@ -238,3 +238,6 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-three { grid-template-columns: repeat(3, 1fr); }
 /* Form rows are flex boxes, which beat the [hidden] attribute's display: none. */
 .pf-editor [hidden], .pf-panel [hidden] { display: none !important; }
+
+/* Use My Chatting Address goes once it's the address typed */
+#pf-addr-own[hidden] { display: none; }

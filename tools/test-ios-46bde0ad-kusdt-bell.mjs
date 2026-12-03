@@ -362,7 +362,7 @@ await check("Username Fees: top left of Usernames, 7 days / 30 days / all time, 
   assert.equal(NO_FIGURE, "–");
   const fees = read("src/kachat-fees.js");
   assert.match(fees, /sompi == null \? NO_FIGURE : feeKasText\(sompi, KAS_UNIT\)/);
-  for (const text of ["All Time", "Last 7 Days", "Last 30 Days", "A username's price is paid to Kaspa miners as the network fee. K takes nothing."]) assert.ok(fees.includes(text), text);
+  for (const text of ["All Time", "Last 24 Hours", "Last 7 Days", "Last 30 Days", "A username's price is paid to Kaspa miners as the network fee. K takes nothing."]) assert.ok(fees.includes(text), text);
   const market = read("src/market.js");
   assert.match(market, /<span id="km-stats">\$\{statsButton\(\)\}<\/span>\s+<div class="nav-title">Usernames<\/div>/);
   assert.match(market, /const statsButton = \(\) => \(isLive\(\) \? feesButtonHtml\(\) : ""\);/);

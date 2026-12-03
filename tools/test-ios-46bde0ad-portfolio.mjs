@@ -89,7 +89,7 @@ await check("with none, the + asks to create one first, then its choices open on
   await click(panel().querySelector('[data-bar="trailing"]'));
   await settle(5);
   assert.deepEqual(core.portfolios().map((p) => p.name), ["Long Term"]);
-  assert.deepEqual(choices().map(clean), ["Add Transaction", "Add Kaspa Address", "Add Chatting Address", "Import CSV", "Export CSV"]);
+  assert.deepEqual(choices().map(clean), ["Add Transaction", "Add Kaspa Address", "Import CSV", "Export CSV"]);
 });
 
 await check("a CSV import with none still makes one, named by the file; nothing imported leaves none", async () => {
@@ -127,6 +127,10 @@ await check("Import Address leaves out a swap the portfolio holds already (W2)",
   await portfolio.showPortfolio();
   await click(app.querySelector("#pf-actions"));
   await click(choices().find((c) => clean(c) === "Add Kaspa Address"));
+  // your own address is a button on this screen, not a choice of its own (K 1de489f0)
+  await click(panel().querySelector("#pf-addr-chatting"));
+  assert.equal(panel().querySelector("#pf-addr").value, MAIN);
+  assert.equal(panel().querySelector("#pf-addr-own").hidden, true);
   await type(panel().querySelector("#pf-addr"), address);
   await click(panel().querySelector('[data-bar="trailing"]'));
   await settle(20);

@@ -18,6 +18,7 @@
 // one (iOS SendKaspaComponents).
 
 import { app, esc, render, $, toast, ICONS, navHeader, showSheet, showAlert, isTab, onRender } from "./ui.js";
+import { bindActionPanel } from "./action-panel.js";
 import { getLocal, setLocal, removeLocal, ext } from "./browser.js";
 import { openPanel } from "./kachat-ui.js";
 import { isValidKaspaAddress, networkOfAddress, NETWORK, reencodeAddress } from "./net.js";
@@ -257,7 +258,7 @@ function rowsHtml(list) {
 
 function paintList() {
   const list = search(view.query);
-  // Add, Import and Export live behind one floating + (iOS 06b5e8a), not in the bar.
+  // Add, Import and Export rise out of one floating + (iOS 06b5e8a; the shared panel, K iOS 1de489f0).
   render(`
     ${navHeader({ title: "Contacts" })}
     <section class="ab-screen">
@@ -278,7 +279,14 @@ function paintList() {
     </section>
     <button class="fab" id="ab-actions" aria-label="Add, import or export" title="Add, import or export">${PLUS}</button>`, "book:home");
   $("#back").onclick = () => (backTo || (() => dock.returnToTab()))();
-  $("#ab-actions").onclick = showImportExport;
+  bindActionPanel($("#ab-actions"), {
+    label: "Add, import or export", align: "end",
+    items: () => [
+      { title: "Add Contact", icon: PLUS, action: () => openEditor({ onSaved: (e) => showDetail(e.address) }) },
+      { title: "Import File", icon: IMPORT_FILE, action: importFile },
+      { title: "Export File", icon: SHARE, action: exportFile },
+    ],
+  });
   const empty = $("#ab-add-empty");
   if (empty) empty.onclick = () => openEditor({ onSaved: (e) => showDetail(e.address) });
   const input = $("#ab-search");
@@ -621,19 +629,6 @@ export function savedNameHtml(address) {
 const EXPORT_KIND = "kachat-address-book";
 const IMPORT_PARAM = "book";
 
-/** The floating +'s half sheet (iOS 06b5e8a / 8118f09 actionsSheet, without Nextcloud). */
-function showImportExport() {
-  showSheet({
-    title: "Contacts",
-    cancel: false,
-    rows: [
-      { label: "Add Contact", subtitle: "Save a Kaspa address with a name you'll recognize.", icon: PLUS, onClick: () => openEditor({ onSaved: (e) => showDetail(e.address) }) },
-      { label: "Import File", subtitle: "Add contacts from a contacts export.", icon: IMPORT_FILE, onClick: importFile },
-      { label: "Export File", subtitle: "Save your contacts, with their photos, to a file.", icon: SHARE, onClick: exportFile },
-    ],
-  });
-}
-
 // whole seconds, as iOS's and Android's encoders write them: iOS 17's .iso8601 decoder refuses
 // fractional seconds, and one such date fails the whole file there (XP-014)
 const toIso = (ms) => new Date(Number(ms) || Date.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -764,9 +759,8 @@ if (isTab && new URLSearchParams(location.search).get(IMPORT_PARAM) === "import"
     if (done || screen !== "home") return;
     done = true;
     setTimeout(() => {
-      showAddressBook();
       history.replaceState(null, "", location.pathname + "?view=tab");
-      setTimeout(showImportExport, 50);
+      showAddressBook().then(() => $("#ab-actions")?.click());
     }, 0);
   });
 }

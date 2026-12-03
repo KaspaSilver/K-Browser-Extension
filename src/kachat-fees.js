@@ -1,9 +1,9 @@
 // Username Fees (K iOS 30eefd5b KachatFeeStatsView, K-Desktop a66a817 / 76e344e ui/kachat-market.js):
-// what usernames have paid the network over the last 7 days, the last 30 days and all time
-// (KachatNamesRegistry.feeStats), in KAS and your currency. A name's price goes to Kaspa's miners as
+// what usernames have paid the network over the last 24 hours (K iOS 1de489f0), 7 days, 30 days and all
+// time (KachatNamesRegistry.feeStats, and activityTotals for the 24 hours), in KAS and your currency. A name's price goes to Kaspa's miners as
 // the transaction fee; K takes nothing. Opened by the stats button at the top left of Usernames.
 //
-// The indexer's own totals give 7 days and all time, a page or two of its activity the 30 days. A
+// The indexer's own totals give 24 hours, 7 days and all time, a page or two of its activity the 30 days. A
 // figure the source can't tell is shown as "–", never 0.
 
 import { app, esc, render, $, ICONS, settings } from "./ui.js";
@@ -50,6 +50,7 @@ function bodyHtml() {
         <strong class="kachat-fees-kas">${esc(kasOrDash(s.total))}</strong>
         ${allFiat ? `<span class="kachat-fees-fiat">${esc(allFiat)}</span>` : ""}
       </div>
+      ${period("Last 24 Hours", s.last24h)}
       <div class="kachat-fees-periods">${period("Last 7 Days", s.last7d)}${period("Last 30 Days", s.last30d)}</div>
       <p class="muted small center-text kachat-fees-note">A username's price is paid to Kaspa miners as the network fee. K takes nothing.</p>`;
   }
@@ -93,7 +94,8 @@ async function load() {
   paint();
   loadPrice();
   try {
-    fees.stats = await registry.feeStats();
+    const [stats, totals] = await Promise.all([registry.feeStats(), registry.activityTotals().catch(() => null)]);
+    fees.stats = { ...stats, last24h: stats.last24h ?? totals?.fees?.last24h ?? null };
   } catch (error) {
     logWarn("[KaPay] username fees didn't load:", error?.message || error);
     // the figures shown stay; with none, Try Again
