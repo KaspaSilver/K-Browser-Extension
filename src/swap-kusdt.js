@@ -25,6 +25,7 @@ import { holdingIdFor } from "../shared/ui/kusdt-wallet.js";
 let trade = null;
 let unlocked = null;  // { address, hex }: the key for the trade that was just approved
 let trading = "";     // the address whose trade is running (the coins it spends are held there)
+let tradingMain = ""; // and the account it belongs to
 /** How long a trade waits for the node to drop coins a send or trade of K's just spent, polling. */
 export const HELD_WAIT_MS = 20_000;
 const HELD_POLL_MS = 1_500;
@@ -55,6 +56,8 @@ function tradeDeps() {
     // needs a listed coin is refused, nothing sent (K-Desktop 522623c, audit 2026-11-25 #31). The
     // engine's reserved list here is the extension's send holds (there are no scheduled KaPosts),
     // so every match reads "held", never the engine's scheduled-post words.
+    // Coins the node can't list: the engine then refuses the trade while any of those holds is live
+    // (K 5d9bb760 coinsClearOfK, its `anyReserved`), as K can't tell whether they're on this address.
     coinsInUse: (keys) => (coinsInUseReason(keys) ? "held" : null),
     // the per-address send queue (the engine's default), named here: a send and a trade never
     // pick the same coin
@@ -68,8 +71,9 @@ function tradeDeps() {
     // the coins still held back (every window's, read again by outpointsOf just before): a hold
     // ends early on a gone coin only while they're held, so no send of K's could have taken it
     heldOutpoints: () => wallet.heldOutpointKeys(),
-    // a swap's KAS side isn't "Received KAS": the bell's own-input check already leaves it out
-    markOwnTransaction: () => {},
+    // a swap's KAS side isn't "Received KAS": it can come with no input from an address of yours (the
+    // kUSDT coins sit at their contract address), so the bell is told it's this account's own
+    markOwnTransaction: (txid) => { if (tradingMain) bell.noteOwnTransaction(tradingMain, txid); },
     // The swap's coins show once Trestly lists them: the kUSDT store looks again on a widening
     // schedule until one does (K 961fc05a TokenWallet.followTrade, K-Desktop 9c30208). A trade
     // with no txid (it may have gone out) gets the one look 4 s later, as before.
@@ -108,6 +112,7 @@ export const SITE_TRADE_METHODS = Object.freeze(["kusdt_swap", "kusdt_addLiquidi
 export async function runTrestlyTrade({ method, params, target, native = false, askApproval, isClosed, beforeKey = async () => true }) {
   const t = swapTrade();
   trading = target.address;
+  tradingMain = kusdtAccount() || "";
   try {
     return await t.run({
       method,
@@ -128,6 +133,7 @@ export async function runTrestlyTrade({ method, params, target, native = false, 
   } finally {
     unlocked = null;
     trading = "";
+    tradingMain = "";
   }
 }
 
@@ -184,6 +190,18 @@ export function noteKusdtSwap({ record, target, owner }) {
     });
   } catch { /* the history's own problem */ }
   bell.record({ id: `trestly-swap-${record.txid}`, source: "wallet", title: record.title, body: record.text, timestamp: Date.now(), targetId: "kusdt", account: owner });
+}
+
+/** A kUSDT trade whose outcome isn't known (it may have gone out): a line in the bell of the account
+ *  it started on, opening Manage kUSDT, whether or not Swap is still open (K 46bde0ad
+ *  TrestlyTrade.recordMaybeSent). `summary`: what was traded ("10 KAS → 0.26 kUSDT"), when known. */
+export function noteMaybeSentSwap({ owner, summary = "", message = "" }) {
+  if (!owner) return;
+  const now = Date.now();
+  bell.recordFor(owner, {
+    id: `trestly-swap-unknown-${now}`, source: "wallet", title: "Swap Outcome Unknown",
+    body: [summary, message].map((t) => String(t || "").trim()).filter(Boolean).join(". "), timestamp: now, targetId: "kusdt",
+  });
 }
 
 /** `/terms` on Trestly's site for this network (trestly.io on mainnet). */

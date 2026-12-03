@@ -39,15 +39,20 @@
 
 /* Manage kUSDT */
 .kusdt-total { position: relative; }
-.kusdt-open-trestly { margin-top: 2px; }
-.kusdt-open-trestly .kusdt-ic { width: 20px; height: 20px; }
-.kusdt-bridged { align-self: flex-start; margin-top: 8px; display: inline-flex; align-items: center; gap: 5px; color: var(--usdt-green); }
-.kusdt-bridged .kusdt-ic { width: 14px; height: 14px; }
+/* Bridged by Trestly and Open Trestly, side by side on the Total Balance card (K 46bde0ad) */
+.kusdt-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.kusdt-pills .sk-chip { gap: 5px; padding: 7px 11px; white-space: nowrap; }
+.kusdt-pills .kusdt-ic { width: 14px; height: 14px; }
+.kusdt-bridged { color: var(--usdt-green); }
+.kusdt-open-trestly { color: var(--kaspa-ink); }
 .kusdt-row-label { display: inline-flex; align-items: center; gap: 6px; }
 .kusdt-row-icon .kusdt-ic { width: 14px; height: 14px; }
 .kusdt-hidden-note { align-self: center; font-size: 13px; }
 .kusdt-empty { padding-top: 8px; }
 .kusdt-vis-fixed { cursor: default; }
+.kusdt-vis-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.kusdt-vis-head .kusdt-vis-name.muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kusdt-vis-tags { flex: none; white-space: nowrap; }
 .kusdt-pending { font-size: 11px; font-weight: 700; color: var(--orange); }
 .kusdt-activity-icon .kusdt-ic { width: 26px; height: 26px; }
 .kusdt-activity-icon.accent { color: var(--kaspa); }

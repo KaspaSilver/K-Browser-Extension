@@ -87,7 +87,7 @@ function wordmarkHtml(tagline = K_MOTTO, { compact = false } = {}) {
 }
 
 export async function showWelcome() {
-  // The same version Settings > About shows, with the build (K-Desktop "K 5.4 (385)")
+  // The same version Settings > Help & About shows, with the build (K-Desktop "K 5.4 (385)")
   const appVersion = appVersionLabel();
   // Saved accounts are listed only while the vault is open - names never sit unencrypted.
   let saved = [];

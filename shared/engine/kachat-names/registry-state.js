@@ -20,7 +20,7 @@ import {
   maxProfileJSONBytes,
 } from "./codec.js";
 import { makeOutpoint, makeTxOutput, makeCovenantBinding } from "./transaction.js";
-import { templateRedeem, templateScript, templateStateOfRedeem, paramsExtendableYears, paramsRenewOpens } from "./manifest.js";
+import { templateRedeem, templateScript, templateStateOfRedeem, paramsExtendableYears, paramsRenewOpens, paramsRegisterCost, paramsRenewPrice } from "./manifest.js";
 import { ADDRESS_HRP } from "../network.js";
 
 const I64_MAX = 0x7fff_ffff_ffff_ffffn;
@@ -972,7 +972,7 @@ export class RegistryState {
 
   constructor({
     version = RegistryState.formatVersion, network, registryCovenantId, gaps = [], names = [], offers = [],
-    applied = [], events = [], verifiedAt = null, reachedTip = false,
+    applied = [], events = [], verifiedAt = null, reachedTip = false, feeDays = null,
   }) {
     this.version = version;
     this.network = network;
@@ -988,6 +988,11 @@ export class RegistryState {
     this.verifiedAt = big(verifiedAt);
     /** a walk got to the end: every tracked UTXO is live. Until then "not in here" says nothing. */
     this.reachedTip = reachedTip === true;
+    /** The registry prices paid per UTC day (`Number(at / dayMs)` -> sompi BigInt), from every
+     *  event the walker applied, never trimmed (`events` keeps only the newest `eventsKeep`):
+     *  Usernames' fee stats (K 5d9bb760, audit 2026-12-01 M10). null in a copy saved before it
+     *  existed; filled in from `events` while those were never trimmed. */
+    this.feeDays = feeDays instanceof Map ? feeDays : null;
   }
 
   /** The genesis: the lone genesis gap. */
@@ -996,7 +1001,7 @@ export class RegistryState {
       network: m.network,
       registryCovenantId: hex(m.registryCovenantId),
       gaps: [{ txid: hex(m.genesisTxid), index: 0, lo: hex(m.genesisState.lo), hi: hex(m.genesisState.hi), value: m.params.gapValue }],
-      names: [], offers: [], applied: [hex(m.genesisTxid)], events: [], verifiedAt: null,
+      names: [], offers: [], applied: [hex(m.genesisTxid)], events: [], verifiedAt: null, feeDays: new Map(),
     });
   }
 
@@ -1010,6 +1015,124 @@ export class RegistryState {
 
   /** Same state, field for field. */
   equals(other) { return other instanceof RegistryState && JSON.stringify(this.toJSON()) === JSON.stringify(other.toJSON()); }
+
+  // MARK: Fees paid (Usernames' stats, K 5d9bb760 audit 2026-12-01 M10)
+
+  static get dayMs() { return 86_400_000n; }
+
+  /** The registry price `e` paid, sompi BigInt: a registration's first period at the register
+   *  price and the rest at the renewal price; renewals and extensions per period. Imports paid
+   *  nothing here, and the other operations pay only the network fee (null). */
+  static pricePaid(e, params) {
+    if (e?.name == null) return null;
+    // a server's number: kept to what a name can hold, so the price can't run away
+    const maxYears = params.maxYears > 1n ? params.maxYears : 1n;
+    let years = e.years == null ? 1n : BigInt(e.years);
+    if (years < 1n) years = 1n;
+    if (years > maxYears) years = maxYears;
+    const length = new TextEncoder().encode(String(e.name)).length;
+    if (e.op === "register") return paramsRegisterCost(params, length, years);
+    if (e.op === "renew" || e.op === "extend") return paramsRenewPrice(params, length) * years;
+    return null;
+  }
+
+  /** An event's identity for counting it once (`Event.id`; plain objects too). */
+  static _eventId(e) { return `${e.txId}:${e.op}:${e.name ?? ""}`; }
+
+  /** What `events` paid after `since` (ms BigInt; null = all time), each event once. */
+  static pricesPaid(events, since, params) {
+    let sum = 0n;
+    const seen = new Set();
+    for (const e of events ?? []) {
+      if (e?.at == null || (since != null && !(BigInt(e.at) > since))) continue;
+      const id = RegistryState._eventId(e);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const paid = RegistryState.pricePaid(e, params);
+      if (paid != null) sum += paid;
+    }
+    return sum;
+  }
+
+  /** `events`' prices by UTC day (Map day -> sompi BigInt), each event once. */
+  static dayTotals(events, params) {
+    const days = new Map();
+    const seen = new Set();
+    for (const e of events ?? []) {
+      if (e?.at == null) continue;
+      const id = RegistryState._eventId(e);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const paid = RegistryState.pricePaid(e, params);
+      if (paid == null) continue;
+      const day = Number(BigInt(e.at) / RegistryState.dayMs);
+      days.set(day, (days.get(day) ?? 0n) + paid);
+    }
+    return days;
+  }
+
+  /** What this copy's names paid after `since` (ms BigInt; null = all time), or null when it can't
+   *  tell: exact from `events` while they reach back past `since` (or were never trimmed), else
+   *  from the day totals (whole UTC days, so a window can take in a few hours more), else null. */
+  pricesPaid(since, params) {
+    const complete = this.events.length < RegistryState.eventsKeep;
+    const firstAt = this.events[0]?.at;
+    if (complete || (since != null && firstAt != null && BigInt(firstAt) <= since)) {
+      return RegistryState.pricesPaid(this.events, since, params);
+    }
+    if (!(this.feeDays instanceof Map)) return null;
+    const firstDay = since == null ? -Infinity : Number(since / RegistryState.dayMs);
+    let sum = 0n;
+    for (const [day, paid] of this.feeDays) if (day >= firstDay) sum += paid;
+    return sum;
+  }
+
+  // MARK: Fee totals rebuilt from the genesis (K 46bde0ad, audit 2026-12-01 L25, -3 R1)
+
+  /** What a walk from the genesis on the side (`KachatNamesRegistry._rebuildFeeDaysIfNeeded`)
+   *  leaves for a copy whose day totals were lost: its totals, the txids of every event it counted,
+   *  every transaction it applied (never trimmed, the genesis included) and its live outpoints at its
+   *  tip, so the copy can tell whether it has caught up with it. Swift `FeeRebuild`. */
+  static feeRebuild(rebuilt, { counted = [], applied = [] } = {}) {
+    return {
+      days: new Map(rebuilt.feeDays ?? []),
+      counted: new Set([...counted].map(String)),
+      applied: new Set([...applied, ...(rebuilt.applied ?? [])].map((t) => String(t).toLowerCase())),
+      live: rebuilt.liveOutpoints(),
+    };
+  }
+
+  /** The registry outpoints this state tracks as live ("txid:index"). */
+  liveOutpoints() {
+    return new Set([...this.gaps, ...this.names, ...this.offers].map((r) => `${String(r.txid).toLowerCase()}:${Number(r.index)}`));
+  }
+
+  /** Whether this copy has walked at least as far as rebuild `r`: none of its live outpoints is one
+   *  the rebuild saw made and then spent. A copy behind still holds an outpoint the rebuild walked
+   *  past; a copy at or past it holds only the rebuild's live ones and ones made by transactions the
+   *  rebuild never saw. */
+  hasCaughtUp(r) {
+    for (const outpoint of this.liveOutpoints()) {
+      const txid = outpoint.slice(0, outpoint.indexOf(":"));
+      if (r.applied.has(txid) && !r.live.has(outpoint)) return false;
+    }
+    return true;
+  }
+
+  /** This copy (a clone) with `r`'s day totals, plus its own events the rebuild didn't count (applied
+   *  after its tip), each once. null while the copy is behind the rebuild: its next walks would add
+   *  the transactions between its tip and the rebuild's to totals that already hold them, so the
+   *  totals wait until a walk has taken it past (audit 2026-12-01-3 R1). null too when the copy
+   *  already has totals. */
+  adoptingFeeDays(r, params) {
+    if (this.feeDays != null || !this.hasCaughtUp(r)) return null;
+    const days = new Map(r.days);
+    const newer = this.events.filter((e) => !r.counted.has(String(e.txId)));
+    for (const [day, paid] of RegistryState.dayTotals(newer, params)) days.set(day, (days.get(day) ?? 0n) + paid);
+    const out = this.clone();
+    out.feeDays = days;
+    return out;
+  }
 
   // MARK: Reading
 
@@ -1215,6 +1338,13 @@ export class RegistryState {
     if (regOuts.length === 0 && gapIns.length === 0 && nameIns.length === 0 && offerIns.length === 0 && newOffer == null) {
       return [];
     }
+    // An offer made, seen again once `applied` has forgotten it: it spends nothing the registry
+    // tracks, so nothing else stops it being added (and its event listed) twice (K 46bde0ad, audit
+    // 2026-12-01 D3). Every priced transaction spends a tracked gap or name, which applying it took
+    // out of the state, so seen again it waits or is refused before the day totals.
+    if (newOffer != null && gapIns.length === 0 && nameIns.length === 0 && offerIns.length === 0 && this.events.some((e) => e.txId === id)) {
+      return [];
+    }
     const short = id.slice(0, 12);
     // every registry UTXO it spends must be tracked (order-independence: see above)
     const trackedInputs = new Set([...gapIns, ...nameIns, ...offerIns].map(([i]) => i));
@@ -1409,6 +1539,14 @@ export class RegistryState {
     }
     this.applied.push(id);
     if (this.applied.length > RegistryState.appliedKeep) this.applied.splice(0, this.applied.length - RegistryState.appliedKeep);
+    // the fee day totals (K 5d9bb760 M10): a copy saved before they existed starts them from its
+    // events while none were ever trimmed (the list only ever shrinks to `eventsKeep`)
+    if (this.feeDays == null && this.events.length < RegistryState.eventsKeep) {
+      this.feeDays = RegistryState.dayTotals(this.events, m.params);
+    }
+    if (this.feeDays) {
+      for (const [day, paid] of RegistryState.dayTotals(events, m.params)) this.feeDays.set(day, (this.feeDays.get(day) ?? 0n) + paid);
+    }
     this.events.push(...events);
     if (this.events.length > RegistryState.eventsKeep) this.events.splice(0, this.events.length - RegistryState.eventsKeep);
     return events;
@@ -1578,7 +1716,8 @@ export class RegistryState {
   //   names:  [[txid, index, name, key, owner, price, periodStart, expiresAt, value, registeredAt|null, registeredTxId|null, updatedAt|null]],
   //   offers: [[txid, index, key, buyer, seller, refundAfter, value, name|null, createdAt|null]],
   //   applied: [txid],
-  //   events: [[txId, op, name|null, at|null, from|null, to|null, price|null, years|null]] }
+  //   events: [[txId, op, name|null, at|null, from|null, to|null, price|null, years|null]],
+  //   feeDays: { "utcDay": "sompi" } | absent (K 5d9bb760: absent in a copy saved before it) }
 
   toJSON() {
     const s = (v) => (v == null ? null : String(v));
@@ -1596,6 +1735,8 @@ export class RegistryState {
       offers: this.offers.map((o) => [o.txid, o.index, o.key, o.buyer, o.seller, s(o.refundAfter), s(o.value), o.name ?? null, s(o.createdAt)]),
       applied: [...this.applied],
       events: this.events.map(eventToJSON),
+      // by day, so two copies with the same totals write the same text (`equals`)
+      ...(this.feeDays ? { feeDays: Object.fromEntries([...this.feeDays].sort((x, y) => x[0] - y[0]).map(([d, p]) => [String(d), String(p)])) } : {}),
     };
   }
 
@@ -1624,6 +1765,9 @@ export class RegistryState {
       })),
       applied: Array.isArray(j.applied) ? [...j.applied] : [],
       events: (j.events ?? []).map(eventFromJSON),
+      feeDays: j.feeDays && typeof j.feeDays === "object"
+        ? new Map(Object.entries(j.feeDays).map(([d, p]) => { const n = Number(d); if (!Number.isInteger(n)) throw new Failure("bad fee day"); return [n, BigInt(p)]; }))
+        : null,
     });
   }
 }

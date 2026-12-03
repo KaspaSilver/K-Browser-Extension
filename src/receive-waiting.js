@@ -34,7 +34,7 @@ export function reservedReceiveIndices(waiting = [], pointer = null, extra = [])
 }
 
 /** Who holds a fresh slot it shows but hasn't revealed yet (K e0ecf6ec FreshSlotPurpose). */
-export const FRESH_SLOT_PURPOSE = Object.freeze({ cardBuy: "cardBuy", kusdtReceive: "kusdtReceive", swapPayout: "swapPayout" });
+export const FRESH_SLOT_PURPOSE = Object.freeze({ cardBuy: "cardBuy", kusdtReceive: "kusdtReceive", swapPayout: "swapPayout", receive: "receive" });
 
 /**
  * The fresh regular slots shown on a screen and not yet revealed (K e0ecf6ec holdFreshRegularIndex /
@@ -128,21 +128,14 @@ export function showsFundButton(chattingSompi, flowOpen = false) {
 }
 export const FUND_BUTTON_TEXT = "Tap To Fund Your Chatting Address";
 
-/** K's Receive half sheet (owner 2026-11-28): its title and rows, word for word. */
-export const RECEIVE_CHOICE = Object.freeze({
-  title: "Receive",
-  options: Object.freeze([
-    Object.freeze({ id: "chatting", title: "Chatting Address", subtitle: "The address people message and pay you on." }),
-    Object.freeze({ id: "fresh", title: "Fresh Address", subtitle: "A new address that has never been used, so this payment stays apart from your username and chats." }),
-  ]),
-});
-
-/** Receive's rows for this account (K-Desktop caf31b5, audit 2026-11-29 wallet 4): without 12 or 24
- *  words there is no fresh address to make, so only the Chatting Address, which Receive then opens
- *  straight away. */
-export function receiveChoiceOptions(hasWords) {
-  return hasWords ? RECEIVE_CHOICE.options : RECEIVE_CHOICE.options.filter((o) => o.id !== "fresh");
-}
+/** Receive's two buttons (K iOS 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01: the QR at once, a fresh
+ *  address first, in place of a choice asked first), and how long the fresh address is on screen before
+ *  it counts as handed out (copying it counts at once). */
+export const RECEIVE_PAGES = Object.freeze([
+  Object.freeze({ id: "fresh", title: "Fresh Address" }),
+  Object.freeze({ id: "chatting", title: "Chatting Address" }),
+]);
+export const RECEIVE_REVEAL_MS = 1000;
 
 /** The fund button's Buy half sheet row (K BuyKaspaSheet onReceive). */
 export const FUND_RECEIVE_OPTION = Object.freeze({

@@ -11,7 +11,7 @@ import {
   SPENT_COIN_HOLD_MS, HELD_COINS_MESSAGE, liveHolds, mergeHolds, holdSpentCoins, heldKeys, heldCountAt, nextHoldExpiry,
   withoutHeldCoins, heldCoinsError, oneTransactionChunk, maxCoinKeys, pendingInputKeys, recordBuiltInputs, rejectionAwareRpc,
   watchedSend, isNodeRejection, transactionInputKeys, checkFeeAgainstReview, sendFeeChangedError, trimmedKasText,
-  REVIEW_FEE_MARGIN_SOMPI, SEND_FEE_CHANGED, CHAINED_CHANGE, pricingChangeAtFreshSlot,
+  REVIEW_FEE_MARGIN_SOMPI, SEND_FEE_CHANGED,
 } from "../src/send-coins.js";
 import {
   SEND_OUTCOME_UNKNOWN, MAX_SEND_INPUT_LIMIT, MAX_AMOUNT_CHANGED, setReservedOutpoints, estimateMaxSend, sendMaxKaspa, sendKaspa,
@@ -230,7 +230,7 @@ await check("by default (a .kas or .kachat send) the orphan-allowed resubmit sti
 });
 await check("the wallet's sends: Max and Compound refuse the orphan pool, a normal send asks the engine not to", () => {
   const wallet = readFileSync(new URL("../src/wallet.js", import.meta.url), "utf8");
-  assert.equal((wallet.match(/\{ orphanPool: false \}\)/g) || []).length, 2);
+  assert.equal((wallet.match(/\{ orphanPool: false(?:, movesMoneyOut: false)? \}\)/g) || []).length, 2);
   assert.match(wallet, /escalateOrphan: false,\n  \}\), \{ expectedFeeSompi/);
 });
 await check("a call that isn't a broadcast (a lookup, a UTXO fetch) is never a verdict", async () => {
@@ -438,7 +438,9 @@ await check("Compound of a quantum-safe (KIP-22) address's largest 80 signs with
   const coins = Array.from({ length: 90 }, (_, i) => coin(300 + i, 10_000_000 * (i + 1), script, address));
   const node = pretendNode(coins);
   const result = await sendMaxKaspa({
-    kaspa, rpc: node, privateKey: KEY, sourceAddress: address, destinationAddress: address, redeemScript: redeem,
+    kaspa, rpc: node, privateKey: KEY, sourceAddress: address, redeemScript: redeem,
+    // to a fresh quantum-safe address, never back onto the key it puts on chain (K 5d9bb760 M2)
+    destinationAddress: quantumAddressForRedeem(quantumRedeemScript("11".repeat(32))),
     selectedOutpoints: maxCoinKeys(sanitizeUtxoEntries(node.coins)),
   });
   assert.equal(result.txids.length, 1);
@@ -524,14 +526,15 @@ await check("coins that changed after the Review make the send pay more: nothing
   assert.equal(error.code, SEND_FEE_CHANGED);
   assert.ok(error.feeSompi > fee + REVIEW_FEE_MARGIN_SOMPI);
   assert.equal(node.submitted.length, 0);
-  // a quantum-safe (KIP-22) build is checked on its own passes too: never under the expected fee
+  // a quantum-safe (KIP-22) source's transaction is built by hand: the engine checks its fee, and the
+  // error is the extension's own
   const redeem = quantumRedeemScript(String(privateKey.toPublicKey().toXOnlyPublicKey().toString()));
   const qAddress = quantumAddressForRedeem(redeem);
   const qScript = { version: 0, script: hex(quantumScriptPublicKey(redeem)) };
   const qNode = pretendNode([coin(27, 1e8, qScript, qAddress), coin(28, 3e8, qScript, qAddress)]);
   const qError = await watchedSend({
     kaspa, withRpc: engineWithRpc(qNode), expectedFeeSompi: 1n,
-    start: (engine) => sendKaspa({ ...engine, rpc: qNode, privateKey: KEY, sourceAddress: qAddress, destinationAddress: DEST, amountKas: "1.5", redeemScript: redeem }),
+    start: (engine) => sendKaspa({ ...engine, rpc: qNode, privateKey: KEY, sourceAddress: qAddress, destinationAddress: DEST, amountKas: "1.5", redeemScript: redeem, changeAddress: quantumAddressForRedeem(quantumRedeemScript("11".repeat(32))), expectedFeeSompi: 1n }),
   }).catch((e) => e);
   assert.equal(qError.code, SEND_FEE_CHANGED);
   assert.equal(qNode.submitted.length, 0);
@@ -539,7 +542,7 @@ await check("coins that changed after the Review make the send pay more: nothing
 await check("change on a fresh quantum-safe slot is priced at its real script: 1,100 sompi more, and the send pays that (KaPay iOS 2da5f4b)", async () => {
   const node = pretendNode([coin(50, 1e8), coin(51, 3e8)]);
   const asSource = await estimateOnchainFeeDetail({ kaspa, rpc: node, sourceAddress: SOURCE, destinationAddress: DEST, amountKas: "1.5" });
-  const atSlot = await estimateOnchainFeeDetail({ kaspa: pricingChangeAtFreshSlot(kaspa), rpc: node, sourceAddress: SOURCE, destinationAddress: DEST, amountKas: "1.5" });
+  const atSlot = await estimateOnchainFeeDetail({ kaspa, quantumChange: true, rpc: node, sourceAddress: SOURCE, destinationAddress: DEST, amountKas: "1.5" });
   assert.equal(atSlot.feeSompi - asSource.feeSompi, 1_100n);
   // the real send's change is the same shape: its fee is exactly what the Review now shows
   const change = quantumAddressForRedeem(quantumRedeemScript("11".repeat(32)));
@@ -563,22 +566,6 @@ await check("a failure after one of its broadcasts went out still holds what it 
   }).catch((e) => e);
   assert.match(error.message, /bad reveal script/);
   assert.deepEqual([...spent].sort(), inputKeysOf(node.submitted[0]).sort());
-});
-
-await check("a send that must chain stops before signing when its change is a quantum-safe slot, and goes out keeping its change", async () => {
-  const redeem = quantumRedeemScript("11".repeat(32));
-  const freshSlot = quantumAddressForRedeem(redeem);
-  const coins = Array.from({ length: 120 }, (_, i) => coin(500 + i, 100_000_000));
-  const node = pretendNode(coins);
-  const sendWith = (changeAddress) => watchedSend({
-    kaspa, withRpc: engineWithRpc(node), singleTransaction: Boolean(changeAddress),
-    start: (engine) => sendKaspa({ ...engine, rpc: node, privateKey: KEY, sourceAddress: SOURCE, destinationAddress: SOURCE, amountKas: "100", changeAddress }),
-  });
-  await assert.rejects(sendWith(freshSlot), (error) => error.code === CHAINED_CHANGE);
-  assert.equal(node.submitted.length, 0);
-  const sent = await sendWith(null);
-  assert.ok(sent.txids.length > 1);
-  assert.equal(node.submitted.length, sent.txids.length);
 });
 
 globalThis.setTimeout = realSetTimeout;

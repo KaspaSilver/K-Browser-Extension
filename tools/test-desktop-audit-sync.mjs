@@ -62,13 +62,13 @@ check("one .kachat claim per name; a typed name resolves from the record the cha
   assert.match(read("shared/engine/kachat-names/registry.js"), /return addressOf\(n\.owner\);/);
 });
 
-check("a chained send to another change address is refused before signing; the extension's own check comes first", () => {
+check("a chained send to another change address is refused before signing", () => {
   assert.equal(SEND_NEEDS_COMPOUND, "SEND_NEEDS_COMPOUND");
   assert.match(read("shared/engine/transactions.js"), /if \(result\.transactions\.length > 1 && changeTo !== sourceAddress\) throw chainNeedsCompoundError\(\);/);
-  // send-coins.js refuses a chain with a fresh change address first (CHAINED_CHANGE), so a legacy
-  // source still gets rebuilt keeping its change
-  assert.match(read("src/send-coins.js"), /if \(singleTransaction && pendings\.length > 1\) throw chainedChangeError\(\);/);
-  assert.match(read("src/wallet.js"), /singleTransaction: Boolean\(changeAddress\)/);
+  // the extension hands a change address up front only for a quantum-safe source, whose send is one
+  // transaction built by hand (K 5d9bb760); a regular one's change moves only in a single transaction
+  assert.match(read("src/wallet.js"), /changeIfEmptied: mode === CHANGE_MODE\.ifEmptied \? claim : null/);
+  assert.match(read("shared/engine/transactions.js"), /typeof changeIfEmptied === "function" && changeTo === sourceAddress && result\.transactions\.length === 1/);
 });
 
 check("shared/README names the K-Desktop commit", () => {

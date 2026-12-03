@@ -30,7 +30,7 @@
 //       { typed, unit, conversion, canSwitch, showsMax, maxEnabled, estimatingMax, footnote,
 //       footnoteError }. Pure rules: keypad.js (applyKeypadKey, keypadKeyForKeyboard, ...).
 //   reviewAmountHtml({ eyebrow, amountText, fiatText }), reviewRowHtml(label, valueHtml),
-//   reviewAddressHtml({ name, address }), reviewCardHtml(rowsHtml[])
+//   reviewCardHtml(rowsHtml[]); a Review's To and From rows are review-party.js's
 //   mountOwnAddressList(el, { selectedAddress, onPick, excludeQuantum }) -> { setSelected(a) }
 //       Your addresses right on the screen (iOS OwnAddressList): the Chatting Address, then the
 //       spending addresses (visible ones, plus hidden ones holding Kaspa) - regular, then quantum
@@ -322,11 +322,6 @@ export function reviewAmountHtml({ eyebrow = "You're sending", amountText = null
 /** One review line (iOS reviewRow): the label on the left, the value (trusted markup) on the right. */
 export function reviewRowHtml(label, valueHtml) {
   return `<div class="ss-review-row"><span class="ss-review-label">${esc(label)}</span><span class="ss-review-value">${valueHtml}</span></div>`;
-}
-
-/** A review's address value: the name over the address, or the address alone. */
-export function reviewAddressHtml({ name = null, address = "" } = {}) {
-  return `${name ? `<strong>${esc(name)}</strong>` : ""}<span class="ss-review-address mono" title="${esc(address)}">${esc(short(address))}</span>`;
 }
 
 export function reviewCardHtml(rows) {

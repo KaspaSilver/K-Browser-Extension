@@ -41,8 +41,11 @@ const PERSON_CIRCLE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="non
 import {
   createStepFlow, showStep, showSwipeUp, showFeeEditor, SWIPE_UP_LABELS, stepNoteHtml, stepChipsHtml, choicePillsHtml,
   bindKeypad, applyKeypadKey, keypadAmountEntryHtml, paintKeypadAmountEntry, reviewAmountHtml, reviewRowHtml,
-  reviewAddressHtml, reviewCardHtml, mountOwnAddressList,
+  reviewCardHtml, mountOwnAddressList,
 } from "./send-steps.js";
+
+import { reviewPartyHtml, fillReviewParties } from "./review-party.js";
+import { isQuantumIndex } from "../shared/engine/quantum.js";
 
 const ORDER = ["to", "from", "amount", "review", "fee"];
 /** The From address's coins couldn't be read (iOS, KaPay iOS 0799cec). */
@@ -52,6 +55,11 @@ const SENDS_TO_ITSELF = "This is the address the Kaspa is going to. Choose anoth
  *  address holds more (iOS maxCappedNote, KaPay iOS 1652437). */
 const MAX_CAPPED_NOTE = `Max is what one transaction can carry: its largest ${MAX_SEND_INPUT_LIMIT} coins. Compound UTXOs combines the rest.`;
 const COMPOUND_CAPPED_NOTE = `One transaction can combine ${MAX_SEND_INPUT_LIMIT} coins, so this combines the largest ${MAX_SEND_INPUT_LIMIT}. Compound again for the rest.`;
+/** A quantum-protected address spends every coin it holds, since the send puts its key on chain (K iOS
+ *  5d9bb760, K-Desktop d0adeed): no coins to pick, and the Review says which ones one transaction
+ *  can't carry, and where a Compound's coins go. */
+const coinsLeftBehindNote = (count) => `This address holds more coins than one transaction can spend: ${count} ${count === 1 ? "stays" : "stay"} behind the key this send puts on chain. Send ${count === 1 ? "it" : "them"} on in another transaction right after.`;
+const QUANTUM_COMPOUND_NOTE = "Compounding puts this address's key on chain, so its coins move to a new quantum-protected address of this account.";
 const NOT_ENOUGH_FOR_FEE = "Not enough Kaspa for this amount plus the network fee.";
 /** Coin Control's word for a coin the last send spent (iOS CoinControlView.hotWalletReason). */
 const HELD_REASON = "Just spent by a send";
@@ -133,6 +141,12 @@ export function showSend(opts) {
   };
   const kasNumberToSompi = (kas) => wallet.kasToSompi(kas.toFixed(8));
   const totalFeeSompi = () => { const fee = totalFeeKas(); return fee == null ? null : kasNumberToSompi(fee); };
+  /** Coins this send leaves at a quantum-protected From address, behind the key it puts on chain. */
+  const coinsLeftBehind = () => {
+    if (!isQuantumSource()) return 0;
+    if (opts.compound) return Math.max(0, (state.coins?.length || 0) - MAX_SEND_INPUT_LIMIT);
+    return Number((state.maxMode ? state.maxPin : state.base)?.coinsLeftBehind) || 0;
+  };
   /** What the review's fee is for: a fee the send itself said it now costs (feeChanged) holds only
    *  while all of this stays as it was. */
   const reviewKey = () => [opts.fromAddress, state.recipient?.address, state.amountText, totalFeeSompi(), selectionKey(selectedOutpoints())].join("|");
@@ -187,6 +201,7 @@ export function showSend(opts) {
     return amount != null && amount > 0n && fee != null && available != null && amount <= available && amount + fee > available;
   };
   const isChattingSource = () => opts.source?.kind !== "spending";
+  const isQuantumSource = () => !isChattingSource() && isQuantumIndex(opts.source.index);
   const sourceTitle = () => (isChattingSource() ? "Chatting Address" : (state.sourceLabel || `Address #${opts.source.index}`));
   /** The recipient's name: the domain it resolved from, else its Contacts name. */
   const recipientName = () => {
@@ -788,8 +803,10 @@ export function showSend(opts) {
     return `
       ${reviewAmountHtml({ eyebrow: opts.compound ? "Consolidating" : "You're sending", amountText, fiatText: reviewFiat() })}
       ${reviewCardHtml([
-        reviewRowHtml("To", opts.compound ? "This address (consolidating)" : reviewAddressHtml({ name: recipientName(), address: state.recipient?.address || "" })),
-        reviewRowHtml("From", reviewAddressHtml({ name: sourceTitle(), address: opts.fromAddress })),
+        opts.compound
+          ? reviewRowHtml("To", isQuantumSource() ? "A new quantum-protected address of this account" : "This address (consolidating)")
+          : reviewPartyHtml({ label: "To", name: recipientName(), address: state.recipient?.address || "" }),
+        reviewPartyHtml({ label: "From", fallbackName: sourceTitle(), address: opts.fromAddress }),
         reviewRowHtml("Total", total),
       ])}
       ${requestHtml()}
@@ -798,7 +815,7 @@ export function showSend(opts) {
         custom: state.customFeeKas != null,
         estimating: state.estimating,
         feeText: feeText(),
-        showsCoinControl: true,
+        showsCoinControl: !isQuantumSource(),
         coinSummary: coinSummary(state.selected),
         editPill: true,
       })}
@@ -814,6 +831,9 @@ export function showSend(opts) {
         ${state.error && !state.coinsUnread ? "" : '<p class="center-text"><button class="link-button small" id="fee-retry">Try Again</button></p>'}`;
     }
     if (tooManyPicked()) return `<p class="error-text small center-text">${esc(`One transaction can spend ${MAX_SEND_INPUT_LIMIT} coins. Pick fewer in UTXO Selection.`)}</p>`;
+    const behind = state.estimating ? 0 : coinsLeftBehind();
+    const quantumNotes = [opts.compound && isQuantumSource() ? QUANTUM_COMPOUND_NOTE : "", behind ? coinsLeftBehindNote(behind) : ""].filter(Boolean);
+    if (quantumNotes.length) return quantumNotes.map((note) => `<p class="ss-footnote">${esc(note)}</p>`).join("");
     if ((state.maxMode || opts.compound) && state.maxCapped && !state.estimating) {
       return `<p class="ss-footnote">${esc(opts.compound ? COMPOUND_CAPPED_NOTE : MAX_CAPPED_NOTE)}</p>`;
     }
@@ -851,6 +871,7 @@ export function showSend(opts) {
   };
   const bindReview = () => {
     const body = handle.el;
+    fillReviewParties(body);
     for (const button of body.querySelectorAll("[data-tier]")) {
       button.onclick = async () => {
         state.tier = button.dataset.tier;
@@ -1020,7 +1041,7 @@ export function showSend(opts) {
     const selection = selectedOutpoints();
     if (Array.isArray(error.outpoints) && error.amountSompi != null && error.amountSompi > 0n) {
       state.maxPin = {
-        outpoints: error.outpoints, amountSompi: error.amountSompi, feeSompi: error.feeSompi,
+        outpoints: error.outpoints, amountSompi: error.amountSompi, feeSompi: error.feeSompi, coinsLeftBehind: coinsLeftBehind(),
         sourceAddress: opts.fromAddress, totalFeeSompi: totalFeeSompi(), selectionKey: selectionKey(selection),
       };
       setAmountKas(wallet.sompiToKasText(error.amountSompi));

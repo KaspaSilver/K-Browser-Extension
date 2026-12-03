@@ -24,6 +24,7 @@ import { isQuantumIndex, QUANTUM_INDEX_BASE } from "../shared/engine/quantum.js"
 import { createKusdtWallet, KUSDT_DISCOVER_PAST, isRegularIndex } from "../shared/ui/kusdt-wallet.js";
 import { formatKusdt } from "../shared/engine/kusdt.js";
 import { bellTimestamp } from "../shared/ui/notification-recency.js";
+import { kusdtBellId } from "./bell-receipts.js";
 import { logInfo } from "./log.js";
 
 /** The account kUSDT is shown for, as last synced. */
@@ -142,14 +143,20 @@ export function kusdt() {
     // extension has no Address Activity switch, so it's on.
     notificationsEnabled: () => true,
     // The bell only (no banner here), dated when the newest coin came (K 961fc05a): coins found
-    // on opening the popup or switching accounts aren't filed as just now.
-    notify: ({ title, body, happenedAtMs = null }) => {
+    // on opening the popup or switching accounts aren't filed as just now. Its id comes from the coins'
+    // outpoints (K 46bde0ad N3, K-Desktop 76e344e): a coin announced again is the same row, and one
+    // deleted stays gone.
+    notify: ({ title, body, happenedAtMs = null, outpoints = null }) => {
       const stamp = Date.now();
-      bell.record({ id: `kusdt-${stamp}`, source: "wallet", title, body, timestamp: bellTimestamp(happenedAtMs, stamp), targetId: "kusdt", account: ctx.main });
+      bell.record({ id: kusdtBellId(outpoints, stamp), source: "wallet", title, body, timestamp: bellTimestamp(happenedAtMs, stamp), targetId: "kusdt", account: ctx.main });
     },
-    // a kUSDT send's KAS change goes back to an address that paid into it: the bell's own-input
-    // check already leaves it out
-    markOwnTransaction: () => {},
+    // A holding whose address has its notifications off stays out of the bell (K 46bde0ad listsInBell,
+    // the switch its Kaspa uses), by the holding's own address and the account it was found for. No
+    // ringsOnReceive: nothing pings here.
+    listsInBell: (address) => bell.addressListsInBell(ctx.main, address),
+    // a kUSDT send's KAS change, and what Combine Coins gives back, isn't "Received KAS": the token
+    // coins it spends sit at their contract address, so the bell's own-input check can miss it
+    markOwnTransaction: (txid) => bell.noteOwnTransaction(ctx.main, txid),
     // no chats here: no Send Dollars notice to wait for
     isNoticeFiled: () => false,
     isVisible: () => document.visibilityState === "visible",

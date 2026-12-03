@@ -7,8 +7,8 @@
 }
 
 /* Fixed-height tab screens with an inner scroller (the toolbar and title stay put). */
-#app[data-screen^="portfolio:"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; flex: none; }
-body.tab #app[data-screen^="portfolio:"] { height: calc(100vh - 48px - var(--dock-h, 0px)); }
+#app[data-screen^="portfolio:"], #app[data-screen="wallet-price"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; flex: none; }
+body.tab #app[data-screen^="portfolio:"], body.tab #app[data-screen="wallet-price"] { height: calc(100vh - 48px - var(--dock-h, 0px)); }
 #app[data-screen="portfolio-editor"] { height: 600px; min-height: 0; flex: none; }
 body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 
@@ -53,15 +53,26 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-change.down { color: var(--pf-red); }
 .pf-change svg { flex: none; }
 
-/* --- Launcher squares ------------------------------------------------ */
-.pf-squares { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 5px 12px; }
-.pf-square { height: 156px; padding: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; color: var(--text); text-align: left; font-weight: 400; min-width: 0; }
-.pf-square-head { display: flex; align-items: center; gap: 8px; width: 100%; }
+/* --- The Value card and the Wallet tab's price card (K iOS a512e744 TrendCard, trend-card.js) ---- */
+.pf-trend { padding: 5px 12px; }
+.trend-card { display: flex; flex-direction: column; gap: 10px; width: 100%; min-width: 0; padding: 14px 16px; color: var(--text); text-align: left; font-weight: 400; }
+.trend-card:focus-visible { outline: 2px solid var(--kaspa); outline-offset: 2px; }
+.trend-head { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; }
+.trend-icon { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(112, 199, 186, .18); color: var(--kaspa); }
+.trend-icon img { width: 36px; height: 36px; display: block; }
+.trend-title { flex: 0 1 auto; min-width: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-figures { flex: 1 1 0; min-width: 96px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+.trend-value { max-width: 100%; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-change { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.trend-change.up { color: var(--pf-green); }
+.trend-change.down { color: var(--pf-red); }
+.trend-change em { font-size: 12px; font-style: normal; color: var(--muted); }
+.trend-chevron { flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.trend-chart { display: flex; align-items: center; justify-content: center; width: 100%; height: 60px; }
+.trend-line { display: block; width: 100%; height: 60px; overflow: visible; }
+.trend-note { font-size: 12px; color: var(--muted); text-align: center; }
 .pf-square-title { font-size: 15px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.pf-logo26 { width: 26px; height: 26px; }
 .pf-logo30 { width: 30px; height: 30px; }
-.pf-square-value { font-size: 22px; font-weight: 700; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.pf-square .pf-tiny { line-height: 1.2; }
 .pf-eye { color: var(--kaspa) !important; }
 
 /* --- Transactions --------------------------------------------------------------------------- */
@@ -181,7 +192,7 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-dup svg { flex: none; margin-top: 2px; }
 .pf-txid { display: block; width: 100%; }
 .pf-reorder-row { gap: 10px; background: var(--panel-2); position: relative; transition: transform .15s ease; }
-.panel .pf-reorder-row { background: #2c2c2e; }
+.panel .pf-reorder-row { background: var(--card); }
 .pf-reorder-row.dragging { z-index: 2; transition: none; box-shadow: 0 6px 16px rgba(0, 0, 0, .45); }
 .pf-reorder-name { flex: 1; }
 .pf-handle { display: inline-flex; padding: 4px; cursor: grab; touch-action: none; }

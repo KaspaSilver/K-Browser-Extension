@@ -135,6 +135,11 @@ function base() {
       storage: localStorageAdapter,
       log: logInfo,
     });
+    // Username Fees' all-time total for a chain copy saved before day totals existed would walk the
+    // whole registry again from the genesis (K iOS 46bde0ad _rebuildFeeDaysIfNeeded): far too much
+    // for a popup that closes part way and would start over. The names indexer gives the totals; a
+    // figure only such a copy could tell stays "–". New copies keep their day totals as they go.
+    registry._rebuildFeeDaysIfNeeded = () => {};
     actions = new KachatNamesActions({ engine, service, registry, storage: localStorageAdapter, wallet: walletHooks });
   }
   return { service, registry, actions, engine };

@@ -1,24 +1,23 @@
-// Settings - iOS SettingsView, cut down to the wallet. Alphabetical rows with no descriptive text,
-// as in KaChat (KaPay iOS 953b255):
+// Settings - iOS SettingsView, cut down to the wallet. A few rows, most used first, every option on one of
+// their pages (K iOS a512e744, K-Desktop 032e31d, owner 2026-12-02): a new option goes on a page, not in a
+// row of its own here.
 //
-//   About            Created, Version, Website, Support Email, Privacy Policy, Open Source
-//                    Licenses (moved here from the Wallet tab)
-//   Account Name     your own label for this account, saved when you leave the page
-//   Back Up Account  Complete Your Backup while it's owed (account-backup.js), View 12 or 24 Words
+//   Account          Account Name, Complete Your Backup while it's owed (account-backup.js), View 12 or
+//                    24 Words, Auto-Lock and Change Password (the browser's stand-ins for the Face ID
+//                    toggles: every secret is behind the wallet password instead), Delete Account last
 //   Connected Sites  the extension's own addition: websites connected through window.kachat
-//   Connection       Connection Settings (Kaspa Node and its IP Address Book; Domains: the .kachat
-//                    indexer, KNS and the other name services; the Kaspa REST API) and Kaspa
-//                    Explorer
-//   Customization    Currency (iOS also has Appearance and Language; the extension is dark and
+//   Appearance       Currency (iOS also has Theme and Language; the extension follows the browser and is
 //                    English only for now)
-//   Security         Auto-Lock and Change Password - the browser's stand-ins for the Face ID
-//                    toggles: every secret is behind the wallet password instead
+//   Advanced         Connection Settings (Kaspa Node and its IP Address Book; Domains: the .kachat
+//                    indexer and Trestly's; the Kaspa REST API), Kaspa Explorer, Testnet
+//   Help & About     the guides, then Created, Version, Website, Support Email, Privacy Policy, Open
+//                    Source Licenses
 //
-// then Delete Account (KaPay iOS 99ab88a, delete-account.js) and Log Out, apart.
+// then Donate to K (mainnet) and Log Out, apart.
 //
 // Settings is a dock tab (iOS SettingsView(isDockTab: true)): the tab toolbar and large title, no
-// Back. Pages the extension has nothing for (Diagnostics, Notifications - the extension sends
-// none -, Storage and Nextcloud) are left out. "App Settings" - the gear on the accounts screen -
+// Back. Pages the extension has nothing for (Notifications - the extension sends none -, Chats,
+// Storage) are left out. "App Settings" - the gear on the accounts screen -
 // keeps only the pages that need no account, as on iOS.
 
 import { appVersionLabel, appVersionText } from "./version.js";
@@ -72,29 +71,25 @@ function rowHtml(id, icon, label, value = "", danger = false) {
  * @param {boolean} [opts.appSettings]  the accounts screen's gear: no account-specific rows
  * @param {boolean} [opts.isDockTab]    the Settings tab: its toolbar and large title, no Back
  * @param {Function} [opts.onLogOut]    the Log Out row (the tab only)
- * @param {Function} [opts.onDelete]    Delete Account (the tab only): gets the account's id and
- *                                      chatting address once the password confirms it
+ * @param {Function} [opts.onDelete]    Account > Delete Account (the tab only): gets the account's id
+ *                                      and chatting address once the password confirms it
+ * @param {Function} [opts.onDonate]    the Donate to K row (the tab only, mainnet)
  */
 export async function showSettings(opts) {
-  const { onBack, appSettings = false, isDockTab = false, onLogOut = null, onDelete = null } = opts;
+  const { onBack, appSettings = false, isDockTab = false, onLogOut = null, onDelete = null, onDonate = null } = opts;
   const back = () => showSettings(opts);
   render(`
     ${isDockTab ? tabTopHtml("Settings") : navHeader({ title: appSettings ? "App Settings" : "Settings" })}
     <section class="screen settings ${isDockTab ? "settings-tab" : ""}">
       <div class="glass list">
-        ${appSettings ? "" : rowHtml("about", ICONS.info, "About")}
-        ${appSettings ? "" : rowHtml("account-name", ICONS.pencil, "Account Name")}
-        ${appSettings ? "" : rowHtml("backup", ICONS.key, "Back Up Account")}
+        ${appSettings ? rowHtml("security", ICONS.lockShieldSmall, "Security") : rowHtml("account", PERSON_CIRCLE, "Account")}
         ${appSettings ? "" : rowHtml("sites", ICONS.safari, "Connected Sites")}
-        ${rowHtml("connection", ICONS.antenna, "Connection")}
-        ${rowHtml("customization", ICONS.paintbrush, "Customization")}
-        ${rowHtml("help", HELP_ICON, "Help")}
-        ${rowHtml("security", ICONS.lockShieldSmall, "Security")}
+        ${rowHtml("appearance", ICONS.paintbrush, "Appearance")}
+        ${rowHtml("advanced", GEARS_ICON, "Advanced Settings")}
+        ${rowHtml("help", HELP_ICON, "Help & About")}
       </div>
+      ${onDonate && !IS_TESTNET ? `<div class="glass list">${rowHtml("donate", HEART_ICON, "Donate to K")}</div>` : ""}
       ${onLogOut ? `<div class="glass list">
-        ${onDelete ? `<button class="list-row settings-row danger-text" id="delete-account">
-          <span class="settings-label">${ICONS.trash}<span>Delete Account</span></span>
-        </button>` : ""}
         <button class="list-row settings-row danger-text" id="logout">
           <span class="settings-label">${ICONS.logout}<span>Log Out</span></span>
         </button>
@@ -102,50 +97,61 @@ export async function showSettings(opts) {
     </section>`, "settings");
   if (isDockTab) bindTabTop();
   else $("#back").onclick = onBack;
-  const logout = $("#logout");
-  if (logout) logout.onclick = onLogOut;
-  const remove = $("#delete-account");
-  if (remove) remove.onclick = () => confirmDeleteAccount({ onBack: back, onDelete });
-  $("#customization").onclick = () => showCustomization({ onBack: back });
-  $("#help").onclick = () => showHelp({ onBack: back });
-  $("#security").onclick = () => showSecurity({ onBack: back, appSettings });
-  $("#connection").onclick = () => showConnectionHub({ onBack: back });
-  const sites = $("#sites");
-  if (sites) sites.onclick = () => showConnectedSites({ onBack: back });
-  const about = $("#about");
-  if (about) about.onclick = () => showAbout({ onBack: back });
-  const name = $("#account-name");
-  if (name) name.onclick = () => showAccountName({ onBack: back });
-  const backup = $("#backup");
-  if (backup) backup.onclick = () => showBackUpAccount({ onBack: back });
+  const on = (id, fn) => { const row = $(`#${id}`); if (row) row.onclick = fn; };
+  on("account", () => showAccountPage({ onBack: back, onDelete }));
+  on("security", () => showSecurity({ onBack: back }));
+  on("sites", () => showConnectedSites({ onBack: back }));
+  on("appearance", () => showAppearance({ onBack: back }));
+  on("advanced", () => showAdvanced({ onBack: back }));
+  on("help", () => showHelpAndAbout({ onBack: back, appSettings }));
+  on("donate", () => onDonate({ onClose: back }));
+  on("logout", onLogOut);
 }
+
+/** Where Donate to K goes: @kdigitalfreedom's address (K iOS a512e744 SettingsView.donationAddress).
+ *  Written here, never looked up by name: a name can lapse or be sold, and a donation must not follow it. */
+export const K_DONATION_ADDRESS = "kaspa:qqu4esq4aw8n06dscadan6mx0y98w09wzpts6curehp4pwz0vdtc2wv0cxzsy";
+
+const settingsIcon = (body) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+// person.crop.circle / gearshape.2 / heart
+const PERSON_CIRCLE = settingsIcon('<circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="10" r="3"/><path d="M6.6 18.2c1.3-2 3.2-3 5.4-3s4.1 1 5.4 3"/>');
+const GEARS_ICON = settingsIcon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>');
+const HEART_ICON = settingsIcon('<path d="M12 20.2S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.5 2.5c0 6.1-8.5 10.9-8.5 10.9Z"/>');
 
 // questionmark.circle
 const HELP_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.8M12 17h.01"/></svg>';
 
-/** Settings > Help (moved here from the Wallet tab, KaPay iOS 3d126db): the guides - .kachat names
- *  and kUSDT (K-Desktop openKusdtGuide). */
-function showHelp({ onBack }) {
-  const again = () => showHelp({ onBack });
+/** Settings > Help & About: the guides (.kachat names, and kUSDT, K-Desktop openKusdtGuide), then this
+ *  account's created date, the version, links and licenses (K iOS a512e744 HelpAndAboutPage). */
+async function showHelpAndAbout({ onBack, appSettings = false }) {
+  const again = () => showHelpAndAbout({ onBack, appSettings });
+  const view = appSettings ? null : await vault.readAccounts().catch(() => null);
+  const account = view?.accounts.find((a) => a.id === shownAccount().id);
+  const created = account?.createdAt
+    ? new Date(account.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+    : "";
   render(`
-    ${navHeader({ title: "Help" })}
+    ${navHeader({ title: "Help & About" })}
     <section class="screen settings">
-      <div class="conn-cards">
-        <button class="conn-card" id="kachat-guide">
-          <span class="conn-card-icon">${ICONS.at}</span>
-          <span class="conn-card-text"><span class="conn-card-title">.kachat Names Guide</span><span class="muted small">Claim a .kachat name, make it your name, and keep it.</span></span>
-          ${ICONS.chevron}
-        </button>
-        <button class="conn-card" id="kusdt-guide">
-          <span class="conn-card-icon kusdt-help-icon">${kusdtCoinIconHtml(22)}</span>
-          <span class="conn-card-text"><span class="conn-card-title">kUSDT Guide</span><span class="muted small">What kUSDT is, where it lives, sending, combining and the risks.</span></span>
-          ${ICONS.chevron}
-        </button>
+      <div class="section-header">Guides</div>
+      <div class="glass list">
+        <button class="list-row settings-row" id="kachat-guide"><span class="settings-label">${ICONS.at}<span>.kachat Names Guide</span></span>${ICONS.chevron}</button>
+        <button class="list-row settings-row" id="kusdt-guide"><span class="settings-label">${kusdtCoinIconHtml(20)}<span>kUSDT Guide</span></span>${ICONS.chevron}</button>
+      </div>
+      <div class="section-header">About</div>
+      <div class="glass list">
+        ${created ? `<div class="list-row"><span>Created</span><span class="muted">${esc(created)}</span></div>` : ""}
+        <div class="list-row"><span>Version</span><span class="muted">${esc(appVersionText())}</span></div>
+        <a class="list-row" href="https://home.kachat.app" target="_blank" rel="noopener noreferrer"><span>Website</span><span class="muted">home.kachat.app</span></a>
+        <a class="list-row" href="mailto:kaspasilver@gmail.com"><span>Support Email</span><span class="muted">kaspasilver@gmail.com</span></a>
+        <a class="list-row" href="https://home.kachat.app/privacy/" target="_blank" rel="noopener noreferrer"><span>Privacy Policy</span>${ICONS.chevron}</a>
+        <button class="list-row" id="licenses"><span>Open Source Licenses</span>${ICONS.chevron}</button>
       </div>
     </section>`, "settings");
   $("#back").onclick = onBack;
   $("#kusdt-guide").onclick = () => import("./kusdt-screens.js").then((m) => m.openKusdtGuide({ onBack: again }));
   $("#kachat-guide").onclick = () => import("./market.js").then((m) => m.showAboutKachat({ onBack: again, screen: "settings" }));
+  $("#licenses").onclick = () => showLicenses({ onBack: again });
 }
 
 /** View 12 or 24 Words, behind the wallet password (iOS unlockSeedPhrase's biometric gate). */
@@ -159,24 +165,43 @@ function gateSeedPhrase(onBack) {
   });
 }
 
-// --- Back Up Account (iOS backUpAccountPage) ------------------------------------------------
+// --- Account (K iOS a512e744 accountPage) ----------------------------------------------------
 
-function showBackUpAccount({ onBack }) {
-  const again = () => showBackUpAccount({ onBack });
+async function showAccountPage({ onBack, onDelete }) {
+  const again = () => showAccountPage({ onBack, onDelete });
+  const minutes = Number((await settings()).autoLockMinutes) || DEFAULT_AUTO_LOCK;
   render(`
-    ${navHeader({ title: "Back Up Account" })}
+    ${navHeader({ title: "Account" })}
     <section class="screen settings">
-      ${backupPending() ? `<div class="glass list">
-        <button class="list-row settings-row" id="complete">
+      <div class="glass list">${rowHtml("account-name", ICONS.pencil, "Account Name")}</div>
+      <div class="section-header">Back Up Account</div>
+      <div class="glass list">
+        ${backupPending() ? `<button class="list-row settings-row" id="complete">
           <span class="settings-label"><span class="warn-icon">${ICONS.warning}</span><span>Complete Your Backup</span></span>${ICONS.chevron}
+        </button>` : ""}
+        ${rowHtml("seed", ICONS.key, "View 12 or 24 Words")}
+      </div>
+      <div class="section-header">Security</div>
+      <div class="glass list">
+        ${rowHtml("autolock", ICONS.lockShieldSmall, "Auto-Lock", autoLockLabel(minutes))}
+        ${rowHtml("password", ICONS.pencil, "Change Password")}
+      </div>
+      <p class="form-footer">${AUTO_LOCK_FOOTER}</p>
+      ${onDelete ? `<div class="glass list">
+        <button class="list-row settings-row danger-text" id="delete-account">
+          <span class="settings-label">${ICONS.trash}<span>Delete Account</span></span>
         </button>
       </div>` : ""}
-      <div class="glass list">${rowHtml("seed", ICONS.key, "View 12 or 24 Words")}</div>
     </section>`, "settings");
   $("#back").onclick = onBack;
+  $("#account-name").onclick = () => showAccountName({ onBack: again });
   const complete = $("#complete");
   if (complete) complete.onclick = () => openAccountBackup({ onClose: again });
   $("#seed").onclick = () => gateSeedPhrase(again);
+  $("#autolock").onclick = () => showAutoLockPicker({ current: minutes, onBack: again });
+  $("#password").onclick = () => showChangePassword({ onBack: again });
+  const remove = $("#delete-account");
+  if (remove) remove.onclick = () => confirmDeleteAccount({ onBack: again, onDelete });
 }
 
 // The account-specific pages act on the account this window shows (account-scope.js), not on
@@ -215,31 +240,6 @@ async function showAccountName({ onBack }) {
   input.select();
 }
 
-// --- About (iOS AccountAboutPage, moved here from the Wallet tab in KaPay iOS 953b255) --------
-
-async function showAbout({ onBack }) {
-  const view = await vault.readAccounts().catch(() => null);
-  const account = view?.accounts.find((a) => a.id === shownAccount().id);
-  const created = account?.createdAt
-    ? new Date(account.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
-    : "";
-  const version = appVersionText();
-  render(`
-    ${navHeader({ title: "About" })}
-    <section class="screen settings">
-      <div class="glass list">
-        ${created ? `<div class="list-row"><span>Created</span><span class="muted">${esc(created)}</span></div>` : ""}
-        <div class="list-row"><span>Version</span><span class="muted">${esc(version)}</span></div>
-        <a class="list-row" href="https://home.kachat.app" target="_blank" rel="noopener noreferrer"><span>Website</span><span class="muted">home.kachat.app</span></a>
-        <a class="list-row" href="mailto:kaspasilver@gmail.com"><span>Support Email</span><span class="muted">kaspasilver@gmail.com</span></a>
-        <a class="list-row" href="https://home.kachat.app/privacy/" target="_blank" rel="noopener noreferrer"><span>Privacy Policy</span>${ICONS.chevron}</a>
-        <button class="list-row" id="licenses"><span>Open Source Licenses</span>${ICONS.chevron}</button>
-      </div>
-    </section>`, "settings");
-  $("#back").onclick = onBack;
-  $("#licenses").onclick = () => showLicenses({ onBack: () => showAbout({ onBack }) });
-}
-
 // --- Delete Account (KaPay iOS 99ab88a) -------------------------------------------------------
 
 async function confirmDeleteAccount({ onBack, onDelete }) {
@@ -266,21 +266,20 @@ async function confirmDeleteAccount({ onBack, onDelete }) {
   });
 }
 
-// --- Customization ------------------------------------------------------------------------
+// --- Appearance ---------------------------------------------------------------------------
 
-async function showCustomization({ onBack }) {
+async function showAppearance({ onBack }) {
   const current = (await settings()).currency || "usd";
   render(`
-    ${navHeader({ title: "Customization" })}
+    ${navHeader({ title: "Appearance" })}
     <section class="screen settings">
-      <div class="section-header">Customization</div>
       <div class="glass list">
         ${rowHtml("currency", "", "Currency", currencyLabel(current))}
       </div>
       <p class="form-footer">Used for the value shown beside amounts. Prices come from CoinGecko.</p>
     </section>`, "settings");
   $("#back").onclick = onBack;
-  $("#currency").onclick = () => showCurrencyPicker({ current, onBack: () => showCustomization({ onBack }) });
+  $("#currency").onclick = () => showCurrencyPicker({ current, onBack: () => showAppearance({ onBack }) });
 }
 
 function showCurrencyPicker({ current, onBack }) {
@@ -305,22 +304,24 @@ function showCurrencyPicker({ current, onBack }) {
 
 // --- Security -----------------------------------------------------------------------------
 
-async function showSecurity({ onBack, appSettings }) {
+const AUTO_LOCK_FOOTER = "K locks itself after this long without use, and whenever the browser closes. Your 12 or 24 words and private keys always ask for the wallet password.";
+const autoLockLabel = (minutes) => (AUTO_LOCK_CHOICES.find(([m]) => m === minutes) || [0, `${minutes} minutes`])[1];
+
+/** The accounts screen's Security (its App Settings); signed in, these are on the Account page. */
+async function showSecurity({ onBack }) {
   const minutes = Number((await settings()).autoLockMinutes) || DEFAULT_AUTO_LOCK;
   const unlocked = (await vault.hasVault()) && (await vault.isUnlocked());
-  const label = (AUTO_LOCK_CHOICES.find(([m]) => m === minutes) || [0, `${minutes} minutes`])[1];
   render(`
     ${navHeader({ title: "Security" })}
     <section class="screen settings">
-      <div class="section-header">Security</div>
       <div class="glass list">
-        ${rowHtml("autolock", "", "Auto-Lock", label)}
+        ${rowHtml("autolock", "", "Auto-Lock", autoLockLabel(minutes))}
         ${unlocked ? rowHtml("password", "", "Change Password") : ""}
       </div>
-      <p class="form-footer">K locks itself after this long without use, and whenever the browser closes. Your 12 or 24 words and private keys always ask for the wallet password.</p>
+      <p class="form-footer">${AUTO_LOCK_FOOTER}</p>
     </section>`, "settings");
   $("#back").onclick = onBack;
-  const again = () => showSecurity({ onBack, appSettings });
+  const again = () => showSecurity({ onBack });
   $("#autolock").onclick = () => showAutoLockPicker({ current: minutes, onBack: again });
   const password = $("#password");
   if (password) password.onclick = () => showChangePassword({ onBack: again });
@@ -383,38 +384,35 @@ function showChangePassword({ onBack }) {
   };
 }
 
-// --- Connection ---------------------------------------------------------------------------
+// --- Advanced -----------------------------------------------------------------------------
 
-// iOS ConnectionHubPage: the Testnet toggle first (no footer, iOS 010167f), Connection Settings,
-// then Kaspa Explorer in its own section. iOS applies a switch on the next launch; the extension reloads its
-// pages straight away (every open KaPay window follows).
-function showConnectionHub({ onBack }) {
+// K iOS AdvancedSettingsPage (a512e744): Connection Settings, Kaspa Explorer, then the Testnet toggle.
+// iOS applies a switch on the next launch; the extension reloads its pages straight away (every open
+// window follows).
+function showAdvanced({ onBack }) {
   const explorer = wallet.EXPLORERS[wallet.currentExplorer()].name;
   render(`
-    ${navHeader({ title: "Connection" })}
+    ${navHeader({ title: "Advanced Settings" })}
     <section class="screen settings">
-      <div class="section-header">Connection</div>
+      <div class="glass list">
+        ${rowHtml("connection-settings", ICONS.antenna, "Connection Settings")}
+        ${rowHtml("explorer", ICONS.safari, "Kaspa Explorer", IS_TESTNET ? "tn10.kaspa.stream" : explorer)}
+      </div>
       <div class="glass list">
         <button class="list-row settings-row" id="testnet" role="switch" aria-checked="${IS_TESTNET}">
           <span class="settings-label"><span class="testnet-icon">${TESTTUBE}</span><span>Testnet</span></span>
           <span class="toggle testnet-toggle ${IS_TESTNET ? "on" : ""}"></span>
         </button>
-        ${rowHtml("connection-settings", ICONS.antenna, "Connection Settings")}
-      </div>
-      <div class="glass list">
-        ${rowHtml("explorer", ICONS.safari, "Kaspa Explorer", IS_TESTNET ? "tn10.kaspa.stream" : explorer)}
-      </div>
-      ${IS_TESTNET ? `
-        <div class="glass list">
+        ${IS_TESTNET ? `
           <a class="list-row settings-row" href="https://faucet-tn10.kaspanet.io" target="_blank" rel="noopener noreferrer">
             <span class="settings-label"><span class="testnet-icon">${DROP}</span><span>TN10 Faucet</span></span>
             <span class="settings-value">${ICONS.chevron}</span>
-          </a>
-        </div>
-        <p class="form-footer">Free testnet-10 coins for trying things out.</p>` : ""}
+          </a>` : ""}
+      </div>
+      ${IS_TESTNET ? '<p class="form-footer">Free testnet-10 coins for trying things out.</p>' : ""}
     </section>`, "settings");
   $("#back").onclick = onBack;
-  const again = () => showConnectionHub({ onBack });
+  const again = () => showAdvanced({ onBack });
   $("#connection-settings").onclick = () => showConnectionSettings({ onBack: again });
   $("#explorer").onclick = () => showExplorerPicker({ onBack: again });
   $("#testnet").onclick = async () => {

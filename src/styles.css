@@ -4,6 +4,8 @@
   --bg: #000000;
   --panel: #1c1c1e;
   --panel-2: #2c2c2e;
+  /* sheets and panels, the cards on them, raised controls and grabbers: they follow the theme */
+  --sheet: #1c1c1e; --card: #2c2c2e; --raised: #3a3a3c; --grab: #48484a;
   --text: #ffffff;
   --muted: #98989f;
   --line: rgba(255, 255, 255, .1);
@@ -24,6 +26,7 @@
     --bg: #f2f2f7;
     --panel: #ffffff;
     --panel-2: #e5e5ea;
+    --sheet: #f2f2f7; --card: #ffffff; --raised: #e5e5ea; --grab: #c7c7cc;
     --text: #000000;
     --muted: #6c6c70;
     --line: rgba(0, 0, 0, .1);
@@ -375,7 +378,7 @@ button.link { background: transparent; color: var(--kaspa); padding: 0 0 4px; fo
   padding: 16px; background: transparent; color: var(--text); text-decoration: none;
   font-weight: 400; font-size: 15px; border-radius: 0; text-align: left;
 }
-.list-row + .list-row { border-top: .5px solid rgba(255, 255, 255, .12); margin-left: 16px; padding-left: 0; }
+.list-row + .list-row { border-top: .5px solid var(--line); margin-left: 16px; padding-left: 0; }
 .list-row .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 
 .qr-balance { font-size: 22px; font-weight: 750; color: var(--kaspa); }
@@ -454,7 +457,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; background: transparent; color: var(--text); font-weight: 400; font-size: 14px; border-radius: 0; text-align: left; }
 .menu-item + .menu-item { border-top: .5px solid rgba(255,255,255,.1); }
 .menu-item svg { color: var(--kaspa); flex: none; }
-.toggle { width: 42px; height: 26px; border-radius: 999px; background: #3a3a3c; position: relative; flex: none; transition: background .15s; }
+.toggle { width: 42px; height: 26px; border-radius: 999px; background: var(--raised); position: relative; flex: none; transition: background .15s; }
 .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
 .toggle.on { background: #30d158; }
 .toggle.on::after { left: 18px; }
@@ -478,11 +481,11 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 
 /* --- iOS half-sheet ----------------------------------------------------------------------------- */
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; z-index: 50; animation: fade .15s ease; }
-.sheet { width: 100%; background: #1c1c1e; border-radius: 16px 16px 0 0; padding: 6px 12px 16px; display: flex; flex-direction: column; gap: 6px; animation: rise .2s ease; }
-.sheet-grabber { width: 36px; height: 5px; border-radius: 3px; background: #48484a; margin: 4px auto 8px; }
+.sheet { width: 100%; background: var(--sheet); border-radius: 16px 16px 0 0; padding: 6px 12px 16px; display: flex; flex-direction: column; gap: 6px; animation: rise .2s ease; }
+.sheet-grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--grab); margin: 4px auto 8px; }
 .sheet-head { text-align: center; padding-bottom: 6px; }
 .sheet-title { font-weight: 700; font-size: 16px; }
-.sheet-row { display: flex; align-items: center; gap: 12px; background: #2c2c2e; color: var(--text); border-radius: 12px; padding: 12px 14px; text-align: left; font-weight: 400; }
+.sheet-row { display: flex; align-items: center; gap: 12px; background: var(--card); color: var(--text); border-radius: 12px; padding: 12px 14px; text-align: left; font-weight: 400; }
 .sheet-row.danger, .sheet-row.danger .sheet-icon { color: #ff453a; }
 .sheet-icon { color: var(--kaspa); display: inline-flex; flex: none; }
 .sheet-text { display: flex; flex-direction: column; gap: 2px; }
@@ -518,6 +521,9 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .screen.settings { gap: 14px; overflow-y: auto; }
 .screen.settings > * { flex-shrink: 0; }
 .settings-row { width: 100%; }
+/* the inset of every row but the first (.list-row + .list-row) comes off its width: the chevrons line up */
+.list-row + .settings-row { width: calc(100% - 16px); }
+.settings-row .settings-value .muted { max-width: none; }
 .settings-label { display: inline-flex; align-items: center; gap: 10px; }
 .settings-label svg { color: var(--kaspa); }
 .danger-text .settings-label svg { color: #ff453a; }
@@ -630,7 +636,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .km-row .tx-meta { gap: 4px; align-items: flex-start; }
 .km-dot { width: 36px; height: 36px; border-radius: 50%; background: rgba(112,199,186,.25); flex: none; }
 .km-dot.big { width: 40px; height: 40px; }
-.km-chevron { color: #48484a; display: inline-flex; }
+.km-chevron { color: var(--grab); display: inline-flex; }
 .km-chevron svg { width: 12px; height: 12px; }
 .km-icon { width: 28px; display: inline-flex; justify-content: center; flex: none; }
 .km-prominent { background: var(--kaspa); color: #fff; border-radius: 12px; padding: 14px; font-weight: 700; font-size: 14px; }
@@ -667,6 +673,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .panel-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; z-index: 50; animation: fade .15s ease; }
 .panel { width: 100%; max-height: 92%; background: #000; border-radius: 16px 16px 0 0; display: flex; flex-direction: column; animation: rise .2s ease; overflow: hidden; }
 .panel-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 8px 6px; }
+.panel-bar > :first-child { justify-self: start; }
 .panel-bar > :last-child { justify-self: end; }
 .panel-body { overflow-y: auto; padding-top: 4px; }
 /* Pinned navigation bar, scrolling content - as iOS (the Profile screen's fixed height). */
@@ -679,8 +686,8 @@ body.tab #app[data-screen^="kachat-"], body.tab #app[data-screen^="kachat:"] { h
 .km-price .redacted { display: inline-block; line-height: 1.1; }
 .panel-bar .nav-title { position: static; transform: none; left: auto; text-align: center; }
 /* iOS sheets in dark mode sit on the elevated background, their cards one step lighter. */
-.panel { background: #1c1c1e; }
-.panel .form-card, .panel .km-card { background: #2c2c2e; }
+.panel { background: var(--sheet); }
+.panel .form-card, .panel .km-card { background: var(--card); }
 
 /* --- Manage screens: 1:1 with iOS ChattingAddressManageView / ManageAddressesView ----------- */
 #app[data-screen="manage-chat"], #app[data-screen="manage-spending"], #app[data-screen="manage-list"],
@@ -734,11 +741,11 @@ body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], bod
 .bar-circle svg { width: 16px; height: 16px; }
 .domain-button.dim { opacity: .5; display: flex; flex-direction: column; gap: 6px; }
 .plain-list { display: flex; flex-direction: column; }
-.vis-row { display: flex; align-items: center; gap: 12px; padding: 11px 16px; background: transparent; color: var(--text); font-weight: 400; text-align: left; border-radius: 0; border-bottom: .5px solid rgba(255,255,255,.1); }
+.vis-row { display: flex; align-items: center; gap: 12px; padding: 11px 16px; background: transparent; color: var(--text); font-weight: 400; text-align: left; border-radius: 0; border-bottom: .5px solid var(--line); }
 .vis-row.locked > span:first-child { opacity: .45; }
 .vis-row .tx-meta { gap: 2px; }
 .mono-digits { font-variant-numeric: tabular-nums; }
-.pager { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 12px; background: rgba(28,28,30,.92); border-top: .5px solid rgba(255,255,255,.1); }
+.pager { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 12px; background: var(--sheet); border-top: .5px solid var(--line); }
 .pad { padding: 28px 16px; }
 .discovery { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 14px 6px 4px; }
 .discovery .sheet-row { justify-content: center; width: 100%; margin-top: 6px; }
@@ -791,15 +798,15 @@ body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], bod
 .rcv-notes { align-self: stretch; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 18px; background: var(--panel); }
 /* iOS alert */
 .alert-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 60; animation: fade .12s ease; }
-.alert { width: 270px; background: rgba(44,44,46,.97); border-radius: 14px; overflow: hidden; text-align: center; }
+.alert { width: 270px; background: var(--card); border-radius: 14px; overflow: hidden; text-align: center; }
 .alert-body { padding: 18px 16px 14px; display: flex; flex-direction: column; gap: 6px; }
 .alert-title { font-weight: 700; font-size: 16px; }
-.alert-message { font-size: 13px; color: rgba(235,235,245,.85); white-space: pre-line; }
-.alert-field { margin-top: 8px; background: #1c1c1e; border: .5px solid rgba(255,255,255,.15); border-radius: 7px; padding: 7px 8px; font-size: 13px; }
-.alert-buttons { display: grid; border-top: .5px solid rgba(255,255,255,.15); }
+.alert-message { font-size: 13px; color: var(--text); opacity: .85; white-space: pre-line; }
+.alert-field { margin-top: 8px; background: var(--sheet); border: .5px solid var(--line); border-radius: 7px; padding: 7px 8px; font-size: 13px; }
+.alert-buttons { display: grid; border-top: .5px solid var(--line); }
 .alert-buttons.two { grid-template-columns: 1fr 1fr; }
 .alert-button { background: transparent; color: #0a84ff; font-size: 16px; font-weight: 400; padding: 11px; border-radius: 0; }
-.alert-buttons.two .alert-button + .alert-button { border-left: .5px solid rgba(255,255,255,.15); }
+.alert-buttons.two .alert-button + .alert-button { border-left: .5px solid var(--line); }
 .alert-button.strong { font-weight: 650; }
 /* The generic list rule clips grey text at 60%; these rows lay out their own columns. */
 .ios-tx .muted, .ios-utxo .muted, .address-card .muted, .vis-row .muted { max-width: none; overflow: visible; white-space: nowrap; text-overflow: clip; }
@@ -842,7 +849,7 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 /* The generic disabled-button grey must not repaint these. */
 .link-button:disabled { background: transparent !important; color: var(--muted) !important; }
 .ios-capsule:disabled { opacity: .5 !important; }
-.sheet-row:disabled { background: #2c2c2e !important; color: var(--text) !important; opacity: .45 !important; }
+.sheet-row:disabled { background: var(--card) !important; color: var(--text) !important; opacity: .45 !important; }
 /* iOS KachatAddressDomainsList */
 .kachat-address-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 24px 12px; }
 .kachat-address-empty p { margin: 0; }
@@ -1103,7 +1110,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .kl-offer-head { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0 8px; }
 .kl-offer-head svg { width: 26px; height: 26px; }
 .kl-offer-amount { font-size: 26px; font-weight: 800; }
-.kl-offer-facts { background: #2c2c2e; border-radius: 12px; margin-bottom: 6px; }
+.kl-offer-facts { background: var(--card); border-radius: 12px; margin-bottom: 6px; }
 .kl-offer-facts .form-row { padding: 10px 14px; }
 .kl-to-row { display: flex; align-items: center; gap: 4px; }
 .kl-to-row input { flex: 1; min-width: 0; }
@@ -1115,7 +1122,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .kl-busy-copy { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .kl-warning-card { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: rgba(255,69,58,.12); border: 1px solid rgba(255,69,58,.35); color: #ff6961; font-size: 13px; line-height: 1.4; }
 .kl-warning-card svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
-.kl-receipt-steps { width: 100%; background: #2c2c2e; border-radius: 12px; padding: 4px 12px; box-sizing: border-box; }
+.kl-receipt-steps { width: 100%; background: var(--card); border-radius: 12px; padding: 4px 12px; box-sizing: border-box; }
 .kl-receipt-step { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 14px; color: var(--muted); }
 .kl-receipt-step.on { color: var(--text); }
 .kl-receipt-step-icon { display: inline-flex; width: 18px; justify-content: center; }
@@ -1134,7 +1141,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 /* Profile (iOS 6333dd3): one Manage Addresses card; the "+" (the extension's own, Profile only) */
 .manage-text { display: flex; flex-direction: column; gap: 2px; text-align: left; }
 .wallet-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 4px 4px 8px; }
-.wallet-tile { aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px; border-radius: 18px; background: #2c2c2e; color: var(--text); font-weight: 400; text-align: center; line-height: 1.2; }
+.wallet-tile { aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px; border-radius: 18px; background: var(--card); color: var(--text); font-weight: 400; text-align: center; line-height: 1.2; }
 /* Send's From (iOS SendFromSection) and pill choices (SelectablePill) */
 .sel-pills { display: flex; gap: 8px; flex-wrap: wrap; }
 .sel-pill { padding: 7px 11px; white-space: nowrap; border-radius: 999px; background: transparent; color: var(--kaspa); border: 1.5px solid var(--kaspa); font-size: 13px; font-weight: 600; }
@@ -1491,5 +1498,5 @@ body.tab #app:has(> .screen > .spacer) { height: calc(100vh - 48px - var(--dock-
 .screen-actions { display: flex; flex-direction: column; gap: 10px; }
 /* In a panel (Buy/Sell's steps and the like), a step's last big button stays in view while the step
    scrolls above it, on the panel's own colour. */
-.panel-body button.big:last-child, .panel-body .swap-agreements > button.big { position: sticky; bottom: 12px; z-index: 2; box-shadow: 0 0 0 12px #1c1c1e, 0 -18px 18px 6px #1c1c1e; }
+.panel-body button.big:last-child { position: sticky; bottom: 12px; z-index: 2; box-shadow: 0 0 0 12px var(--sheet), 0 -18px 18px 6px var(--sheet); }
 

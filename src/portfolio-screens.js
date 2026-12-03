@@ -1,5 +1,5 @@
-// The two push screens off the Portfolio page - iOS KasPriceChartScreen and
-// PortfolioValueChartScreen - and the Compare Against sheet their gear opens. Each screen is drawn
+// The two chart screens - iOS PortfolioValueChartScreen, off the Portfolio page, and
+// KasPriceChartScreen, off the Wallet tab's price card since K iOS a512e744 - and the Compare Against sheet their gear opens. Each screen is drawn
 // once and then updated region by region (header, chart, range buttons, cards), so a price landing
 // never steals focus from the converter. Network Hashrate and its Mining Estimate left Portfolio
 // for K's Explorer (K iOS 961fc05a), which the extension doesn't have.
@@ -12,10 +12,10 @@ import { SF, openPanel, bindPullToRefresh, fitText } from "./portfolio-ui.js";
 
 const { market, store } = core;
 
-function navBar(title, { gear = false } = {}) {
+function navBar(title, { gear = false, backLabel = "Portfolio" } = {}) {
   return `
     <header class="navbar pf-navbar">
-      <button class="nav-back" id="back" aria-label="Portfolio">${SF.back()}<span>Portfolio</span></button>
+      <button class="nav-back" id="back" aria-label="${esc(backLabel)}">${SF.back()}<span>${esc(backLabel)}</span></button>
       <div class="nav-title">${esc(title)}</div>
       ${gear ? `<button class="icon plain nav-right pf-gear" id="pf-gear" aria-label="Chart settings">${SF.gear(21)}</button>` : ""}
     </header>`;
@@ -83,10 +83,12 @@ function spinnerBox(height) {
 
 const converter = { kasText: "1", fiatText: "", editing: "kas" };
 
-export function showPriceScreen({ onBack }) {
+/** Kaspa's price chart. It left Portfolio for the Wallet tab (K iOS a512e744): `screen` is the name it
+ *  shows under, which decides the dock tab it belongs to, and `backLabel` where Back goes. */
+export function showPriceScreen({ onBack, backLabel = "Portfolio", screen = "portfolio:price" }) {
   const state = { scrubbed: null, range: null };
   render(`
-    ${navBar("KAS Price", { gear: true })}
+    ${navBar("KAS Price", { gear: true, backLabel })}
     <div class="pf-scroll pf-pad" id="pf-scroll">
       <div class="pf-ptr" id="pf-ptr"><span class="spinner small-spin"></span></div>
       <div class="pf-chart-head" id="pf-head"></div>
@@ -99,9 +101,9 @@ export function showPriceScreen({ onBack }) {
         <div class="muted pf-caption" id="pf-conv-rate"></div>
       </div>
       <div id="pf-stats"></div>
-    </div>`, "portfolio:price");
+    </div>`, screen);
   // Coming back to this tab re-reads the account and currency first (either may have changed).
-  dock.remember(async () => { await core.loadStore(); showPriceScreen({ onBack }); });
+  dock.remember(async () => { await core.loadStore(); showPriceScreen({ onBack, backLabel, screen }); });
   const root = $("#pf-scroll");
   $("#back").onclick = () => { unsubscribe(); onBack(); };
   $("#pf-gear").onclick = showCompareSheet;

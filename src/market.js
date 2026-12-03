@@ -22,6 +22,7 @@
 import { app, esc, render, $, ICONS, navHeader } from "./ui.js";
 import { SYMBOLS, openPanel } from "./kachat-ui.js";
 import { kachatLive, kachatLaunched, kachatNames } from "./kachat-names.js";
+import { feesButtonHtml, showUsernameFees } from "./kachat-fees.js";
 
 // Names are always bought on the chatting address (iOS 6e938ff, the owner's call): there is no
 // Buy From any more - claims, purchases, offers, extend and renew pay from the chatting address.
@@ -118,9 +119,17 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
       </div>`;
   };
 
+  // Username Fees, top left while the registry is live (K iOS 30eefd5b, K-Desktop a66a817)
+  const statsButton = () => (isLive() ? feesButtonHtml() : "");
+  const bindStats = () => {
+    const button = $("#username-fees");
+    if (button) button.onclick = () => { const top = at(); live.hub.onChange = null; showUsernameFees({ onBack: () => again(top) }); };
+  };
+
   render(`
     <header class="navbar">
-      ${onBack ? `<button class="nav-back" id="back" aria-label="Back">${ICONS.back}<span>Back</span></button>` : "<span></span>"}
+      ${onBack ? `<button class="nav-back" id="back" aria-label="Back">${ICONS.back}<span>Back</span></button>` : ""}
+      <span id="km-stats">${statsButton()}</span>
       <div class="nav-title">Usernames</div>
       <div class="nav-right km-nav-actions">
         <button class="icon plain accent" id="how" aria-label="How it works">${SYMBOLS.question}</button>
@@ -145,6 +154,7 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
     </section>`, "kachat:market");
   dock.remember(() => again());
   if (onBack) $("#back").onclick = onBack;
+  bindStats();
   // .kachat has no title: the backup banner sits under the bar (KaPay iOS 953b255)
   bindBackupBanner(() => again());
   // About .kachat, full screen (KaPay iOS e188209: it was a half sheet)
@@ -186,6 +196,8 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
   const paintParts = () => {
     if (app.dataset.screen !== "kachat:market") return;
     const top = at();
+    $("#km-stats").innerHTML = statsButton();
+    bindStats();
     $("#km-status").innerHTML = heroStatus();
     const sections = $("#km-sections");
     const rows = [...sections.querySelectorAll(".kl-carousel")].map((row) => row.scrollLeft);
@@ -289,7 +301,7 @@ function showKachatPage(id, { onBack, scroll = 0 }) {
 // --- How it works (sheet) ------------------------------------------------------------------
 
 // --- About .kachat (KaPay iOS e188209 KachatHelpView) -------------------------------------------
-// The .kachat tab's "?" and Settings > Help > .kachat Names Guide: two cards, How It Works and
+// The .kachat tab's "?" and Settings > Help & About > .kachat Names Guide: two cards, How It Works and
 // Pricing, each its own page.
 
 // leaf / network (SF Symbols)
@@ -299,7 +311,7 @@ const ABOUT_ICONS = {
 };
 
 /** About .kachat: How It Works and Pricing as cards. `onBack`: where Back goes; `screen`: the
- *  screen name, so the dock keeps the tab it was opened from ("settings" from Settings > Help). */
+ *  screen name, so the dock keeps the tab it was opened from ("settings" from Settings > Help & About). */
 export function showAboutKachat({ onBack, screen = "kachat:about" }) {
   const again = () => showAboutKachat({ onBack, screen });
   const card = (id, icon, title, detail) => `

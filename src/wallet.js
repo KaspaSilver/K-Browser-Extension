@@ -21,12 +21,12 @@ import {
 import { IMPORT_WALLET_TYPES, rankImportCandidates } from "./import-search.js";
 import {
   QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, spendingIndexTitle,
-  spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, nextFreshQuantumIndex, spendingChangeIndex,
+  spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, nextFreshQuantumIndex,
   QUANTUM_SCAN_LIMIT, FRESH_QUANTUM_PROBE_LIMIT, QUANTUM_CHANGE_UNAVAILABLE,
 } from "../shared/engine/quantum.js";
 import { createRpc, probeRpc, disconnectRpc, getNodeRegistrySnapshot, forgetEndpoint, markBadNode, knownPublicNodes } from "../shared/engine/rpc.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, setReservedOutpoints, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, setReservedOutpoints, markUnknownOutcome, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
 import { checkedUtxoAnswer } from "../shared/engine/amounts.js";
 import { calculateMass, calculateFee, fetchQuotedFeeRateSompiPerGram } from "../shared/ui/kspt.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage, ownsAnyName } from "./names.js";
@@ -43,8 +43,8 @@ import { sourceChangedError, SOURCE_CHANGED } from "./send-guards.js";
 import { shownAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import {
   HELD_COINS_MESSAGE, liveHolds, mergeHolds, holdSpentCoins, heldKeys, heldCountAt, nextHoldExpiry, withoutHeldCoins,
-  heldCoinsError, maxCoinKeys, watchedSend, CHAINED_CHANGE, recordBuiltInputs, transactionInputKeys, pricingChangeAtFreshSlot,
-  submittingAsLost,
+  heldCoinsError, maxCoinKeys, watchedSend, recordBuiltInputs, transactionInputKeys, submittingAsLost, liveUnknownCoins,
+  noteUnknownCoins, SPENT_COIN_HOLD_MS,
 } from "./send-coins.js";
 import { logInfo, logWarn } from "./log.js";
 import { plainUtxo } from "./utxo-shape.js";
@@ -52,6 +52,7 @@ import { freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAG
 import {
   indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, revealReceivePatch, releaseFundedWaiting,
 } from "./receive-waiting.js";
+import { CHANGE_MODE, spendingChangeMode, quantumEndPatch, showSlotPatch, replaceSpendingPatch, emptyUsedTidyTargets } from "./spending-replace.js";
 
 let kaspaPromise = null;
 
@@ -139,8 +140,8 @@ function stateFromStoredRecord(raw) {
   const receiveIndex = Number.isInteger(raw.receiveIndex) && raw.receiveIndex >= 0 ? raw.receiveIndex : null;
   // The fresh receive addresses waiting off the list for their first payment, and every one ever
   // handed out to wait (K iOS 09c9e601 / e0ecf6ec receiveWaiting, receiveHandedOut): kept in the
-  // account's spending record, so they go with the account.
-  return { ...spendingStateFromRecord(raw), receiveIndex, receiveWaiting: indexList(raw.receiveWaiting), receiveHandedOut: indexList(raw.receiveHandedOut) };
+  // account's spending record, so they go with the account. `tidied`: the one-time tidy ran (K 46bde0ad).
+  return { ...spendingStateFromRecord(raw), receiveIndex, receiveWaiting: indexList(raw.receiveWaiting), receiveHandedOut: indexList(raw.receiveHandedOut), tidied: raw.tidied === true };
 }
 
 // The last spending state read or written per account, for the hand-outs that must answer at once
@@ -220,6 +221,7 @@ async function writeSpendingState(accountId, patch, { quantumEndBack = null } = 
     receiveWaiting: indexList(next.receiveWaiting),
     // handed out stays handed out: unpaid, it still reads unused on chain (K e0ecf6ec)
     receiveHandedOut: indexList([...current.receiveHandedOut, ...indexList(next.receiveHandedOut)]),
+    tidied: current.tidied || next.tidied === true,
   };
   // The one way back (releaseUnusedChangeSlot): the quantum end only grows (spendingRecordFromState),
   // except for a change slot whose send paid it nothing - one step, from the end it was claimed at,
@@ -241,8 +243,9 @@ function boundPatchFor(index, state) {
  * The next fresh quantum-safe slot, checked on chain first (iOS da2c8e2 verifiedFreshQuantumIndex,
  * IOS-101): this browser's end of the chain can sit below slots used elsewhere (another device, a
  * restore that hasn't looked far enough). While the REST server says the slot has history it is
- * skipped - the end raised past it, the slot listed like any revealed one - up to 20 times; a check that can't be answered takes the
- * slot as is, so an unreachable server never blocks a send. -> `{ index, address }`
+ * skipped - the end raised past it, the slot watched but hidden until it holds Kaspa (K 46bde0ad
+ * raiseQuantumChainEndHidden) - up to 20 times; a check that can't be answered takes the slot as is,
+ * so an unreachable server never blocks a send. -> `{ index, address }`
  */
 async function verifiedFreshQuantumSlot(account) {
   let state = await spendingState(account.id);
@@ -250,7 +253,8 @@ async function verifiedFreshQuantumSlot(account) {
   let address = (await spendingAddressRange(index, 1, account))[index];
   for (let i = 0; i < FRESH_QUANTUM_PROBE_LIMIT && address; i += 1) {
     if ((await addressUsedOrFunded(address)) !== true) break;
-    state = await saveSpendingState(account.id, { qMaxIndex: chainLocalIndex(index) });
+    const used = index;
+    state = await withSpendingLock(account.id, async () => writeSpendingState(account.id, quantumEndPatch(await spendingState(account.id), used)));
     index = nextFreshQuantumIndex(state.qMaxIndex);
     address = (await spendingAddressRange(index, 1, account))[index];
   }
@@ -262,15 +266,15 @@ async function verifiedFreshQuantumSlot(account) {
  * address is cached before anyone else may probe. A send's change, a payment request's Fresh Address
  * and Generate New Address each claim theirs this way, one at a time across KaPay's windows, so two
  * of them can never get the same address (KaPay iOS 0e05064 claimFreshChangeSlot: a send's change
- * slot is held until it is recorded, and a request made meanwhile takes the next one). `unhide`:
- * the slot is taken out of the hidden list too (Generate New Address).
+ * slot is held until it is recorded, and a request made meanwhile takes the next one). It is watched
+ * but hidden until it holds Kaspa or its send is settled (K 46bde0ad, owner 2026-12-01: only an
+ * address you add yourself is listed); `shown`: listed at once (Generate New Address).
  */
-async function claimFreshQuantumSlot(account, { unhide = false } = {}) {
+async function claimFreshQuantumSlot(account, { shown = false } = {}) {
   const claim = async () => {
     const { index, address } = await verifiedFreshQuantumSlot(account);
     if (!address) return { index, address };
-    const now = await spendingState(account.id);
-    await saveSpendingState(account.id, unhide ? { ...boundPatchFor(index, now), hidden: now.hidden.filter((i) => i !== index) } : boundPatchFor(index, now));
+    await withSpendingLock(account.id, async () => writeSpendingState(account.id, quantumEndPatch(await spendingState(account.id), index, { shown })));
     await cacheSpendingAddress(account.id, index, address);
     return { index, address };
   };
@@ -291,7 +295,8 @@ async function releaseUnusedChangeSlot(accountId, fresh) {
   const release = () => withSpendingLock(accountId, async () => {
     const state = await spendingState(accountId);
     if (state.qMaxIndex !== local || state.activeIndex === fresh.index || state.receiveIndex === fresh.index) return false;
-    const after = await writeSpendingState(accountId, {}, { quantumEndBack: local - 1 });
+    // the hidden, waiting marks it was claimed with go too
+    const after = await writeSpendingState(accountId, showSlotPatch(state, fresh.index), { quantumEndBack: local - 1 });
     if (after.qMaxIndex !== local - 1) return false;
     const cached = await cachedAddresses(accountId);
     if (cached?.spending && fresh.index in cached.spending) {
@@ -647,8 +652,25 @@ function pushHolds() {
   const next = nextHoldExpiry(spentCoins, now);
   holdTimer = next == null ? null : setTimeout(pushHolds, next - now + 50);
 }
+// The coins of a send whose outcome is unknown (K 5d9bb760 UnknownOutcomeCoins): the engine's next
+// automatic pick leads with one of them, so a resend conflicts with the first send and at most one
+// lands, whatever arrived meanwhile. The engine keeps them in memory; here they outlive the popup too.
+const UNKNOWN_COINS_KEY = netKey("kachat.unknownCoins");
+async function rememberUnknownCoins(keys) {
+  if (!keys?.length) return;
+  markUnknownOutcome(keys);
+  try { await setSession(UNKNOWN_COINS_KEY, noteUnknownCoins(await getSession(UNKNOWN_COINS_KEY), keys)); } catch { /* this page still knows them */ }
+}
+async function currentUnknownCoins() {
+  let stored = null;
+  try { stored = await getSession(UNKNOWN_COINS_KEY); } catch { return; }
+  // the engine remembers a key for as long as a hold lasts, from the time it is told
+  for (const [key, until] of Object.entries(liveUnknownCoins(stored))) markUnknownOutcome([key], until - SPENT_COIN_HOLD_MS);
+}
+
 /** This page's holds and every other KaPay window's, pushed to the engine. */
 async function currentHolds() {
+  await currentUnknownCoins();
   let stored = null;
   try { stored = await getSession(SPENT_COINS_KEY); } catch { stored = null; }
   spentCoins = mergeHolds(spentCoins, stored);
@@ -730,7 +752,9 @@ async function spendableEntries(address) {
  *  coin). The Max estimate and the send each work it out, from their own fetch, the same way. */
 async function maxPickAt(address, selectedOutpoints = null) {
   if (Array.isArray(selectedOutpoints) && selectedOutpoints.length) return selectedOutpoints;
-  return maxCoinKeys(await spendableEntries(address));
+  const coins = await spendableEntries(address);
+  // a coin of a send whose outcome is unknown is always among them (K 5d9bb760, audit M1)
+  return maxCoinKeys(coins, null, unknownOutcomeLead(coins));
 }
 
 /** Spendable coins at an address, sorted largest first; coins the last send spent are left out.
@@ -816,17 +840,19 @@ export async function resolveRecipient(input) {
 }
 
 /**
- * Fee for sending `amountKas` from `address`: { policyKas, sdkBaseKas } as numbers. The policy fee
+ * Fee for sending `amountKas` from `address`: { policyKas, sdkBaseKas, coinsLeftBehind } (the first
+ * two as numbers; the last: a quantum-safe source's coins one transaction can't carry, K 5d9bb760). The policy fee
  * (mass x 100 sompi/gram, as on iOS) is what is shown and paid; the SDK adds its own base fee
  * automatically, so the send passes the difference as a priority tip.
  */
 export async function estimateFee({ address, source = null, destination = null, amountKas = "0.2", selectedOutpoints = null }) {
   // the send leaves out coins just spent, so the estimate does too (KaPay iOS 0799cec)
   await currentHolds();
-  const k = await kaspa();
   const detail = await estimateSendFeeDetail({
-    // priced at the script the change really goes to (KaPay iOS 2da5f4b reviewChangeScript)
-    kaspa: (await changesToFreshSlot(source, address, destination)) ? pricingChangeAtFreshSlot(k) : k,
+    kaspa: await kaspa(),
+    // priced at the script the change really goes to (KaPay iOS 2da5f4b reviewChangeScript): a fresh
+    // slot's when the send empties its source (K 46bde0ad); a quantum-safe source's the engine knows
+    quantumChange: (await changeModeFor(source, address, destination)) === CHANGE_MODE.ifEmptied ? "ifEmptied" : false,
     rpc: await connection(),
     withRpc,
     sourceAddress: address,
@@ -840,21 +866,20 @@ export async function estimateFee({ address, source = null, destination = null, 
   // nothing left to estimate with because the last send holds it: say so, not "no coins"
   if (!detail && heldCoinCount(address)) throw new Error(HELD_COINS_MESSAGE);
   if (!detail) return null;
-  return { policyKas: Number(detail.policyFeeKas), sdkBaseKas: Number(detail.sdkFeeKas) };
+  return { policyKas: Number(detail.policyFeeKas), sdkBaseKas: Number(detail.sdkFeeKas), coinsLeftBehind: Number(detail.coinsLeftBehind) || 0 };
 }
 
-/** Whether a send from `source` puts its change on a fresh quantum-safe slot (send() decides it the
- *  same way, engine spendingChangeIndex): a quantum-safe source and the primary do. */
-async function changesToFreshSlot(source, address, destination) {
-  if (source?.kind !== "spending") return false;
+/** Where a send from `source` puts its change (spending-replace.js), as send() decides it. */
+async function changeModeFor(source, address, destination, accountId = null) {
+  if (source?.kind !== "spending") return null;
   try {
-    const state = await spendingState((await activeAccountSecrets()).id);
-    return spendingChangeIndex({
-      purpose: "withdraw", sourceIndex: source.index, primaryIndex: state.activeIndex, qMaxIndex: state.qMaxIndex,
+    const state = await spendingState(accountId || (await activeAccountSecrets()).id);
+    return spendingChangeMode({
+      source, primaryIndex: state.activeIndex,
       selfSend: String(destination || address).toLowerCase() === String(address).toLowerCase(),
-    }) != null;
+    });
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -890,30 +915,70 @@ export async function estimateMax({ address, destination = null, selectedOutpoin
       totalFeeSompi: totalFeeKas != null ? kasToSompi(String(totalFeeKas)) : null,
     });
     // the engine says it only when it chose the 80 itself; here they're picked first (maxPickAt)
-    return { ...plan, cappedAtInputLimit: Boolean(plan.cappedAtInputLimit) || (!picked && Array.isArray(pick)) };
+    return { ...plan, cappedAtInputLimit: Boolean(plan.cappedAtInputLimit) || (!picked && Array.isArray(pick)), coinsLeftBehind: Number(plan.coinsLeftBehind) || 0 };
   } catch (error) {
     throw heldCoinsError(error, { holding: heldCoinCount(address) > 0 });
   }
 }
 
 /** One engine send from `address` (send-coins.js watchedSend, KaPay iOS 0799cec): the coins it spent
- *  are held once it's out, not after "Not confirmed" (KaPay iOS 2da5f4b), and a node's rejection is
+ *  are held once it's out, not after "Not confirmed" (KaPay iOS 2da5f4b), whose coins the next pick
+ *  leads with instead when money moved out (`movesMoneyOut`, K 5d9bb760 M1), and a node's rejection is
  *  reported as one even when another node timed out first. `start({ kaspa, withRpc })` calls the engine with those two.
  *  `expectedFeeSompi`: the fee the Review showed; a send built that would pay more stops before
  *  anything is signed (SEND_FEE_CHANGED, KaPay iOS 1652437). */
-async function spendFrom(address, start, { expectedFeeSompi = null, singleTransaction = false, orphanPool = true } = {}) {
+async function spendFrom(address, start, { expectedFeeSompi = null, orphanPool = true, movesMoneyOut = true } = {}) {
   await currentHolds();
   return watchedSend({
     kaspa: await kaspa(), withRpc, start, onSpent: (keys) => holdCoins(keys, address), holding: () => heldCoinCount(address) > 0,
-    expectedFeeSompi, unit: KAS_UNIT, singleTransaction, orphanPool,
+    onUnknown: movesMoneyOut ? rememberUnknownCoins : undefined,
+    expectedFeeSompi, unit: KAS_UNIT, orphanPool,
   });
+}
+
+// Whether an address a send emptied must stay on Manage Addresses (K 46bde0ad
+// mustKeepReplacedAddressShown): it holds a .kachat name, or holds or is listed for kUSDT. The popup
+// registers the check; with none, or one that fails, the address stays.
+let keepsReplacedShown = null;
+export function setKeepsReplacedShown(fn) { keepsReplacedShown = typeof fn === "function" ? fn : null; }
+async function mustStayShown(check) {
+  if (isQuantumIndex(check.index)) return false; // neither is ever on a quantum-safe address
+  try { return keepsReplacedShown ? (await keepsReplacedShown(check)) !== false : true; } catch { return true; }
+}
+
+/**
+ * After the node took a send whose change landed on `fresh` (K 46bde0ad settleSpendingChange): when the
+ * send emptied the source, the new address takes its place (replaceSpendingPatch), and the old one hides
+ * unless it holds a name or kUSDT, or a fresh read still finds Kaspa there beyond the send's own coins
+ * and the ones held (audit 2026-12-01-3 S3); otherwise the new address is listed beside it, the primary
+ * following when it was the source.
+ */
+async function settleChange({ accountId, source, sourceAddress, fresh, result, wasPrimary }) {
+  if (result?.sourceEmptied !== true) {
+    await withSpendingLock(accountId, async () => writeSpendingState(accountId, showSlotPatch(await spendingState(accountId), fresh.index, { primary: wasPrimary })));
+    return;
+  }
+  let hidesOld = !(await mustStayShown({ accountId, index: source.index, address: sourceAddress }));
+  if (hidesOld) {
+    try {
+      const listed = sanitizeUtxoEntries((await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses([sourceAddress]))))?.entries);
+      if (listed.length && !sendEmptiesSource(listed, result.spentOutpoints || result.outpoints || [])) hidesOld = false;
+    } catch { /* unread: it waits, and a coin there brings it back */ }
+  }
+  await withSpendingLock(accountId, async () => writeSpendingState(accountId, replaceSpendingPatch(await spendingState(accountId), { oldIndex: source.index, newIndex: fresh.index, hidesOld })));
+}
+
+/** Nothing of this send ever reached a node: the slot it claimed goes back to fresh. */
+async function releaseIfNotSubmitted(accountId, fresh, error) {
+  if (!fresh || error?.broadcastTried !== false) return;
+  try { await releaseUnusedChangeSlot(accountId, fresh); } catch { /* it waits, hidden and watched */ }
 }
 
 /**
  * Sends Kaspa. `max` spends every coin (or the selected ones) into ONE output of total minus
  * `totalFeeKas`, which is the only shape KIP-9 accepts near a full balance. A normal send pays
- * `tipKas` on top of the SDK's base fee. Sending from the PRIMARY spending address sends change
- * to a fresh address and moves the primary there once the node accepts it (iOS/desktop parity).
+ * `tipKas` on top of the SDK's base fee. A spending address's change goes where spending-replace.js
+ * says (K 46bde0ad): an address it empties is replaced by a fresh one once the node accepts it.
  * `fromAddress` / `fromAccountId`: the source the review showed - a different key is refused
  * (SOURCE_CHANGED) before anything is built. A Max pins `maxAmountSompi` (the amount shown) and
  * `maxOutpoints` (the coins it was worked out from, estimateMax): coins or a fee that changed
@@ -951,65 +1016,54 @@ export async function send({ source, destination, amountKas = null, tipKas = "0"
       // a payment never waits in a node's orphan pool (KaPay iOS 2da5f4b escalateOrphan: false)
     }), { orphanPool: false }), () => noteSpend(source, from));
   }
-  // Where a spending address's change goes (iOS sendFromSpendingAddress, bba1b1e; engine
-  // spendingChangeIndex): a quantum-safe source - its spend reveals its key - and the primary send
-  // their change to a brand-new quantum-safe slot, and the primary moves there once the node has
-  // the transaction; any other address keeps its change. A send to itself consolidates in place.
+  // Where a spending address's change goes (K 46bde0ad sendFromSpendingAddress; spending-replace.js):
+  // a quantum-safe source - its spend reveals its key - to a brand-new quantum-safe slot, claimed now;
+  // the regular primary's to one only if the engine finds this send empties it; any other address
+  // keeps its change. A slot is recorded as it's claimed, before anything is submitted (its chain's end
+  // and the address cache), watched but hidden: a popup closed mid-send never leaves change on a slot
+  // nothing lists, since it's shown once it holds Kaspa.
+  const mode = await changeModeFor(source, from.address, destination, from.accountId);
+  const wasPrimary = source?.kind === "spending" && source.index === (await spendingState(from.accountId)).activeIndex;
   let fresh = null;
-  let wasPrimary = false;
-  if (source?.kind === "spending") {
-    const state = await spendingState(from.accountId);
-    wasPrimary = source.index === state.activeIndex;
-    const index = spendingChangeIndex({
-      purpose: "withdraw", sourceIndex: source.index, primaryIndex: state.activeIndex, qMaxIndex: state.qMaxIndex,
-      selfSend: String(destination).toLowerCase() === String(from.address).toLowerCase(),
-    });
-    if (index != null) {
-      const account = await accountSecretsById(from.accountId);
-      // a fresh quantum slot, checked on chain first (iOS da2c8e2)
-      // claimed and recorded in one step, so a request made meanwhile can't hand it out
-      try { fresh = await claimFreshQuantumSlot(account); } catch { fresh = null; }
-      if (!fresh?.address) fresh = null;
-      // a quantum source's change never goes back to the key its spend reveals (IOS-104)
-      if (!fresh && from.quantum) throw new Error(QUANTUM_CHANGE_UNAVAILABLE);
-    }
-  }
-  // The change slot was recorded as it was claimed, before anything is submitted (its chain's end
-  // and the address cache): a popup closed mid-send, or a chained send that fails partway, would
-  // otherwise leave change on a slot nothing lists, and the balance looks gone. Only the primary
-  // waits for the node to take it.
-  const build = (changeAddress) => spendFrom(from.address, (engine) => sendKaspa({
+  let claiming = null;
+  const claim = () => (claiming ??= accountSecretsById(from.accountId).then(claimFreshQuantumSlot)
+    .then((slot) => { fresh = slot?.address ? slot : null; return fresh; }, () => null));
+  // a quantum source's change never goes back to the key its spend reveals (IOS-104)
+  if (mode === CHANGE_MODE.fresh && !(await claim())) throw new Error(QUANTUM_CHANGE_UNAVAILABLE);
+  // what the build did with the change slot: null when it couldn't be read, which counts as paid
+  let changeLanded = null;
+  let outcome = null;
+  const sending = spendFrom(from.address, (engine) => sendKaspa({
     ...engine, rpc: node, privateKey: from.privateKeyHex, sourceAddress: from.address,
     destinationAddress: destination, amountKas: String(amountKas), feeKas: String(tipKas || "0"),
-    selectedOutpoints, changeAddress, redeemScript: from.redeemScript, log,
+    selectedOutpoints, changeAddress: fresh?.address || null, changeIfEmptied: mode === CHANGE_MODE.ifEmptied ? claim : null,
+    redeemScript: from.redeemScript, log,
+    // a quantum-safe source's transaction is built by hand, so the engine checks its fee itself
+    expectedFeeSompi: from.quantum ? expectedFeeSompi : null,
     // a payment never waits in a node's orphan pool (KaPay iOS 2da5f4b escalateOrphan: false); the
     // engine still lets a chained send's later transactions, which spend its own change, wait there
     escalateOrphan: false,
-  }), { expectedFeeSompi, singleTransaction: Boolean(changeAddress) });
-  // A send that has to chain relays through its change, which the key can't sign for at a
-  // quantum-safe slot: nothing is signed yet, and a legacy source keeps its change instead. (A
-  // quantum-safe source can't keep it, its key is revealed; its sends never chain.)
-  let changeAddress = fresh?.address || null;
-  // whether the built transaction paid the change slot anything (the engine's changeLanded): null
-  // when it couldn't be read, which counts as paid
-  let changeLanded = null;
-  const sending = build(changeAddress).catch((error) => {
-    if (error?.code !== CHAINED_CHANGE || from.quantum) throw error;
-    changeAddress = null;
-    return build(null);
-  }).then(
-    (result) => { changeLanded = result?.changeLanded ?? null; return result; },
-    (error) => { changeLanded = error?.changeLanded ?? null; throw error; },
+  }), { expectedFeeSompi }).then(
+    (result) => { outcome = result; changeLanded = result?.changeLanded ?? null; return result; },
+    async (error) => {
+      changeLanded = error?.changeLanded ?? null;
+      outcome = error;
+      await releaseIfNotSubmitted(from.accountId, fresh, error);
+      throw error;
+    },
   );
-  return afterSend(sending, async () => {
-    // No change at all (the amount took everything but a fee): the slot goes back to fresh and the
-    // primary stays where it is, so no empty quantum address appears (K iOS 9e6d97bf, owner
-    // 2026-11-30)
-    if (changeAddress && changeLanded === false && await releaseUnusedChangeSlot(from.accountId, fresh)) changeAddress = null;
-    await noteSpend(source, from, changeAddress);
-    // only the primary follows its change: from another quantum-safe address the fresh slot is
-    // listed (above) and the primary stays where it is (KaPay iOS 2da5f4b)
-    if (changeAddress && wasPrimary) await saveSpendingState(from.accountId, { activeIndex: fresh.index });
+  return afterSend(sending, async (unknown) => {
+    // the slot this send really put its change on: the engine may have kept it on the source
+    const paid = fresh && (mode === CHANGE_MODE.fresh || String(outcome?.changeAddress || "").toLowerCase() === fresh.address.toLowerCase());
+    let slot = paid ? fresh : null;
+    // No change there at all (the amount took everything but a fee, or it stayed on the source): the
+    // slot goes back to fresh, so no empty quantum address appears (K iOS 9e6d97bf, owner 2026-11-30)
+    if (fresh && (!paid || changeLanded === false) && await releaseUnusedChangeSlot(from.accountId, fresh)) slot = null;
+    await noteSpend(source, from, slot?.address || null);
+    // "Not confirmed": nothing is replaced on an outcome nobody knows; the slot stays watched and is
+    // listed once it holds Kaspa (K 46bde0ad)
+    if (!slot || changeLanded === false || unknown) return;
+    await settleChange({ accountId: from.accountId, source, sourceAddress: from.address, fresh: slot, result: outcome, wasPrimary });
   });
 }
 
@@ -1023,7 +1077,7 @@ async function noteSpend(source, from, changeAddress = null) {
 }
 
 /** What a send records once it's out: also after "Not confirmed", since that one may still land
- *  (KaPay iOS 953b255 noteSpend) - a quantum key it revealed, the primary moving to its change.
+ *  (KaPay iOS 953b255 noteSpend) - a quantum key it revealed; `record(unknown)` says which.
  *  Bookkeeping never changes how the send went: a storage failure after the node took it, shown
  *  as Failed with Try Again, would pay twice. It is logged and the result stands. */
 async function afterSend(sending, record) {
@@ -1031,10 +1085,10 @@ async function afterSend(sending, record) {
   try {
     result = await sending;
   } catch (error) {
-    if (error?.code === SEND_OUTCOME_UNKNOWN) await recordQuietly(record);
+    if (error?.code === SEND_OUTCOME_UNKNOWN) await recordQuietly(() => record(true));
     throw error;
   }
-  await recordQuietly(record);
+  await recordQuietly(() => record(false));
   return result;
 }
 async function recordQuietly(record) {
@@ -1045,24 +1099,42 @@ async function recordQuietly(record) {
  *  picked in Coin Control (KaPay iOS 2da5f4b), else every coin, or past 80 the largest 80 (KaPay iOS
  *  0799cec: Compound uses one transaction's worth, one chunk at a time). `outpoints`: the coins the
  *  screen worked the amount out from (send.js); else picked here the same way. `totalFeeKas` is paid
- *  as shown, raised only to the network floor. A Max send to the source itself, which a quantum-safe
- *  source signs with its redeem script like any other send. `fromAddress` / `fromAccountId`: the
- *  source the screen showed (a different key is refused, SOURCE_CHANGED). */
+ *  as shown, raised only to the network floor. A Max send to the source itself; a quantum-safe source's
+ *  goes to a fresh quantum-safe address instead, every coin (up to one transaction's worth), since the
+ *  spend puts its key on chain, and that address takes its place (K 5d9bb760, audit 2026-12-01 M2).
+ *  `fromAddress` / `fromAccountId`: the source the screen showed (a different key is refused, SOURCE_CHANGED). */
 export async function compound(source, totalFeeKas = null, { fromAddress = null, fromAccountId = null, outpoints = null } = {}) {
   const from = await sourceWallet(source, { address: fromAddress, accountId: fromAccountId });
   // a Kaspa send to itself: no password, as for every Kaspa send (KaPay iOS 5848fb0)
-  const pick = await maxPickAt(from.address, outpoints);
+  const pick = await maxPickAt(from.address, from.quantum ? null : outpoints);
+  const pinned = !from.quantum && Array.isArray(outpoints) && outpoints.length > 0;
+  let fresh = null;
+  let wasPrimary = false;
+  if (from.quantum) {
+    wasPrimary = source.index === (await spendingState(from.accountId)).activeIndex;
+    try { fresh = await claimFreshQuantumSlot(await accountSecretsById(from.accountId)); } catch { fresh = null; }
+    if (!fresh?.address) throw new Error(QUANTUM_CHANGE_UNAVAILABLE);
+  }
+  let outcome = null;
   // consolidating spends too: the key is on chain now (the shield comes off)
   return afterSend(spendFrom(from.address, async (engine) => sendMaxKaspa({
     ...engine, rpc: await connection(),
-    privateKey: from.privateKeyHex, sourceAddress: from.address, destinationAddress: from.address,
+    privateKey: from.privateKeyHex, sourceAddress: from.address, destinationAddress: fresh?.address || from.address,
     totalFeeSompi: totalFeeKas != null ? kasToSompi(String(totalFeeKas)) : null,
     selectedOutpoints: pick, redeemScript: from.redeemScript,
     // the coins the review showed, exactly: one spent meanwhile throws MAX_AMOUNT_CHANGED rather
     // than compounding fewer at the fee worked out for all of them
-    expectedOutpoints: chunked ? outpoints : null,
+    expectedOutpoints: pinned ? outpoints : null,
     log: logInfo,
-  }), { orphanPool: false }), () => noteSpend(source, from));
+  }), { orphanPool: false, movesMoneyOut: false }).then(
+    (result) => { outcome = result; return result; },
+    async (error) => { await releaseIfNotSubmitted(from.accountId, fresh, error); throw error; },
+  ), async (unknown) => {
+    await noteSpend(source, from, fresh?.address || null);
+    // every coin it could take moved: the new address takes the old one's place (coins past one
+    // transaction's worth keep the old one shown, settleChange's own read)
+    if (fresh && !unknown) await settleChange({ accountId: from.accountId, source, sourceAddress: from.address, fresh, result: { sourceEmptied: true, outpoints: outcome?.outpoints }, wasPrimary });
+  });
 }
 
 /** The source's private key as hex - for the reveal screen, behind the password. `fromAddress`:
@@ -1399,6 +1471,7 @@ export async function spendingList() {
     await setLocal(addressCacheKey(account.id), { ...all, accountId: account.id, spending: addresses });
   }
   let balancesByAddress;
+  let live = true;
   try {
     balancesByAddress = await balancesFor(indexes.map((i) => addresses[i]));
     noteBalances(account.id, { spending: Object.fromEntries(indexes.map((i) => [i, balancesByAddress[addresses[i]] ?? 0n])) });
@@ -1413,11 +1486,14 @@ export async function spendingList() {
     // 53c3faa: a failed balance read is never kept as 0).
     const known = await cachedBalances(account.id);
     if (!known) throw error;
+    live = false;
     balancesByAddress = Object.fromEntries(indexes.map((i) => [addresses[i], known.spending[i] ?? null]));
   }
   return {
     accountId: account.id,
     state,
+    // whether the balances were read just now, not the last ones known
+    live,
     rows: indexes.map((index) => ({
       index,
       address: addresses[index],
@@ -1525,6 +1601,23 @@ export async function hideAllSpending(keep = new Set()) {
   return saveSpendingState(account.id, { hidden: revealedSpendingIndices(state).filter((i) => !keep.has(Number(i))), receiveWaiting: [] });
 }
 
+/** Once per account (K 46bde0ad hideEmptyUsedAddressesOnce, owner 2026-12-01): the empty, used
+ *  addresses K listed by itself are hidden, except the primary and `keep` (what Manage kUSDT lists,
+ *  addresses holding a .kachat name). `rows`: the live list with each address's use; while any shown
+ *  one's use or balance is unknown nothing is done, for a later load. Address Visibility brings any
+ *  back. -> whether it hid something. */
+export async function tidyEmptyUsedOnce(accountId, rows, keep = new Set()) {
+  return withSpendingLock(accountId, async () => {
+    const state = await spendingState(accountId);
+    if (state.tidied || !(await accountStillExists(accountId))) return false;
+    const now = rows.map((row) => ({ ...row, hidden: state.hidden.includes(row.index) }));
+    const targets = emptyUsedTidyTargets(now, new Set([...keep, state.activeIndex]));
+    if (!targets) return false;
+    await writeSpendingState(accountId, { tidied: true, hidden: [...state.hidden, ...targets] });
+    return targets.length > 0;
+  });
+}
+
 export async function setSpendingHidden(index, hidden, accountId = null) {
   const { account, state } = accountId ? { account: { id: accountId }, state: await spendingState(accountId) } : await editableState();
   // every address toggles both ways, funded ones too (iOS 245a5d2); totals count hidden ones
@@ -1601,7 +1694,8 @@ async function recycleOrExtend(forAccount, { quantum }) {
   }
   const cached = (await cachedAddresses(account.id))?.spending || {};
   const candidates = [...state.hidden].sort((a, b) => a - b)
-    .filter((i) => isQuantumIndex(i) && i !== state.activeIndex && chainLocalIndex(i) <= state.qMaxIndex);
+    // never one waiting for its payment: a request's Fresh Address, or change that may still land (K 46bde0ad)
+    .filter((i) => isQuantumIndex(i) && i !== state.activeIndex && chainLocalIndex(i) <= state.qMaxIndex && !state.receiveWaiting.includes(i));
   if (candidates.length) {
     const addresses = { ...(await spendingAddressesAt(candidates, account)), ...cached };
     const balances = await balancesFor(candidates.map((i) => addresses[i]));
@@ -1621,7 +1715,7 @@ async function recycleOrExtend(forAccount, { quantum }) {
       }
     }
   }
-  return (await claimFreshQuantumSlot(account, { unhide: true })).index;
+  return (await claimFreshQuantumSlot(account, { shown: true })).index;
 }
 
 /**
@@ -1897,7 +1991,12 @@ async function reserveFreshPayout(shown, { skip = [], purpose }) {
     // slots passed over that are handed out elsewhere (Receive's pointer, another screen's hold)
     // are revealed hidden, never listed empty (K e0ecf6ec extendRegularChain)
     for (let n = now.maxIndex + 1; n < index; n += 1) if (reserved.has(n)) hidden.add(n);
-    await writeSpendingState(account.id, { maxIndex: Math.max(now.maxIndex, index), hidden: [...hidden] });
+    // handed out as the swap is made: watched, off Manage Addresses until its Kaspa lands (K 5d9bb760)
+    hidden.add(index);
+    await writeSpendingState(account.id, {
+      maxIndex: Math.max(now.maxIndex, index), hidden: [...hidden],
+      receiveWaiting: [...now.receiveWaiting, index], receiveHandedOut: [...now.receiveHandedOut, index],
+    });
   });
   if (taken) throw await changed();
   // revealed: past the chain's end no more, so no longer held
@@ -1942,8 +2041,11 @@ export async function revealSpendingAddress(index) {
  * iOS 245a5d2 showIfHidden). Only a slot newly revealed, or one hidden already, is hidden: one you
  * showed by hand stays shown (revealWaitingSlot).
  */
-/** -> { address, index, label } of the Receive address, or null (an account switched meanwhile). */
-export async function freshReceive() {
+/** -> { accountId, address, index, label, revealed } of the Receive address, or null (an account
+ *  switched meanwhile). `reveal: false` (K 5d9bb760 freshReceiveAddress(revealing:)): found and held for
+ *  Receive's screen, nothing written; revealReceive hands it out once it has been on screen a moment or
+ *  was copied. */
+export async function freshReceive({ reveal = true } = {}) {
   const { account, state } = await activeState();
   // Derived from the recovery phrase every time (audit EXT-006): a cached address that doesn't
   // match is replaced, never shown.
@@ -1961,14 +2063,14 @@ export async function freshReceive() {
   const answer = async (index, address) => {
     if (!(await stillActive())) return null;
     const label = labelFor(await spendingState(account.id), index);
-    return { address, index, label };
+    return { accountId: account.id, address, index, label, revealed: reveal };
   };
   // Rule 1: the pointer from last time, while it is still untouched
   if (state.receiveIndex != null && !isQuantumIndex(state.receiveIndex)) {
     const address = await addressAt(state.receiveIndex);
     if ((await addressUsedOrFunded(address)) !== true) {
       if (!(await stillActive())) return null;
-      await revealWaitingSlot(account.id, state.receiveIndex);
+      if (reveal) await revealWaitingSlot(account.id, state.receiveIndex);
       return answer(state.receiveIndex, address);
     }
   }
@@ -1978,10 +2080,24 @@ export async function freshReceive() {
     const index = await lowestUnusedRegularIndex(account);
     const address = await addressAt(index);
     if (!address || !(await stillActive())) return null;
+    if (!reveal) { holdFreshSlot(FRESH_SLOT_PURPOSE.receive, index, account.id); return answer(index, address); }
     const revealed = await revealWaitingSlot(account.id, index, { extra: { receiveIndex: index }, picked: {} });
     if (revealed !== null) return answer(index, address);
   }
   return null;
+}
+
+/** Hands out the address `picked` by freshReceive({ reveal: false }): the pointer moves to it and it's
+ *  watched, off Manage Addresses until it's paid. -> whether it is this account's to show; false when
+ *  another window handed it out meanwhile (pick again). */
+export async function revealReceive(picked) {
+  if (!picked || picked.revealed) return true;
+  const state = await spendingState(picked.accountId);
+  const own = picked.index === state.receiveIndex;
+  const revealed = await revealWaitingSlot(picked.accountId, picked.index, own ? {} : { extra: { receiveIndex: picked.index }, picked: { except: FRESH_SLOT_PURPOSE.receive } });
+  if (revealed === null) return false;
+  picked.revealed = true;
+  return true;
 }
 
 /** freshReceive's address alone. */
@@ -2166,7 +2282,7 @@ export async function discoverSpendingAddresses(onProgress = () => {}, { reveal 
 
 // --- Explorer -----------------------------------------------------------------------------
 
-// The block explorer "view transaction" links open in - Settings > Connection > Kaspa Explorer:
+// The block explorer "view transaction" links open in - Settings > Advanced > Kaspa Explorer:
 // K Explorer and iOS's two (KaspaExplorer), K Explorer by default as K iOS and K-Desktop.
 //
 // K Explorer (K iOS bfb902b7, K-Desktop's ui/explorer.js) is K's own explorer screen; the extension

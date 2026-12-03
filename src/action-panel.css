@@ -1,0 +1,16 @@
+/* The action button's panel (K iOS FloatingActionPanel), see action-panel.js */
+.action-layer { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .28); animation: action-fade .14s ease-out; }
+.action-panel {
+  position: absolute; width: 264px; max-width: calc(100vw - 24px); max-height: calc(100vh - 90px); overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px;
+  border-radius: 24px; background: var(--panel); border: .5px solid rgba(142, 142, 147, .35); box-shadow: 0 12px 40px rgba(0, 0, 0, .45);
+  transform-origin: bottom center; animation: action-rise .18s cubic-bezier(.2, .9, .3, 1.15);
+}
+.action-panel.centered { translate: -50% 0; }
+.action-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border-radius: 16px; background: transparent; color: var(--text); font-size: 16px; font-weight: 500; text-align: left; }
+.action-row:hover, .action-row:focus-visible, .action-row.over { background: rgba(142, 142, 147, .18); }
+.action-row:disabled { opacity: .45; }
+.action-row-icon { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(112, 199, 186, .18); color: var(--kaspa); }
+.action-row-icon svg { width: 20px; height: 20px; }
+@keyframes action-fade { from { opacity: 0; } }
+@keyframes action-rise { from { opacity: 0; scale: .86; } }
+@media (prefers-reduced-motion: reduce) { .action-layer, .action-panel { animation: none; } }

@@ -405,7 +405,7 @@ export const RECEIVE_NOTES = {
   chattingUse: { kind: "info", text: "Use for chatting and acquiring usernames." },
 };
 
-const noteHtml = (note, cls) => `<div class="${cls} rcv-note-${note.kind}"><span class="rcv-note-icon">${NOTE_ICONS[note.kind] || NOTE_ICONS.info}</span><span>${esc(note.text)}</span></div>`;
+export const receiveNoteHtml = (note, cls) => `<div class="${cls} rcv-note-${note.kind}"><span class="rcv-note-icon">${NOTE_ICONS[note.kind] || NOTE_ICONS.info}</span><span>${esc(note.text)}</span></div>`;
 
 /** "1,234.5 KAS": an amount grouped, its trailing zeros dropped (iOS groupedAmount). */
 export function groupedKas(sompi) {
@@ -439,10 +439,10 @@ export async function showQr({ heading = "Receive Kaspa", title = "", label = ""
       <div class="rcv-qr"><canvas id="qr" width="512" height="512" aria-label="QR code for ${esc(address)}"></canvas></div>
       <div class="rcv-address-block">
         <div class="rcv-address">${esc(address)}</div>
-        ${privacy ? noteHtml(privacy, "rcv-privacy") : ""}
+        ${privacy ? receiveNoteHtml(privacy, "rcv-privacy") : ""}
       </div>
       <p class="rcv-hint">Tap anywhere to copy</p>
-      ${allNotes.length ? `<div class="rcv-notes">${allNotes.map((n) => noteHtml(n, "rcv-note")).join("")}</div>` : ""}
+      ${allNotes.length ? `<div class="rcv-notes">${allNotes.map((n) => receiveNoteHtml(n, "rcv-note")).join("")}</div>` : ""}
     </section>`, "qr");
   $("#back").onclick = onBack;
   $("#qr-page").onclick = (event) => {
@@ -454,16 +454,6 @@ export async function showQr({ heading = "Receive Kaspa", title = "", label = ""
   try {
     await drawKaspaQr($("#qr"), address, { dark: "#000000", light: "#ffffff" });
   } catch { /* the address text is still there to copy */ }
-}
-
-/** iOS ReceiveKaspaQRView while the fresh address is worked out, or when it can't be. */
-export function showQrPending({ failed = false, onBack }) {
-  render(`
-    ${navHeader({})}
-    <section class="rcv rcv-waiting">
-      ${failed ? '<p class="rcv-pending">Spending address is unlocking. Go back and try again.</p>' : '<span class="spinner"></span><p class="rcv-pending">Preparing a fresh address</p>'}
-    </section>`, "qr");
-  $("#back").onclick = onBack;
 }
 
 /** "1,234.50000000": eight decimals, the whole part grouped (KaPay iOS 3d126db: every balance,

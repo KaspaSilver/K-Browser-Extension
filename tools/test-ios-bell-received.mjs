@@ -2,9 +2,10 @@
 // (K-Desktop 14489c5, 0642315, 6dfa609, caf31b5):
 // - the bell's Clear All at the top left (asks first) and Delete on a left swipe or a right-click;
 //   removed rows stay gone by id, and Clear All takes only the rows shown;
-// - received KAS always listed; the catch-up reads 3 transactions and skips sums past u64;
+// - received KAS listed (an address whose notifications are off: not at all since K 46bde0ad,
+//   tools/test-ios-46bde0ad-kusdt-bell.mjs); the catch-up reads 3 transactions and skips sums past u64;
 // - each address's Received switch (spending addresses' ⋮ and the Chatting Address's new ⋮) and the
-//   Notifies / Silent tag; a silenced address's rows come in without the red dot;
+//   Notifies / Silent tag;
 // - Manage Addresses: Chatting / Spending under the Total Balance, "0 KAS" on empty cards, "--"
 //   for unknown balances, Hide All waiting for kUSDT and clearing empty kUSDT addresses.
 // Pure helpers evaluated, the rest source checks.
@@ -113,18 +114,19 @@ check("the sheet: Clear All top left (asks first), Done top right, Delete on a s
   assert.match(css, /\.swipe-hide\.bell-delete \{ border-radius: 0; background: #ff3b30; \}/);
 });
 
-check("every receive is listed; a silenced address's comes in without the red dot", () => {
+check("an address whose notifications are off files nothing, and is still looked at (K 46bde0ad, owner 2026-12-01)", () => {
   assert.match(bell, /export const unreadCount = \(\) => entries\.filter\(\(e\) => !e\.quiet && e\.timestamp > lastSeenAt\)\.length;/);
   const receipts = between(bell, "export async function checkReceipts(", "\n}\n");
   assert.match(receipts, /const muted = mutedSet\(account\);/);
-  assert.equal((receipts.match(/quiet: muted\.has\(address\) \|\| quietSet\.has\(address\),/g) || []).length, 2, "both the receipt and the balance-increase row");
-  assert.match(receipts, /if \(a\.quiet\) quietSet\.add\(key\);/, "a quiet address passed in (Cold Storage with Alerts Off)");
-  assert.doesNotMatch(receipts, /if \(muted\.has\(address\)\) continue/, "never skipped");
+  assert.match(receipts, /const listed = listsInBell\(\{ switchOn: !muted\.has\(address\), alertsOff: !alertsOn\.has\(address\) \}\);/);
+  assert.match(receipts, /if \(!a\.quiet\) alertsOn\.add\(key\);/, "a quiet address passed in (Cold Storage with Alerts Off)");
+  assert.doesNotMatch(receipts, /if \(muted\.has\(address\)\) continue/, "its transactions are still marked handled");
 });
 
 check("a sum past u64 skips the transaction (K 01f71184 R6)", () => {
   const receipts = between(bell, "export async function checkReceipts(", "\n}\n");
-  assert.match(receipts, /const toAddress = checkedSompiSum\(/);
+  assert.match(bell, /const sompiTo = \(tx, address\) => checkedSompiSum\(/);
+  assert.match(receipts, /const toAddress = sompiTo\(tx, address\);/);
   assert.match(receipts, /if \(!txId \|\| toAddress == null \|\| toAddress <= 0n\) continue;/);
   assert.match(bell, /import \{ checkedSompiSum \} from "\.\.\/shared\/engine\/amounts\.js";/);
 });
@@ -184,7 +186,7 @@ check("Manage Addresses: the cards' balances, tags, the Chatting Address's ⋮ a
   assert.match(paint, /\.\.\.\(main\(\) \? \[receiveSwitchRow\(row\.address\)\] : \[\]\),\n\s+\{ label: "Hide Address"/, "between Send to Chatting Address and Hide");
   assert.match(paint, /label: on \? "Turn Off Notifications" : "Turn On Notifications",/);
   assert.match(paint, /: "Notifies you when Kaspa arrives on this address\.",/);
-  assert.match(paint, /It's still listed in Notifications\./);
+  assert.match(paint, /It isn't listed in Notifications either\./);
   assert.match(paint, /setReceiveSwitch\(main\(\), address, !on\);/);
 });
 

@@ -694,6 +694,8 @@ async function showTrestlyTradeApproval(request, ctx) {
     const message = String(error?.message || error);
     if (error?.maybeSent) {
       ctx.fail({ code: error.code ?? TRESTLY_CODE.failed, message }, { keepOpen: true });
+      // in that account's bell too (K iOS 46bde0ad recordMaybeSent)
+      if (method === "kusdt_swap") import("./swap-kusdt.js").then((m) => m.noteMaybeSentSwap({ owner: connection.main, message })).catch(() => {});
       notice("Not confirmed", message);
       return;
     }

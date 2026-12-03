@@ -1,0 +1,18 @@
+/* Username Fees (K iOS 30eefd5b KachatFeeStatsView): All Time on a big card, the last 7 and 30 days
+   side by side, the note under them; the stats button at the top left of Usernames. */
+.kachat-fees-button svg { width: 22px; height: 22px; }
+#app[data-screen="kachat:fees"] .bar-circle:disabled { background: rgba(120,120,128,.24) !important; }
+.kachat-fees { display: flex; flex-direction: column; gap: 14px; padding: 12px 16px 0; }
+.kachat-fees-all { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 22px 16px; border-radius: 22px; text-align: center; }
+.kachat-fees-icon { display: inline-flex; }
+.kachat-fees-icon svg { width: 28px; height: 28px; }
+.kachat-fees-label { font-size: 14px; font-weight: 600; color: var(--muted); }
+.kachat-fees-kas { max-width: 100%; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-size: 32px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.kachat-fees-fiat { font-size: 14px; color: var(--muted); }
+.kachat-fees-periods { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kachat-fees-period { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 14px; border-radius: 18px; }
+.kachat-fees-period .kachat-fees-kas { font-size: 19px; }
+.kachat-fees-period .kachat-fees-fiat { font-size: 12.5px; }
+.kachat-fees-note { margin: 2px 12px 0; }
+.kachat-fees-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 72px; }
+.kachat-fees-wait p { margin: 0; }

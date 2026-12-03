@@ -1,8 +1,8 @@
-// Buy and Sell, step by step (K iOS 824a30bb, bc0e6ba9, 6d1971c8; K-Desktop 32c457c, 31f8c41): the
-// Wallet's buttons are Send, Receive, Buy and Sell, with Request Payment and Buy/Sell History as
-// rows; Buy asks Crypto or Debit Card on mainnet; the steps go coin, where the Kaspa lands, the
-// order, then the deposit and Purchase / Sale Complete (Order Sent for kUSDT). Source checks only;
-// nothing here reaches a network.
+// Buy and Sell, step by step (K iOS 824a30bb, bc0e6ba9, 6d1971c8; K-Desktop 32c457c, 31f8c41): Buy asks
+// Crypto or Debit Card on mainnet; the steps go coin, where the Kaspa lands, the order, then the
+// deposit and Purchase / Sale Complete (Order Sent for kUSDT). The Wallet's own Swap and Buy since K
+// iOS 5d9bb760 are tools/test-ios-5d9bb760-swap.mjs's. Source checks only; nothing here reaches a
+// network.
 // Run: node tools/test-buy-sell.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,21 +16,8 @@ function check(name, fn) {
   try { fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { failures.push(`${name}: ${error?.stack || error}`); }
 }
 
-const popup = read("src/popup.js");
 const swaps = read("src/swaps.js");
 const buy = read("src/buy-kaspa.js");
-
-check("the Wallet: Send, Receive, Buy, Sell; Request Payment and Buy/Sell History are rows", () => {
-  assert.match(popup, /actionButton\("send", "Send", ACTION\.send\)\}\n\s+\$\{actionButton\("receive", "Receive", ACTION\.receive\)\}\n\s+\$\{actionButton\("buy", "Buy", ACTION\.buy\)\}\n\s+\$\{actionButton\("sell", "Sell", ACTION\.sell\)\}/);
-  assert.doesNotMatch(popup, /actionButton\("swap"|actionButton\("request"/);
-  // the Chatting Address row went in K iOS 09c9e601: Receive offers it
-  const rows = ["request", "domains", "swap-history", "address-book"].map((id) => popup.indexOf(`class="glass nav-row" id="${id}"`));
-  assert.ok(rows.every((at, i) => at > 0 && (i === 0 || at > rows[i - 1])), "Request Payment, Your Usernames, Buy/Sell History, Contacts");
-  assert.doesNotMatch(popup, /id="chatting-qr"/);
-  assert.match(popup, /\$\("#buy"\)\.onclick = \(\) => import\("\.\/buy-kaspa\.js"\)\.then\(\(m\) => m\.openBuyKaspa\(\)\);/);
-  assert.match(popup, /\$\("#sell"\)\.onclick = \(\) => import\("\.\/swaps\.js"\)\.then\(\(m\) => m\.showSwap\(\{ start: "sell" \}\)\);/);
-  assert.match(popup, /\$\("#swap-history"\)\.onclick = \(\) => import\("\.\/swaps\.js"\)\.then\(\(m\) => m\.showSwap\(\{ start: "history" \}\)\);/);
-});
 
 check("Buy: Crypto, Debit Card on mainnet, Buy kUSDT on every network (K 09c9e601, 7dcef32f)", () => {
   assert.match(buy, /if \(IS_TESTNET && !offersKusdt\) \{ openBuySell\("buy"\); return; \}/);
@@ -66,7 +53,9 @@ check("the steps: the coin, where (buying), the order; Back one step, Cancel on 
 check("the order: You Pay / You Get, no flip and no coin picker, Buy Kaspa / Sell Kaspa", () => {
   assert.match(swaps, /label: "You Pay"/);
   assert.match(swaps, /label: "You Get"/);
-  assert.doesNotMatch(swaps, /data-swap-flip|data-swap-pick[^-]|openCoinPicker|openAddressPicker/);
+  // a flip and a coin picker only on the Wallet's Swap (K iOS 5d9bb760)
+  assert.match(swaps, /\$\{state\.mode \? `<div class="swap-flip-row/);
+  assert.match(swaps, /side: other \? "pay" : null/);
   assert.match(swaps, /state\.kasIsSendSide \? "Sell Kaspa" : "Buy Kaspa"/);
   // no Swap From row: the address is picked first (K 09c9e601)
   assert.doesNotMatch(swaps, /Swap From \(kUSDT Lands Here\)|data-swap-kusdt-from|openKusdtFromPicker/);
@@ -81,10 +70,10 @@ check("a ChangeNOW order goes on to its deposit screen, checked every 10 s, then
   assert.match(swaps, /if \(String\(status \|\| ""\)\.toLowerCase\(\) === "finished"\) state\.flowPath\[state\.flowPath\.length - 1\] = \{ kind: "complete", id \};/);
   assert.match(swaps, /const wanted = step\.kind === "deposit" && state\.agreed && handle\?\.isOpen\(\) && !document\.hidden;/, "only while it shows");
   assert.match(swaps, /swap\?\.toTicker === "kas" \? "Purchase Complete" : "Sale Complete"/);
-  assert.match(swaps, /swap\.addedToPortfolio \? "Added to Portfolio" : "Add to Portfolio"/);
+  assert.match(swaps, /esc\(held \? SWAP_PORTFOLIO_TEXT\.added : SWAP_PORTFOLIO_TEXT\.title\)/);
   // Send KAS from K: Send Kaspa filled in, then back on this order's deposit screen
   assert.match(swaps, /recipient: swap\.payinAddress, amountSompi,/);
-  assert.match(swaps, /onClose: \(\) => \{ dock\.returnToTab\(\); showSwap\(\{ deposit: id \}\); \},/);
+  assert.match(swaps, /onClose: \(\) => \{ dock\.returnToTab\(\); showSwap\(\{ deposit: id, onClose \}\); \},/);
 });
 
 check("Send kUSDT's Swap for kUSDT goes to Buy kUSDT, its address first (K-Desktop 6dfa609)", () => {

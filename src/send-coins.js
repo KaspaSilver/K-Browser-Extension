@@ -9,9 +9,8 @@
 // tools/test-send-coins.mjs runs it in node.
 
 import { isRpcConnectionError } from "../shared/engine/rpc.js";
-import { MAX_SEND_INPUT_LIMIT, SEND_OUTCOME_UNKNOWN, outpointKeysFrom } from "../shared/engine/transactions.js";
+import { MAX_SEND_INPUT_LIMIT, SEND_OUTCOME_UNKNOWN, SEND_FEE_CHANGED as ENGINE_FEE_CHANGED, outpointKeysFrom } from "../shared/engine/transactions.js";
 import { utxoAmountSompi } from "../shared/engine/amounts.js";
-import { quantumAddressForRedeem } from "../shared/engine/quantum.js";
 
 // --- Coins a send just spent (iOS WalletService.recordSpend / unreservedUtxos) ------------------
 //
@@ -68,6 +67,17 @@ export function nextHoldExpiry(holds, now = Date.now()) {
 }
 
 
+/** The coins of sends whose outcome is unknown, still remembered at `now`: { "txid:index": until }. */
+export function liveUnknownCoins(stored, now = Date.now()) {
+  return Object.fromEntries(Object.entries(stored && typeof stored === "object" ? stored : {}).map(([key, until]) => [key, Number(until)]).filter(([, until]) => until > now));
+}
+/** `stored` plus `keys`, remembered as long as a hold lasts (K 5d9bb760 UnknownOutcomeCoins). */
+export function noteUnknownCoins(stored, keys, now = Date.now()) {
+  const next = liveUnknownCoins(stored, now);
+  for (const key of outpointKeysFrom(keys)) next[key.toLowerCase()] = now + SPENT_COIN_HOLD_MS;
+  return next;
+}
+
 const keyOf = (coin) => (typeof coin?.key === "string" ? coin.key : `${coin?.outpoint?.transactionId}:${coin?.outpoint?.index}`);
 
 /** `coins` (node entries with an `outpoint`, or wallet.utxos rows with a `key`) less the held ones. */
@@ -101,12 +111,15 @@ const amountOf = (coin) => (typeof coin?.amount === "bigint" ? coin.amount : (ut
 /**
  * The largest `limit` coins when there are more than one transaction can spend; null when every
  * coin fits. Equal amounts are ordered by key, so the Max worked out on screen and the send that
- * follows (each from its own fetch) pick the same coins.
+ * follows (each from its own fetch) pick the same coins. `lead`: a coin that must be among them, the
+ * one of a send whose outcome is unknown (K 5d9bb760 unknownOutcomeLead).
  */
-export function oneTransactionChunk(coins, limit = MAX_SEND_INPUT_LIMIT) {
+export function oneTransactionChunk(coins, limit = MAX_SEND_INPUT_LIMIT, lead = null) {
   const list = Array.isArray(coins) ? coins : [];
   if (list.length <= limit) return null;
+  const leads = (coin) => lead != null && keyOf(coin).toLowerCase() === String(lead).toLowerCase();
   return [...list].sort((a, b) => {
+    if (leads(a) !== leads(b)) return leads(a) ? -1 : 1;
     const x = amountOf(a);
     const y = amountOf(b);
     if (x !== y) return x > y ? -1 : 1;
@@ -118,9 +131,9 @@ export function oneTransactionChunk(coins, limit = MAX_SEND_INPUT_LIMIT) {
 
 /** The keys a Max (or Compound) spends: the coin-control pick, else the largest chunk, else null
  *  (every coin, the engine's own choice). */
-export function maxCoinKeys(coins, selectedOutpoints = null) {
+export function maxCoinKeys(coins, selectedOutpoints = null, lead = null) {
   if (Array.isArray(selectedOutpoints) && selectedOutpoints.length) return selectedOutpoints;
-  const chunk = oneTransactionChunk(coins);
+  const chunk = oneTransactionChunk(coins, MAX_SEND_INPUT_LIMIT, lead);
   return chunk ? chunk.map(keyOf) : null;
 }
 
@@ -164,11 +177,8 @@ export function pendingInputKeys(transactions) {
 // nothing is sent; the Review then shows that fee, and the next swipe pays it. (Max and Compound are
 // pinned already.)
 //
-// The Review's fee is worked out with the real recipient and change script, as iOS does: the
-// engine's estimate prices the recipient's own output since KaChat-Desktop Build 272, and its change
-// goes to the source, so a primary's or quantum source's estimate is built by a module whose change
-// goes to a stand-in of the fresh slot's shape (pricingChangeAtFreshSlot below). The margin is
-// iOS's 1,000 sompi (KaPay iOS 2da5f4b).
+// The Review's fee is the engine's estimate, priced with the real recipient and the script the change
+// goes to (K 46bde0ad). The margin is iOS's 1,000 sompi (KaPay iOS 2da5f4b).
 export const REVIEW_FEE_MARGIN_SOMPI = 1_000n;
 export const SEND_FEE_CHANGED = "sendFeeChanged";
 
@@ -198,34 +208,11 @@ export function checkFeeAgainstReview(summary, expectedFeeSompi, unit = "KAS") {
   if (fee > BigInt(expectedFeeSompi) + REVIEW_FEE_MARGIN_SOMPI) throw sendFeeChangedError(fee, unit);
 }
 
-/**
- * `kaspa` as a fee estimate should see it when the send's change goes to a fresh quantum-safe slot
- * (iOS reviewChangeScript, KaPay iOS 2da5f4b): that's a 35-byte P2SH script where a legacy address's
- * is 34, and pricing it with the source's comes out 1,100 sompi low. The slot isn't chosen until the
- * send, and only the script's length counts, so any address of the same shape stands in.
- */
-export function pricingChangeAtFreshSlot(kaspa) {
-  const changeAddress = quantumAddressForRedeem(new Uint8Array(34));
-  return Object.create(kaspa, {
-    createTransactions: { value: (settings) => kaspa.createTransactions({ ...settings, changeAddress }) },
-  });
-}
-
-/** A send big enough to need several transactions relays through its change address, and the key
- *  can't sign for a quantum-safe (P2SH) one: the second transaction failed after the first had gone
- *  out. Thrown before anything is signed, so the send can be built again keeping its change. */
-export const CHAINED_CHANGE = "chainedChange";
-function chainedChangeError() {
-  const error = new Error("This send needs several transactions, so its change can't go to a fresh address.");
-  error.code = CHAINED_CHANGE;
-  return error;
-}
-
 /** `kaspa` with createTransaction / createTransactions noting the inputs they build. -> { kaspa, keys, keysOf }
  *  `keysOf(txids)`: the inputs of those of the generator's transactions (a chained send's earlier
  *  ones). `expectedFeeSompi`: the fee the Review showed; a generator build that would pay more throws
  *  SEND_FEE_CHANGED before anything is signed (checkFeeAgainstReview). */
-export function recordBuiltInputs(kaspa, { expectedFeeSompi = null, unit = "KAS", singleTransaction = false } = {}) {
+export function recordBuiltInputs(kaspa, { expectedFeeSompi = null, unit = "KAS" } = {}) {
   let keys = [];
   let pendings = [];
   const recording = Object.create(kaspa, {
@@ -241,7 +228,6 @@ export function recordBuiltInputs(kaspa, { expectedFeeSompi = null, unit = "KAS"
         const result = await kaspa.createTransactions(settings);
         keys = pendingInputKeys(result?.transactions);
         pendings = [...(result?.transactions || [])];
-        if (singleTransaction && pendings.length > 1) throw chainedChangeError();
         checkFeeAgainstReview(result?.summary, expectedFeeSompi, unit);
         return result;
       },
@@ -328,9 +314,11 @@ export function asConnectionLoss(error, isConnectionError = isRpcConnectionError
 export function rejectionAwareRpc(withRpc, isRejection = isNodeRejection, { orphanPool = true } = {}) {
   let rejection = null;
   let went = false;
+  let tried = false;
   const watched = (fn, options) => {
     if (!/broadcast$/i.test(String(options?.label || ""))) return withRpc(fn, options);
     rejection = null;
+    tried = true;
     return withRpc(async (node) => {
       try {
         const result = await fn(submittingAsLost(node, { orphanPool }));
@@ -348,6 +336,8 @@ export function rejectionAwareRpc(withRpc, isRejection = isNodeRejection, { orph
     // an error that already names transactions that went out (a chained send part way) stands
     verdict: (error) => (error?.code === SEND_OUTCOME_UNKNOWN && rejection && !error?.submittedTxids?.length ? rejection : error),
     wentOut: () => went,
+    // whether any transaction was handed to a node at all, whatever came of it
+    broadcastTried: () => tried,
   };
 }
 
@@ -360,19 +350,25 @@ export function rejectionAwareRpc(withRpc, isRejection = isNodeRejection, { orph
  * send, which did go out. What's thrown is the verdict, with the engine's scheduled-post words for held coins rewritten. The holding
  * is bookkeeping: if it fails, the send still reads as it went. `expectedFeeSompi`: the fee the Review
  * showed (recordBuiltInputs). `orphanPool: false` (a Max or a Compound): none of its transactions is
- * resubmitted into a node's orphan pool (ORPHAN_POOL_REFUSED).
+ * resubmitted into a node's orphan pool (ORPHAN_POOL_REFUSED). `onUnknown(keys)`: the coins of a send
+ * that ended "Not confirmed". What's thrown says `broadcastTried`: false when nothing reached a node.
  */
-export async function watchedSend({ kaspa, withRpc, start, onSpent = async () => {}, holding = () => false, isRejection = isNodeRejection, expectedFeeSompi = null, unit = "KAS", singleTransaction = false, orphanPool = true }) {
-  const built = recordBuiltInputs(kaspa, { expectedFeeSompi, unit, singleTransaction });
+export async function watchedSend({ kaspa, withRpc, start, onSpent = async () => {}, holding = () => false, isRejection = isNodeRejection, onUnknown = async () => {}, expectedFeeSompi = null, unit = "KAS", orphanPool = true }) {
+  const built = recordBuiltInputs(kaspa, { expectedFeeSompi, unit });
   const guard = rejectionAwareRpc(withRpc, isRejection, { orphanPool });
   const spent = async (keys) => { try { await onSpent(keys); } catch { /* the send's outcome stands */ } };
   let result;
   try {
     result = await start({ kaspa: built.kaspa, withRpc: guard.withRpc });
   } catch (error) {
-    const verdict = heldCoinsError(guard.verdict(error), { holding: holding() });
+    const held = heldCoinsError(guard.verdict(error), { holding: holding() });
+    // a quantum-safe source's fee is checked by the engine: the same error, in the extension's words
+    const verdict = held?.code === ENGINE_FEE_CHANGED ? sendFeeChangedError(held.feeSompi, unit) : held;
+    if (verdict && typeof verdict === "object") verdict.broadcastTried = guard.broadcastTried();
     if (verdict?.code === SEND_OUTCOME_UNKNOWN) {
-      await spent(built.keysOf(verdict.submittedTxids));
+      const earlier = built.keysOf(verdict.submittedTxids);
+      await spent(earlier);
+      try { await onUnknown(built.keys().filter((key) => !earlier.includes(key))); } catch { /* the send's outcome stands */ }
     } else if (guard.wentOut()) {
       await spent(built.keys());
     }

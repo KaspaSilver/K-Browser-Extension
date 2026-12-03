@@ -1,12 +1,16 @@
 // The Portfolio tab - a 1:1 port of iOS PortfolioView + PortfolioTransactionsView +
 // PortfolioPickerHeader + AddToPortfolioSheet: a manually kept buy/sell ledger of KAS, up to five
-// named portfolios per wallet account, valued in the app currency (Settings > Customization >
+// named portfolios per wallet account, valued in the app currency (Settings > Appearance >
 // Currency).
 //
-// One continuous page under the toolbar and large title: the portfolio cards, the Kaspa and Value
-// squares, then Transactions. The squares push their chart screens (portfolio-screens.js);
-// everything else opens as a sheet, as on iOS. The Network Hashrate card moved to K's Explorer
-// (K iOS 961fc05a), which the extension doesn't have.
+// One continuous page under the toolbar and large title: the portfolio cards, the Value card (the
+// whole width, trend-card.js), then Transactions. Value opens its chart (portfolio-screens.js);
+// everything else opens as a sheet, as on iOS. Kaspa's price moved to the Wallet tab (K iOS a512e744,
+// portfolio-price-card.js), and the Network Hashrate card to K's Explorer (K iOS 961fc05a), which the
+// extension doesn't have.
+//
+// The last portfolio can be deleted too (K iOS 5213b7a2, owner 2026-12-01): with none, + first asks to
+// create one, and so does Add to Portfolio.
 // Data, math and prices live in portfolio-core.js.
 //
 // Left out on purpose (iOS-only services): Nextcloud import / export, and the home-screen widget.
@@ -20,7 +24,12 @@ import { scanQr } from "./camera.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage } from "./names.js";
 import * as core from "./portfolio-core.js";
 import { SF, openPanel, pfToast, bindPullToRefresh, changeBadge, fitText } from "./portfolio-ui.js";
-import { showPriceScreen, showValueScreen } from "./portfolio-screens.js";
+import { showValueScreen } from "./portfolio-screens.js";
+import { trendCardHtml } from "./trend-card.js";
+import { bindActionPanel } from "./action-panel.js";
+import { readSwapHistory } from "./swap-history.js";
+import { portfolioKeysForKaspaTxId } from "./portfolio-swap-keys.js";
+import { swapPortfolioCandidate, SWAP_PORTFOLIO_TEXT } from "./swap-portfolio.js";
 
 const { store, market } = core;
 
@@ -55,7 +64,7 @@ function paintHome() {
     <div class="pf-scroll" id="pf-home-scroll">
       <div class="pf-ptr" id="pf-ptr"><span class="spinner small-spin"></span></div>
       <div class="pf-cards" id="pf-cards">${cardsHtml()}</div>
-      <div class="pf-squares">${priceSquareHtml()}${valueSquareHtml()}</div>
+      <div class="pf-trend">${valueCardHtml()}</div>
       ${realizedPLCardHtml()}
       ${feesCardHtml()}
       ${transactionsSectionHtml()}
@@ -77,9 +86,22 @@ function paintHome() {
   homeUnsubscribe?.();
   homeUnsubscribe = core.subscribe(() => {
     if (!scroller.isConnected) { homeUnsubscribe?.(); homeUnsubscribe = null; return; }
+    // a swipe in progress, or the +'s choices up over it: drawn again once that's over
     if (gestureActive) { repaintPending = true; return; }
+    if (actionsUp()) { repaintAfterActions(); return; }
     paintHome();
   });
+}
+
+const actionsUp = () => $("#pf-actions")?.getAttribute("aria-expanded") === "true";
+let actionsTimer = null;
+function repaintAfterActions() {
+  if (actionsTimer) return;
+  actionsTimer = setTimeout(() => {
+    actionsTimer = null;
+    if (!app.querySelector("#pf-home-scroll")) return;
+    if (actionsUp()) repaintAfterActions(); else if (gestureActive) repaintPending = true; else paintHome();
+  }, 400);
 }
 
 let gestureActive = false;
@@ -113,29 +135,21 @@ function cardsHtml() {
   return cards + add;
 }
 
-// --- launcher squares ------------------------------------------------------
+// --- the Value card ---------------------------------------------------------
 
-function priceSquareHtml() {
-  const p = market.price;
-  return `
-    <button class="pf-glass pf-square" id="pf-open-price">
-      <span class="pf-square-head"><img src="icons/kaspa-logo.png" alt="" class="pf-logo26" /><span class="pf-square-title">Kaspa</span><span class="pf-spacer"></span><span class="muted">${SF.chevronRight(11)}</span></span>
-      <span class="pf-spacer"></span>
-      <span class="pf-square-value" data-fit="0.6">${p ? esc(core.price(p.price)) : "—"}</span>
-      ${p && p.change24h != null ? changeBadge(p.change24h, p.change24h >= 0, { cls: "foot" }) : ""}
-    </button>`;
-}
-
-function valueSquareHtml() {
-  const summary = core.summaryFor();
-  const change = core.todayChangeFor(core.activeId());
-  return `
-    <button class="pf-glass pf-square" id="pf-open-value">
-      <span class="pf-square-head"><span class="muted">${SF.chartUptrend(16)}</span><span class="pf-square-title">Value</span><span class="pf-spacer"></span><span class="muted">${SF.chevronRight(11)}</span></span>
-      <span class="pf-spacer"></span>
-      <span class="pf-square-value" data-fit="0.6">${esc(store.valuesHidden ? core.MASKED : core.currency(summary.currentValue))}</span>
-      ${change ? changeBadge(change.percent, change.amount >= 0, { cls: "foot" }) : '<span class="muted pf-tiny">24h change not available yet</span>'}
-    </button>`;
+/** The portfolio's value over time, the whole width; it opens the full chart (K iOS a512e744 valueCard). */
+function valueCardHtml() {
+  const points = core.baseValueHistory();
+  return trendCardHtml({
+    id: "pf-open-value",
+    icon: SF.chartUptrend(18),
+    title: "Value",
+    value: store.valuesHidden ? core.MASKED : core.currency(core.summaryFor().currentValue),
+    changePercent: core.rangeChange(points)?.percent ?? null,
+    rangeLabel: core.rangeLabel(market.rangeDays),
+    points,
+    placeholder: core.priceHistory().length ? "Not enough history yet. Check back after a few days of activity." : "",
+  });
 }
 
 // --- Realized P&L and Fees Spent ------------------------------------------------------------
@@ -261,10 +275,9 @@ function bindHome() {
     card.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); } };
   }
   for (const gear of app.querySelectorAll("[data-gear]")) gear.onclick = (event) => { event.stopPropagation(); showPortfolioActions(gear.dataset.gear); };
-  $("#pf-add-portfolio")?.addEventListener("click", showNewPortfolio);
+  $("#pf-add-portfolio")?.addEventListener("click", () => showNewPortfolio());
 
   const back = () => showPortfolio();
-  $("#pf-open-price").onclick = () => showPriceScreen({ onBack: back });
   $("#pf-open-value").onclick = () => showValueScreen({ onBack: back });
 
   if (view.selecting) {
@@ -278,9 +291,9 @@ function bindHome() {
     $("#pf-select-done").onclick = () => { view.selecting = false; view.selected.clear(); paintHome(); };
   } else {
     $("#pf-select").onclick = () => { view.selecting = true; view.selected.clear(); paintHome(); };
-    // Select lives on the section header; adding, importing and exporting under the floating +
-    // (iOS 59593af).
-    $("#pf-actions").onclick = showActions;
+    // Select lives on the section header; adding, importing and exporting rise out of the floating +
+    // (K iOS db9dc228). With no portfolio it asks for one first (K 5213b7a2).
+    bindActionsButton();
   }
   for (const wrap of app.querySelectorAll("[data-tx]")) bindRow(wrap);
 }
@@ -401,23 +414,36 @@ function confirmDeleteSelected() {
 // Portfolio card sheets: New Portfolio, and Rename / Reorder / Delete
 // =================================================================================================
 
-function showNewPortfolio() {
+/** K 5213b7a2's words for the first step with no portfolio. */
+const NO_PORTFOLIO_TEXT = Object.freeze({
+  createTitle: "Create a Portfolio",
+  createButton: "Create Portfolio",
+  nameField: "Portfolio Name",
+  footer: "You don't have a portfolio yet. Create one to add transactions to it.",
+});
+
+/** New Portfolio; `first` (the + with none): "Create a Portfolio", its name filled in, then
+ *  `onCreated()` on the new one. */
+function showNewPortfolio({ first = false, onCreated = null } = {}) {
+  const create = async () => {
+    const name = input.value.trim();
+    if (!name || !panel.isOpen()) return;
+    panel.close();
+    if (await core.addPortfolio(name)) onCreated?.();
+  };
+  const trailing = (on) => ({ label: "Create", strong: true, disabled: !on, onClick: create });
   const panel = openPanel({
-    title: "New Portfolio",
-    size: 210,
+    title: first ? NO_PORTFOLIO_TEXT.createTitle : "New Portfolio",
+    size: first ? 250 : 210,
     leading: { label: "Cancel", onClick: () => panel.close() },
-    trailing: { label: "Create", strong: true, disabled: true, onClick: () => create() },
-    body: `<div class="form-section"><div class="form-card"><div class="form-row"><input class="plain-input" id="pf-new-name" placeholder="Portfolio Name" maxlength="40" autocomplete="off" /></div></div></div>`,
+    trailing: trailing(first),
+    body: `<div class="form-section"><div class="form-card"><div class="form-row"><input class="plain-input" id="pf-new-name" placeholder="${esc(NO_PORTFOLIO_TEXT.nameField)}" maxlength="40" value="${first ? esc(core.SEED_NAME) : ""}" autocomplete="off" /></div></div>${first ? `<div class="form-footer">${esc(NO_PORTFOLIO_TEXT.footer)}</div>` : ""}</div>`,
   });
   const input = panel.body.querySelector("#pf-new-name");
-  const create = async () => {
-    if (!input.value.trim()) return;
-    panel.close();
-    await core.addPortfolio(input.value);
-  };
-  input.oninput = () => panel.setBar({ trailing: { label: "Create", strong: true, disabled: !input.value.trim(), onClick: create } });
+  input.oninput = () => panel.setBar({ trailing: trailing(Boolean(input.value.trim())) });
   input.onkeydown = (event) => { if (event.key === "Enter") create(); };
   input.focus();
+  if (first) input.select();
 }
 
 function showPortfolioActions(portfolioId) {
@@ -433,6 +459,7 @@ function showPortfolioActions(portfolioId) {
       app.querySelector(".pf-pcard.menu")?.classList.remove("menu");
     },
   });
+  // nothing to reorder with one; the last one can still be deleted (K iOS 5213b7a2)
   const sole = () => core.portfolios().length <= 1;
   const toMenu = () => {
     panel.setBar({ title: portfolio.name, leading: { label: "Cancel", onClick: () => panel.close() }, trailing: null });
@@ -440,15 +467,13 @@ function showPortfolioActions(portfolioId) {
       <div class="form-section">
         <div class="form-card">
           <button class="form-row pf-form-button" id="pf-rename">${SF.pencil(18)}<span>Rename</span></button>
-          ${sole() ? "" : `
-            <button class="form-row pf-form-button" id="pf-reorder">${SF.arrowsUpDown(18)}<span>Reorder Portfolios</span></button>
-            <button class="form-row pf-form-button pf-destructive-row" id="pf-delete">${SF.trash(18)}<span>Delete '${esc(portfolio.name)}'</span></button>`}
+          ${sole() ? "" : `<button class="form-row pf-form-button" id="pf-reorder">${SF.arrowsUpDown(18)}<span>Reorder Portfolios</span></button>`}
+          <button class="form-row pf-form-button pf-destructive-row" id="pf-delete">${SF.trash(18)}<span>Delete '${esc(portfolio.name)}'</span></button>
         </div>
-        ${sole() ? '<div class="form-footer">This is your only portfolio, so it can\'t be deleted or reordered.</div>' : ""}
       </div>`);
     panel.body.querySelector("#pf-rename").onclick = toRename;
     panel.body.querySelector("#pf-reorder")?.addEventListener("click", toReorder);
-    panel.body.querySelector("#pf-delete")?.addEventListener("click", toDelete);
+    panel.body.querySelector("#pf-delete").onclick = toDelete;
   };
   const back = { label: "Back", onClick: () => toMenu() };
   const toRename = () => {
@@ -507,7 +532,12 @@ function showPortfolioActions(portfolioId) {
         <div class="form-card"><button class="form-row pf-form-button pf-destructive-row" id="pf-confirm-delete">${SF.trash(18)}<span>Delete '${esc(portfolio.name)}'</span></button></div>
         <div class="form-footer">'${esc(portfolio.name)}' and its transactions will be deleted. This can't be undone.</div>
       </div>`);
-    panel.body.querySelector("#pf-confirm-delete").onclick = async () => { panel.close(); await core.deletePortfolio(portfolioId); };
+    panel.body.querySelector("#pf-confirm-delete").onclick = async () => {
+      panel.close();
+      view.selecting = false;
+      view.selected.clear();
+      await core.deletePortfolio(portfolioId);
+    };
   };
   toMenu();
 }
@@ -554,25 +584,39 @@ function bindReorderDrag(list, onMove) {
 // The floating +'s sheet, Move to Portfolio
 // =================================================================================================
 
-/** The floating +'s half sheet (iOS 59593af actionsSheet): every way to add to this portfolio,
- *  then importing and exporting it. A sheet rather than a menu so each row says what it does. */
-async function showActions() {
-  const chatting = (await wallet.cachedAddresses(store.accountId).catch(() => null))?.main || null;
-  showSheet({
-    title: "Portfolio",
-    cancel: false,
-    rows: [
-      { header: "Add" },
-      { label: "Add Transaction", subtitle: "Record a buy or a sell by hand.", icon: SF.pencil(18), onClick: () => showEditor(null) },
-      { label: "Add Kaspa Address", subtitle: "Track an address's balance as part of this portfolio.", icon: SF.arrowLeftRight(18), onClick: () => showAddAddress() },
-      // One tap for the address the wallet itself spends from: its buys and sells, and every
-      // network fee it paid for the Fees Spent card.
-      ...(chatting ? [{ label: "Add Chatting Address", subtitle: "Your chatting address's buys and sells, and every network fee it has paid.", icon: SF.bubbles(18), onClick: () => showAddAddress(chatting) }] : []),
-      { header: "Import & Export" },
-      { label: "Import CSV", subtitle: "Read transactions in from a file.", icon: SF.importFile(18), onClick: importCsv },
-      { label: "Export CSV", subtitle: "Write this portfolio's transactions out to a file.", icon: SF.exportFile(18), onClick: exportCsv },
-    ],
-  });
+/** The floating +'s choices (K iOS db9dc228 actionItems; a half sheet before): every way to add to this
+ *  portfolio, then importing and exporting it. They rise out of the button (action-panel.js). */
+let chattingAddress = null; // { accountId, address }, read before the + is pressed
+function actionItems() {
+  const chatting = chattingAddress?.accountId === store.accountId ? chattingAddress.address : null;
+  return [
+    { title: "Add Transaction", icon: SF.pencil(20), action: () => showEditor(null) },
+    { title: "Add Kaspa Address", icon: SF.arrowLeftRight(20), action: () => showAddAddress() },
+    // One tap for the address the wallet itself spends from: its buys and sells, and every
+    // network fee it paid for the Fees Spent card.
+    ...(chatting ? [{ title: "Add Chatting Address", icon: SF.bubbles(20), action: () => showAddAddress(chatting) }] : []),
+    { title: "Import CSV", icon: SF.importFile(20), action: importCsv },
+    { title: "Export CSV", icon: SF.exportFile(20), action: exportCsv },
+  ];
+}
+function bindActionsButton() {
+  const button = $("#pf-actions");
+  if (!core.portfolios().length) { button.onclick = showActions; return; }
+  bindActionPanel(button, { label: "Add, import or export", items: actionItems, align: "end" });
+  const accountId = store.accountId;
+  if (chattingAddress?.accountId !== accountId) {
+    wallet.cachedAddresses(accountId).then((cached) => { chattingAddress = { accountId, address: cached?.main || null }; }).catch(() => {});
+  }
+}
+/** Opens the +'s choices; with no portfolio, first a new one to add to (K iOS 5213b7a2). */
+function showActions() {
+  if (!core.portfolios().length) { showNewPortfolio({ first: true, onCreated: () => setTimeout(showActions, 0) }); return; }
+  if (!actionsUp()) $("#pf-actions")?.click();
+}
+
+/** This account's Buy/Sell History, as saved. */
+async function accountSwapHistory() {
+  try { return readSwapHistory((await wallet.cachedAddresses(store.accountId))?.main); } catch { return []; }
 }
 
 function showMoveSheet(id) {
@@ -606,6 +650,7 @@ function showMoveSheet(id) {
 // =================================================================================================
 
 function showEditor(id) {
+  if (!id && !core.activePortfolio()) { showActions(); return; }
   const existing = id ? core.findTransaction(id) : null;
   const amountKas = existing ? core.amountKasOf(existing) : 0;
   // an existing row in its own currency - its price is shown and saved in it - else the app's
@@ -829,7 +874,7 @@ function showAddAddress(preset = null) {
         s.progress = text;
         const el = panel.body.querySelector("#pf-addr-progress");
         if (el) el.textContent = text;
-      });
+      }, { swapHistory: await accountSwapHistory() });
       s.importing = false;
       panel.close();
       let message = `Imported ${result.imported} transaction${result.imported === 1 ? "" : "s"}`;
@@ -929,31 +974,62 @@ if (isTab && new URLSearchParams(location.search).get(IMPORT_PARAM) === "import"
  */
 export async function showAddToPortfolio(opts) {
   await core.loadStore();
-  const candidate = {
-    txid: opts.txid,
-    isOutgoing: opts.direction === "out",
+  openAddToPortfolio({
+    isSwap: false,
+    shownId: opts.txid,
+    sourceTxId: opts.txid,
+    // under its txid, or as the swap it was part of, added from Buy/Sell History (K iOS 46bde0ad
+    // portfolioKeys(forKaspaTxId:), audit 2026-12-01-2 M11)
+    keys: [opts.txid, ...portfolioKeysForKaspaTxId(opts.txid, await accountSwapHistory())],
+    sourceAddress: opts.sourceAddress,
     amountKas: Number(BigInt(opts.amountSompi ?? 0)) / 1e8,
+    type: opts.direction === "out" ? "sell" : "buy",
     timestamp: opts.time || Date.now(),
-    address: opts.sourceAddress,
-  };
+    pricePerKas: null,
+    notes: "",
+  }, opts);
+}
+
+/** The same two steps for a swap from Buy/Sell History (K iOS 5d9bb760 SwapService.portfolioCandidate,
+ *  owner 2026-12-01). `swap`: the order as saved. `onAdded({ id, name })`: once a portfolio holds it. */
+export async function showAddSwapToPortfolio(swap, { onAdded = null, onDone = null } = {}) {
+  await core.loadStore();
+  const candidate = swapPortfolioCandidate(swap, { currency: store.currency });
+  if (!candidate) { pfToast(SWAP_PORTFOLIO_TEXT.unreadable, { error: true }); return; }
+  openAddToPortfolio(candidate, { onAdded, onDone });
+}
+
+/** Which portfolio, then what is recorded, to check and change. `candidate`: swapPortfolioCandidate's
+ *  shape. With no portfolio the first step makes one (K iOS 5213b7a2 createFirstPortfolio). */
+function openAddToPortfolio(candidate, { onAdded = null, onDone = null } = {}) {
   const s = {
     step: "choose",
     selected: core.activePortfolio(),
-    type: candidate.isOutgoing ? "sell" : "buy",
+    type: candidate.type,
     amountText: core.trimmedTwo(candidate.amountKas),
-    priceText: "",
+    // a dollar swap brings its own price when the app counts in dollars
+    priceText: candidate.pricePerKas != null ? core.trimmedTwo(candidate.pricePerKas, 6) : "",
     date: candidate.timestamp,
-    notes: "",
-    lookingUp: true,
+    notes: candidate.notes,
+    lookingUp: candidate.pricePerKas == null,
     duplicate: false,
   };
   let added = null;
-  const summaryLine = `${candidate.isOutgoing ? "Sent" : "Received"} ${core.kas(candidate.amountKas)} on ${core.dateTimeText(candidate.timestamp)}`;
-  const duplicates = () => core.portfolioIdsContaining(candidate.txid);
+  const summaryLine = `${candidate.type === "sell" ? "Sent" : "Received"} ${core.kas(candidate.amountKas)} on ${core.dateTimeText(candidate.timestamp)}`;
+  const duplicates = () => new Set(candidate.keys.flatMap((key) => [...core.portfolioIdsContaining(key)]));
   const amount = () => core.parsePortfolioNumber(s.amountText);
   const pricePer = () => core.parsePortfolioNumber(s.priceText);
   const total = () => (amount() != null && pricePer() != null ? amount() * pricePer() : null);
 
+  const createHtml = () => `
+    <div class="form-section">
+      <div class="form-header">${esc(NO_PORTFOLIO_TEXT.createTitle)}</div>
+      <div class="form-card">
+        <div class="form-row"><input class="plain-input" id="pf-atp-name" placeholder="${esc(NO_PORTFOLIO_TEXT.nameField)}" maxlength="40" value="${esc(core.SEED_NAME)}" autocomplete="off" /></div>
+        <button class="form-row pf-form-button center strong" id="pf-atp-create">${esc(NO_PORTFOLIO_TEXT.createButton)}</button>
+      </div>
+      <div class="form-footer">${esc(NO_PORTFOLIO_TEXT.footer)}</div>
+    </div>`;
   const chooseHtml = () => `
     <div class="form-section">
       <div class="form-header">Which portfolio?</div>
@@ -994,8 +1070,8 @@ export async function showAddToPortfolio(opts) {
       <div class="form-card"><div class="form-row"><textarea id="pf-atp-notes" class="plain-input pf-notes" rows="1" placeholder="Optional">${esc(s.notes)}</textarea></div></div>
     </div>
     <div class="form-section">
-      <div class="form-header">Transaction</div>
-      <div class="form-card"><div class="form-row"><span class="mono pf-tiny muted ellipsis pf-txid">${esc(middle(candidate.txid))}</span></div></div>
+      <div class="form-header">${candidate.isSwap ? "Swap" : "Transaction"}</div>
+      <div class="form-card"><div class="form-row"><span class="mono pf-tiny muted ellipsis pf-txid">${esc(middle(candidate.shownId))}</span></div></div>
       <div class="form-footer">Recorded with the row, so this transaction is recognised if you add it again.</div>
     </div>`;
 
@@ -1003,13 +1079,32 @@ export async function showAddToPortfolio(opts) {
     title: "Add to Portfolio",
     onClose: () => {
       if (added) showAddedCapsule(added.name);
-      opts.onDone?.();
+      if (added) onAdded?.({ id: added.id, name: added.name });
+      onDone?.();
     },
   });
   const confirmItem = () => ({ label: "Confirm", strong: true, disabled: !(amount() > 0), onClick: confirm });
   const toChoose = () => {
     s.step = "choose";
     panel.setBar({ title: "Add to Portfolio", leading: { label: "Cancel", onClick: () => panel.close() }, trailing: null });
+    if (!core.portfolios().length) {
+      panel.setBody(createHtml());
+      const input = panel.body.querySelector("#pf-atp-name");
+      const button = panel.body.querySelector("#pf-atp-create");
+      const create = async () => {
+        if (!input.value.trim() || button.disabled) return;
+        button.disabled = true;
+        const made = await core.addPortfolio(input.value);
+        if (!made || !panel.isOpen()) { button.disabled = false; return; }
+        s.selected = made;
+        s.duplicate = false;
+        toDetails();
+      };
+      input.oninput = () => { button.disabled = !input.value.trim(); };
+      input.onkeydown = (event) => { if (event.key === "Enter") create(); };
+      button.onclick = create;
+      return;
+    }
     panel.setBody(chooseHtml());
     for (const row of panel.body.querySelectorAll("[data-choose]")) {
       row.onclick = () => {
@@ -1050,10 +1145,15 @@ export async function showAddToPortfolio(opts) {
     saving = true;
     const trimmed = s.notes.trim();
     try {
-      await core.addTransaction({
+      const row = await core.addTransaction({
         type: s.type, amountKas: a, fiatValue: total() ?? 0, timestamp: s.date, notes: trimmed ? s.notes : null,
-        portfolioId: s.selected.id, sourceAddress: candidate.address, sourceTxId: candidate.txid,
+        portfolioId: s.selected.id, sourceAddress: candidate.sourceAddress, sourceTxId: candidate.sourceTxId,
+        // a swap with no price yet (the lookup failed) goes in unpriced: its value fills in by its date
+        // (K e0ecf6ec), unless its note was changed
+        pricePending: candidate.isSwap && s.type !== "transfer" && pricePer() == null && s.notes === candidate.notes,
       });
+      // the portfolio went meanwhile (another window): nothing was added
+      if (!row) { pfToast("That portfolio is gone. Pick another.", { error: true }); toChoose(); return; }
     } finally {
       saving = false;
     }
@@ -1062,6 +1162,7 @@ export async function showAddToPortfolio(opts) {
   }
   toChoose();
 
+  if (!s.lookingUp) return;
   // The price on the day it happened; filled only if the field is still empty when it lands.
   core.historicalPrice(candidate.timestamp).then((value) => {
     s.lookingUp = false;

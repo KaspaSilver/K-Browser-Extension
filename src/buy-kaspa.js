@@ -1,7 +1,11 @@
-// The Wallet's Buy (K iOS 824a30bb BuyKaspaSheet, as K-Desktop 31f8c41 openBuyKaspa has it): Buy
-// Kaspa with Crypto, with Debit Card on mainnet (Trestly sells by card on mainnet only), and Buy
-// kUSDT on every network (K 09c9e601, K-Desktop 6dfa609). Buy kUSDT asks first, where the card is
-// offered, "How do you want to pay for kUSDT?" (K 7dcef32f, K-Desktop c739567): its row says so.
+// The Wallet's Buy (K iOS 5d9bb760 BuyStartSheet, owner 2026-12-01; K-Desktop d0adeed): showBuyStart
+// asks "What do you want to buy?", only the card purchases - Buy Kaspa with Debit Card and Buy kUSDT
+// with Debit Card - or, on testnet, that card buying is mainnet only. Crypto is Swap's (swaps.js).
+//
+// openBuyKaspa is the sheet from before (K 824a30bb BuyKaspaSheet): Buy Kaspa with Crypto, with Debit
+// Card on mainnet (Trestly sells by card on mainnet only), and Buy kUSDT on every network (K 09c9e601,
+// K-Desktop 6dfa609), which asks first, where the card is offered, "How do you want to pay for kUSDT?"
+// (K 7dcef32f, K-Desktop c739567).
 //
 // Buy Kaspa with Debit Card (K bc0e6ba9 / 6d1971c8, K-Desktop 31f8c41) and Buy kUSDT > Pay with
 // Debit Card (K 7dcef32f): K runs Trestly's buy page inside the app, with its own "Where should your
@@ -9,7 +13,11 @@
 // buy page in a new tab (owner, 2026-11-30) - no address step of its own: Trestly's site asks there
 // where the kUSDT lands. Once it's in, Buy Kaspa with kUSDT trades it for KAS.
 
-import { showSheet } from "./ui.js";
+import { esc, showSheet, ICONS } from "./ui.js";
+import { openPanel } from "./kachat-ui.js";
+import { stepQuestionHtml } from "./send-steps.js";
+import { WALLET_BUY_TEXT, walletBuyChoices, walletBuyNote } from "./swap-start.js";
+import "./swaps.css";
 import { kusdtCoinIconHtml } from "./kusdt-icons.js";
 import { ext } from "./browser.js";
 import { IS_TESTNET } from "./net.js";
@@ -30,6 +38,37 @@ const openBuySell = (start) => import("./swaps.js").then((m) => m.showSwap({ sta
  *  with Debit Card both follow it. */
 export function cardBuyOffered() {
   return !IS_TESTNET;
+}
+
+/** The choices under Swap's and Buy's question (K StepChoiceSheet's rows): a coin, a title and what it
+ *  does. A click finds its choice in `data-start-choice`. */
+export function startChoicesHtml(choices) {
+  return `<div class="swap-choice-list">${choices.map((c) => `<button type="button" class="glass swap-choice-row swap-start-row" data-start-choice="${esc(c.id)}">
+      <span class="swap-start-icon">${c.icon === "kusdt" ? kusdtCoinIconHtml(34) : '<img src="icons/kaspa-logo.png" alt="" />'}</span>
+      <span class="tx-meta swap-choice-copy"><span class="strong">${esc(c.title)}</span><span class="muted small">${esc(c.subtitle)}</span></span>
+      <span class="muted">${ICONS.chevron}</span>
+    </button>`).join("")}</div>`;
+}
+
+/** The Wallet's Buy (K 5d9bb760 BuyStartSheet): "What do you want to buy?". Either card purchase is
+ *  Trestly's buy page in a new tab. `onClose()`: once it's closed. */
+export function showBuyStart({ onClose = null } = {}) {
+  const offered = cardBuyOffered();
+  const note = walletBuyNote(offered);
+  const sheet = openPanel({
+    title: WALLET_BUY_TEXT.title, leading: "Cancel", full: true,
+    body: `<div class="swap-step">
+      ${stepQuestionHtml(WALLET_BUY_TEXT.question)}
+      ${startChoicesHtml(walletBuyChoices(offered))}
+      ${note ? `<p class="muted swap-start-note">${esc(note)}</p>` : ""}
+    </div>`,
+    onClose: () => onClose?.(),
+  });
+  sheet.panel.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-start-choice]")) return;
+    sheet.close();
+    openDebitCardBuy();
+  });
 }
 
 /** Buy: with Crypto (Buy/Sell's steps), with Debit Card (Trestly's page) on mainnet, or Buy kUSDT

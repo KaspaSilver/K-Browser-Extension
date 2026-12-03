@@ -246,3 +246,10 @@ body.tab .ss-key { height: 54px; }
 .own-request-label { color: var(--kaspa); text-transform: uppercase; font-size: 11px; font-weight: 650; letter-spacing: .4px; }
 .own-request-copy { flex: none; width: 100%; }
 .own-request .req-share { align-self: center; }
+
+/* To / From with the picture, the name and the whole address (K iOS 46bde0ad SendReviewParty) */
+.ss-review-row.ss-review-party { align-items: flex-start; justify-content: flex-start; }
+.ss-review-party-text { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; flex: 1 1 auto; text-align: left; }
+.ss-review-party-name { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.ss-review-party-name[hidden] { display: none; }
+.ss-review-party-address { font-size: 12px; line-height: 1.35; color: var(--muted); white-space: normal; word-break: break-all; }

@@ -56,7 +56,7 @@ await check("the deposit: Send KAS from K only while waiting and not sent; the s
   assert.match(swaps, /if \(swap\.kasSendTxId\) \{/);
   assert.match(swaps, /if \(status !== "new" && status !== "waiting"\) return "";/);
   // recorded through the engine's recordDepositSend (K-Desktop caf31b5 #2), pending on an unknown outcome
-  assert.match(swaps, /if \(!recordDepositSend\(order, what\)\) return;\n\s+write\(HISTORY_KEY, saved\);/);
+  assert.match(swaps, /const note = \(what\) => changeHistory\(\(list\) => recordDepositSend\(list\.find\(\(x\) => x\.id === id\), what\)\);/);
   assert.match(swaps, /if \(!swap\?\.payinAddress \|\| swap\.kasSendTxId \|\| swap\.kasSendUnconfirmed \|\| amountSompi == null \|\| !main\) return;/);
   assert.match(send, /try \{ opts\.onSent\?\.\(\{ txid \}\); \}/, "Send Kaspa hands its txid on");
   // a send whose outcome is unknown may land: the order is kept as pending, never sent again (K iOS d88891ea)
@@ -67,7 +67,7 @@ await check("the deposit: Send KAS from K only while waiting and not sent; the s
 await check("the deposit's checks stop at any end state, and a status is saved only when it moved", () => {
   assert.match(swaps, /const SWAP_END_STATES = new Set\(\["finished", "failed", "refunded", "expired"\]\);/);
   assert.match(swaps, /if \(SWAP_END_STATES\.has\(String\(state\.history\.find\(\(x\) => x\.id === id\)\?\.status \|\| ""\)\.toLowerCase\(\)\)\) return;/);
-  assert.match(swaps, /if \(swap && swap\.status !== status\) \{ swap\.status = status; saveHistory\(\); \}/);
+  assert.match(swaps, /changeHistory\(\(list\) => noteChangeNowStatus\(list\.find\(\(s\) => s\.id === id\), response\)\);/);
 });
 
 await check("Rename in place: saved once as it ends, Escape keeps the old name, empty goes back to Address #n", async () => {

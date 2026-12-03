@@ -33,7 +33,7 @@ import {
 import { paramsExpiresSoonMs, paramsRegisterCost, pinnedRegisterPrices, pinnedRenewPrices } from "../shared/engine/kachat-names/manifest.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
 import { Status, Profile, SocialKind, SocialPlatform, SocialSource } from "../shared/engine/kachat-names/registry-state.js";
-import { normalize, unhex32, p2pkScript, bytesEqual, yearMs, tier } from "../shared/engine/kachat-names/codec.js";
+import { normalize, unhex32, p2pkScript, bytesEqual, yearMs, tier, Failure } from "../shared/engine/kachat-names/codec.js";
 import { isRegistryUpgrading, registryUpgradingMessage } from "../shared/engine/kachat-names/service.js";
 import { answersAreCurrent } from "./kachat-resolve.js";
 import { scanQr } from "./camera.js";
@@ -273,7 +273,12 @@ function invalidReason(name) {
 }
 
 // the engine's "reserved by a scheduled post" means, here, coins the last send still holds (send-coins.js)
-const errorText = (error) => String(heldCoinsError(error)?.message || error || "Something went wrong.");
+// A registry Failure shows one of a few plain sentences, never its detail (K iOS 46bde0ad, K-Desktop
+// 76e344e, audit 2026-12-01 L28); a message already written for people is shown as it is.
+const errorText = (error) => {
+  const shown = heldCoinsError(error);
+  return shown instanceof Failure ? shown.shown : String(shown?.message || error || "Something went wrong.");
+};
 
 function statusPill(status) {
   // past grace a name is free to claim: "Available" (iOS eea52b2)

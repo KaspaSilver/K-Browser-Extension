@@ -59,6 +59,9 @@ import {
   parseUnitNumber, quantumIndexOf, afterQuantumRemoval, ownChangeHistoryAmount, QUANTUM_CHAIN_RECEIVE, QUANTUM_CHAIN_CHANGE,
 } from "../shared/ui/cold-quantum.js";
 
+// play.circle, on the empty screen's What is KasSigner?
+const PLAY_CIRCLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m10 8.2 6 3.8-6 3.8Z" fill="currentColor"/></svg>';
+
 const INVALID_KPUB = "That doesn't look like a valid Kaspa extended public key (kpub).";
 
 // --- storage: kachat.cold.<wallet account id> -> [{ id, label, kpub, maxAddressIndex,
@@ -114,6 +117,9 @@ async function loadAccounts() {
   return (await readStore()).accounts;
 }
 
+/** How many accounts are watched, for the Wallet tab's Cold Storage square (K iOS a512e744). */
+export async function coldAccountCount() { return (await loadAccounts()).length; }
+
 /** Every watched KasSigner address (0...maxAddressIndex of each account), for the .kachat names
  *  that may sit on them: `[{ account: label, index, address }]` (iOS kasSignerAddresses). */
 export async function coldWatchAddresses() {
@@ -128,8 +134,8 @@ export async function coldWatchAddresses() {
 }
 
 /** The addresses of the accounts with Alerts Off, flagged quiet: `[{ account, index, address,
- *  quiet: true }]`. A receive on them is still listed in the bell, only without the ping (K iOS
- *  01f71184: Received is always in the bell; the switches decide only the ping). */
+ *  quiet: true }]`. A receive on them stays out of the bell, but is looked at and marked handled, so
+ *  switching Alerts back on files nothing late (K iOS 46bde0ad, owner 2026-12-01). */
 export async function coldQuietWatchAddresses() {
   const out = [];
   for (const account of await loadAccounts()) {
@@ -775,6 +781,8 @@ export function showColdStorage() {
             <span class="muted">${SF.lockShield}</span>
             <div class="cold-empty-title">No Cold Storage Accounts</div>
             <p class="muted">Scan or paste a kpub exported from your KasSigner device to watch its balance.</p>
+            <!-- a video about it, on YouTube (K iOS a512e744, K-Desktop 032e31d, owner 2026-12-02) -->
+            <a class="cold-empty-video" href="https://youtu.be/eTplBPaoUH8" target="_blank" rel="noopener noreferrer">${PLAY_CIRCLE}<span>What is KasSigner?</span></a>
           </div>` : ""}
         ${(accounts || []).map(accountCardHtml).join("")}
       </div>

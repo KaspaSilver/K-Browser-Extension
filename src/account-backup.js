@@ -6,14 +6,14 @@
 //
 // An account created here is owed the steps (iOS AccountBackupStatus): until they are finished,
 // every tab shows the banner just above its title (orange, red once the account holds funds), and
-// Settings > Back Up Account leads with Complete Your Backup. The rules and their storage are
+// Settings > Account > Back Up Account leads with Complete Your Backup. The rules and their storage are
 // KaChat-Desktop's (shared/ui/account-backup-status.js); only addresses and times are kept there,
 // never a word.
 //
 // The words come out of the vault behind the wallet password (the browser's stand-in for iOS's
 // biometric gate), live in `flow` while a flow is open and nowhere else, and every step redraws
 // the screen from nothing, so a word leaves the page with its step. Nothing here logs or stores a
-// word. The steps never offer a copy: Settings > Back Up Account > View 12 or 24 Words does.
+// word. The steps never offer a copy: Settings > Account > View 12 or 24 Words does.
 //
 // iOS says "phone"; a browser can't know what it runs on, so these say "device", as KaChat-Desktop.
 
@@ -445,7 +445,7 @@ function renderTips(frame) {
       ${pointHtml(ICON.noCloud, "Never keep it online", "No photos, screenshots, cloud storage, notes apps, email or chats.")}
       ${pointHtml(ICON.hand, "Never share it", "Nobody needs your words. K and real support will never ask for them. Anyone who asks is trying to take your funds.")}
       ${hasPassphrase() ? pointHtml(ICON.split, "Keep your passphrase apart", "Store it away from your 12 or 24 words. You need both, and losing either one loses the account.") : ""}
-      ${pointHtml(ICON.gear, "You can see it again", "Your 12 or 24 words stay available in Settings > Back Up Account.")}`,
+      ${pointHtml(ICON.gear, "You can see it again", "Your 12 or 24 words stay available in Settings > Account.")}`,
     foot: '<button id="next" class="big">Finish Backup</button>',
   });
   $("#next").onclick = async () => { await confirmBackup(); close(); };

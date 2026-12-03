@@ -36,7 +36,7 @@ import { sendFeeChangedError, SEND_OUTCOME_UNKNOWN } from "../shared/engine/tran
 import { addressNumber, spendingIndexTitle } from "../shared/engine/quantum.js";
 import {
   receiveNotesFor, kasAmountText, kusdtFeeText, isHoldingUsed, shortKusdtAddress, visibilityShortAddress,
-  KUSDT_VISIBILITY_PAGE, makeHolding,
+  KUSDT_VISIBILITY_PAGE, makeHolding, visibilityKnownUsed, visibilityBalanceTags,
 } from "../shared/ui/kusdt-wallet.js";
 import {
   kusdt, kusdtAccount, secretKeyFor, ensureEngine, setSubmitAddress, syncKusdtAccount, kusdtAddressesInRange, revealKusdtSlot,
@@ -50,8 +50,10 @@ import {
 import { recipientCardHtml, recipientStatusHtml, recipientLookup, bindAddressBookButton } from "./send-pieces.js";
 import { scanQr } from "./camera.js";
 import { entryFor, entryName } from "./address-book.js";
+import { reviewPartyHtml, fillReviewParties } from "./review-party.js";
 import { managedAddressCardHtml } from "./manage.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
+import { bindSwipeToHide } from "./swipe-hide.js";
 import "./kusdt.css";
 
 const SYMBOL = KUSDT_TOKEN.symbol;
@@ -82,7 +84,7 @@ export const KUSDT_TEXT = Object.freeze({
   risk: "Not independently audited yet. Hold only what you can afford to lose.",
   aboutCoin: "Every kUSDT coin holds 1.5 KAS. It goes along with the kUSDT when you send it.",
   emptyTitle: "No kUSDT Yet",
-  emptyText: "Receive it on a fresh address, or get some for your Kaspa with Sell on the Wallet tab.",
+  emptyText: "Receive it on a fresh address, or swap Kaspa for it with Transact on the Wallet tab.",
   historyEmpty: "No kUSDT activity yet.",
   historyEmptyNote: "Sends, receives and combines in this browser show here from now on.",
   visibilityEmptyPage: "These addresses couldn't be derived right now. Go back a page or reopen this screen to retry.",
@@ -464,10 +466,9 @@ export function openKusdtSend({ startFrom = null, recipient = null, recipientNam
         ${u != null ? `<span class="kusdt-review-big">${kusdtCoinIconHtml(30)}<strong class="ss-review-big">${esc(formatKusdt(u))}</strong></span>
         <span class="ss-review-fiat">${esc(kusdtDollars(u))}</span>` : ""}
       </div>
-      <div class="kusdt-section-label">To</div>
-      ${address ? `<div class="sk-card">${recipientStatusHtml({ input: address, status: { valid: !S.recipientName, resolvedAddress: S.recipientName ? address : null, resolvedName: S.recipientName } })}</div>` : ""}
       <div class="sk-card ss-review-card">
-        ${reviewRowHtml("From", `<strong>${esc(f ? labelOf(f) : "--")}</strong>`)}
+        ${address ? reviewPartyHtml({ label: "To", name: S.recipientName, address }) : ""}
+        ${f ? reviewPartyHtml({ label: "From", fallbackName: labelOf(f), address: f.address }) : ""}
         ${reviewRowHtml("Goes With It", `<strong>${esc(kas(p ? p.kasToRecipient : KAS_PER_COIN))}</strong>`)}
         ${reviewRowHtml("Network Fee", `<strong>${esc(fee)}</strong>`)}
         ${reviewRowHtml("Total KAS", `<strong>${esc(p ? kas(p.kasToRecipient + p.fee) : "--")}</strong>`)}
@@ -481,6 +482,7 @@ export function openKusdtSend({ startFrom = null, recipient = null, recipientNam
     if (!swipe || flow.current !== "review" || !here()) return;
     swipe.setBody(reviewHtml());
     const body = swipe.body;
+    fillReviewParties(body);
     body.querySelector("#kusdt-fund")?.addEventListener("click", openFunding);
     body.querySelector("#kusdt-check-again")?.addEventListener("click", () => prepareAfterFunding(true));
     body.querySelector("#kusdt-rebuild")?.addEventListener("click", () => prepareSend());
@@ -786,7 +788,7 @@ export function openManageKusdt({ onBack }) {
   const rowHtml = (h) => {
     const chatting = h.spendingIndex == null;
     const isUsed = isHoldingUsed(h, { usedIndices: used, activity: w.activity() });
-    return managedAddressCardHtml({
+    const card = managedAddressCardHtml({
       attrs: `data-open="${esc(h.id)}"`,
       name: labelOf(h),
       menuAttr: hasMenu(h) ? `data-menu="${esc(h.id)}"` : null,
@@ -801,6 +803,23 @@ export function openManageKusdt({ onBack }) {
         ...(chatting ? [] : [{ action: "rename", icon: "rename", title: "Rename" }]),
       ],
     });
+    // Swipe left to hide (K 5d9bb760, K-Desktop d0adeed, owner 2026-12-01), as Manage Addresses; never
+    // the Chatting Address.
+    return chatting ? card : `
+      <div class="swipe-wrap" data-swipe="${esc(h.id)}">
+        <button class="swipe-hide" tabindex="-1" aria-label="Hide Address">${KUSDT_ICONS.eyeSlash}<span>Hide</span></button>
+        <div class="swipe-card">${card}</div>
+      </div>`;
+  };
+
+  /** The ⋮'s Hide Address and the swipe's Hide: off this list, back from kUSDT Address Visibility.
+   *  Never the Chatting Address. */
+  const hideHolding = (id) => {
+    const h = w.holdingById(id);
+    if (!h || h.spendingIndex == null) return;
+    if (w.isListed(h)) w.toggleListed(h);
+    if (app.dataset.screen === "kusdt-manage") paint();
+    toast(`Address hidden. Re-enable it in ${SYMBOL} Address Visibility.`);
   };
 
   const paint = () => {
@@ -811,6 +830,8 @@ export function openManageKusdt({ onBack }) {
     const hidden = w.hiddenCount();
     const held = w.heldHoldings();
     const busy = Boolean(discovering) || generating;
+    // repainted in place (a hide, a lookup landing): the list stays where it was scrolled
+    const scroll = app.dataset.screen === "kusdt-manage" ? app.querySelector(".manage-scroll")?.scrollTop || 0 : 0;
     render(`
       <header class="navbar">
         <button class="nav-back" id="back" aria-label="Back">${ICONS.back}<span>Back</span></button>
@@ -825,11 +846,11 @@ export function openManageKusdt({ onBack }) {
           <div class="bal-card-label">Total Balance</div>
           <div class="bal-card-amount">${units == null ? '<span class="spinner small-spin"></span>' : esc(formatKusdt(units))}</div>
           ${units != null ? `<div class="bal-card-detail">${esc(kusdtDollars(units))}</div>` : ""}
-          <button type="button" class="sk-chip kusdt-bridged" id="kusdt-about">Bridged by ${esc(KUSDT_TOKEN.issuer)}${KUSDT_ICONS.info}</button>
+          <div class="kusdt-pills">
+            <button type="button" class="sk-chip kusdt-bridged" id="kusdt-about">Bridged by ${esc(KUSDT_TOKEN.issuer)}${KUSDT_ICONS.info}</button>
+            <button type="button" class="sk-chip kusdt-open-trestly" id="kusdt-open-trestly">${KUSDT_ICONS.safari}Open Trestly</button>
+          </div>
         </div>
-        <button type="button" class="glass nav-row kusdt-open-trestly" id="kusdt-open-trestly">
-          <span class="nav-row-label"><span class="accent">${KUSDT_ICONS.safari}</span><span>Open Trestly</span></span>${ICONS.chevron}
-        </button>
         ${w.error ? statusLine(KUSDT_ICONS.warning, `Couldn't check ${SYMBOL} just now: ${w.error} Refresh to try again.`, "warn") : ""}
         ${w.refreshing ? spinnerLine(`Checking your ${SYMBOL}...`) : ""}
         ${rows.map(rowHtml).join("")}
@@ -840,20 +861,30 @@ export function openManageKusdt({ onBack }) {
         <div class="fab-room"></div>
       </div>
       <button class="fab" id="kusdt-new" aria-label="New Address" title="New Address" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : PLUS}</button>`, "kusdt-manage");
+    const scroller = app.querySelector(".manage-scroll");
+    if (scroller) scroller.scrollTop = scroll;
     $("#back").onclick = onBack;
     // Discover kUSDT Addresses (K iOS pulls the list down for it): its progress in a sheet
     $("#kusdt-refresh").onclick = openDiscover;
     $("#kusdt-visibility").onclick = () => { if (!discovering) openVisibility({ onBack: back }); };
     $("#kusdt-about").onclick = () => openAboutKusdt({ onBack: back });
-    // Open Trestly (K iOS 518fdc8c, owner 2026-11-23): Trestly's site, for its pool and everything
-    // else there. K iOS shows it inside the app connected to one address; here it is a new tab.
+    // Open Trestly (K iOS 518fdc8c; a pill on this card since K 46bde0ad, owner 2026-12-01): Trestly's
+    // site, for its pool and everything else there. K iOS shows it inside the app connected to one
+    // address; here it is a new tab.
     $("#kusdt-open-trestly").onclick = () => openExternal(kusdtDeployment(NETWORK).siteUrl);
     // the floating + adds a fresh regular address (K iOS 824a30bb)
     $("#kusdt-new").onclick = generate;
     const hiddenNote = $("#kusdt-hidden");
     if (hiddenNote) hiddenNote.onclick = () => openVisibility({ onBack: back });
+    const swipes = new Map();
+    for (const wrap of app.querySelectorAll("[data-swipe]")) {
+      const id = wrap.dataset.swipe;
+      swipes.set(id, bindSwipeToHide(wrap, { onHide: () => hideHolding(id) }));
+    }
     for (const card of app.querySelectorAll("[data-open]")) {
       card.onclick = (event) => {
+        // the click that ended a swipe, or closed an open row, opens nothing
+        if (swipes.get(card.dataset.open)?.wasSwiped()) return;
         if (event.target.closest("[data-menu]")) { rowMenu(card.dataset.open); return; }
         const button = event.target.closest("[data-card-action]");
         if (button) { if (!button.disabled) cardAction(card.dataset.open, button.dataset.cardAction); return; }
@@ -891,7 +922,7 @@ export function openManageKusdt({ onBack }) {
         ...(h.coinCount > 1 ? [{ label: "Combine Coins", subtitle: "Merges its coins into one and gives the extra KAS back.", icon: KUSDT_ICONS.merge, onClick: () => openCombineCoins(h, { onBack: back }) }] : []),
         ...(chatting ? [] : [{
           label: "Hide Address", subtitle: `Removes it from this list. Re-enable it in ${SYMBOL} Address Visibility.`, icon: KUSDT_ICONS.eyeSlash, tint: "orange",
-          onClick: () => { if (w.isListed(h)) w.toggleListed(h); paint(); toast(`Address hidden. Re-enable it in ${SYMBOL} Address Visibility.`); },
+          onClick: () => hideHolding(id),
         }]),
       ],
     });
@@ -983,35 +1014,110 @@ export function openManageKusdt({ onBack }) {
 
 // --- §7 kUSDT Address Visibility -------------------------------------------------------------
 
+// Laid out as Kaspa's Address Visibility (manage.js; K 5d9bb760, K-Desktop d0adeed, owner
+// 2026-12-01): each row's name when it has one, then on the right its kUSDT when it holds some, else
+// Used / Unused, "…" while that's being checked (or the check failed). No KAS here, and an amount not
+// known is never a guessed 0 (K 46bde0ad balanceTags). Used comes first from what this wallet already
+// knows, then from each row's own history read once it's on screen (about a dozen, never the page's 50
+// at once: audit 2026-12-01-2 L10); rows still unknown are looked at again when the live list lands.
+
+/** A row's right side, as Address Visibility draws it. */
+function visibilityTagsHtml(tags) {
+  return tags.map((tag) => {
+    if (tag.kind === "kusdt") return `<span class="accent tiny">${esc(formatKusdt(tag.units))}</span>`;
+    if (tag.kind === "used") return '<span class="used-badge used">Used</span>';
+    return `<span class="muted tiny">${tag.kind === "unused" ? "Unused" : "…"}</span>`;
+  }).join("");
+}
+
 function openVisibility({ onBack }) {
   const w = W();
+  const owner = kusdtAccount();
   let page = 0;
   let token = 0;
-  let rows = null;
+  let derived = null; // this page's addresses by index, null while they're worked out
+  let knownUsed = new Set(); // addresses remembered as used (Manage Addresses' Used)
+  const probed = new Map(); // address -> ever used, as this visit read it
+  const asking = new Set();
+  let observer = null;
+  const here = () => app.dataset.screen === "kusdt-visibility" && kusdtAccount() === owner;
+
   const load = async () => {
     const mine = ++token;
-    const owner = kusdtAccount();
-    rows = null;
-    paint();
     const start = page * KUSDT_VISIBILITY_PAGE;
-    const end = start + KUSDT_VISIBILITY_PAGE;
-    const held = new Map((w.heldHoldings() || []).filter((h) => h.spendingIndex != null).map((h) => [h.spendingIndex, h]));
-    let derived = new Map();
-    try { derived = await kusdtAddressesInRange(start, end); } catch { derived = new Map(); }
+    derived = null;
+    paint();
+    let found = new Map();
+    try { found = await kusdtAddressesInRange(start, start + KUSDT_VISIBILITY_PAGE); } catch { found = new Map(); }
     if (mine !== token || kusdtAccount() !== owner) return;
-    rows = [];
-    for (let i = start; i < end; i += 1) {
-      const h = held.get(i) || (derived.get(i) ? makeHolding(i, derived.get(i), 0n, 0) : null);
+    derived = found;
+    if (here()) paint();
+  };
+
+  /** The page's regular addresses (#1 on), with the kUSDT each holds now. */
+  const pageRows = () => {
+    const held = new Map((w.heldHoldings() || []).filter((h) => h.spendingIndex != null).map((h) => [h.spendingIndex, h]));
+    const start = page * KUSDT_VISIBILITY_PAGE;
+    const rows = [];
+    for (let i = start; i < start + KUSDT_VISIBILITY_PAGE; i += 1) {
+      const h = held.get(i) || (derived?.get(i) ? makeHolding(i, derived.get(i), 0n, 0) : null);
       if (h) rows.push(h);
     }
-    if (app.dataset.screen === "kusdt-visibility") paint();
+    return rows;
   };
-  const amountTag = (u) => (u > 0n ? `<span class="accent tiny">${esc(formatKusdt(u))}</span>` : '<span class="muted tiny">Unused</span>');
+  const usedOf = (h) => visibilityKnownUsed(h, {
+    usedIndices: knownUsed.has(h.address.toLowerCase()) ? new Set([h.spendingIndex]) : new Set(),
+    activity: w.activity(),
+  }) ?? probed.get(h.address) ?? null;
+  const tagsOf = (h) => visibilityTagsHtml(visibilityBalanceTags({ units: w.heldHoldings() == null ? null : h.units, used: usedOf(h) }));
+
+  /** One history read per row on screen that nothing marks used, five at a time. */
+  const watchRows = (rows) => {
+    observer?.disconnect();
+    const pending = new Map(rows.filter((h) => usedOf(h) == null).map((h) => [String(h.spendingIndex), h]));
+    if (!pending.size) return;
+    const queue = [];
+    const pump = () => {
+      while (asking.size < 5 && queue.length && here()) {
+        const h = queue.shift();
+        if (asking.has(h.address) || probed.has(h.address)) continue;
+        asking.add(h.address);
+        // null: it couldn't be read. "…" stays, and the next repaint asks again.
+        wallet.addressUsed(h.address).catch(() => null).then((answer) => {
+          asking.delete(h.address);
+          if (answer === true || answer === false) probed.set(h.address, answer);
+          if (!here()) return;
+          const cell = app.querySelector(`[data-vis-tags="${h.spendingIndex}"]`);
+          if (cell && derived) {
+            const row = pageRows().find((r) => r.address === h.address);
+            if (row) cell.innerHTML = tagsOf(row);
+          }
+          pump();
+        });
+      }
+    };
+    observer = new IntersectionObserver((entries, self) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        self.unobserve(entry.target);
+        const h = pending.get(entry.target.dataset.vis);
+        if (h) queue.push(h);
+      }
+      pump();
+    });
+    for (const button of app.querySelectorAll("[data-vis]")) if (pending.has(button.dataset.vis)) observer.observe(button);
+  };
+
+  let paintedPage = -1;
   const paint = () => {
-    const owner = kusdtAccount();
     const start = page * KUSDT_VISIBILITY_PAGE;
     const end = start + KUSDT_VISIBILITY_PAGE;
-    const chatting = (w.heldHoldings() || []).find((h) => h.spendingIndex == null);
+    const known = w.heldHoldings();
+    const chatting = (known || []).find((h) => h.spendingIndex == null);
+    const rows = derived ? pageRows() : null;
+    // repainted in place (a toggle, a lookup landing): the list stays where it was scrolled
+    const scroll = paintedPage === page ? app.querySelector(".manage-scroll")?.scrollTop || 0 : 0;
+    paintedPage = page;
     render(`
       <header class="navbar form-bar">
         <button class="bar-text" id="kusdt-hide-all">Hide All</button>
@@ -1019,22 +1125,23 @@ function openVisibility({ onBack }) {
         <button class="bar-text strong" id="done">Done</button>
       </header>
       <div class="manage-scroll flush">
+        ${rows && !rows.length ? `<p class="muted center-text pad">${esc(KUSDT_TEXT.visibilityEmptyPage)}</p>` : ""}
         <div class="plain-list">
-          ${page === 0 && owner ? `<div class="vis-row kusdt-vis-fixed">
+          ${page === 0 && owner ? `<div class="vis-row locked kusdt-vis-fixed">
             <span class="accent">${ICONS.circleCheck}</span>
-            <span class="tx-meta"><span><span class="strong small mono-digits">#0</span> <span class="muted tiny">Chatting Address</span></span>
+            <span class="tx-meta"><span class="kusdt-vis-head"><span class="strong small mono-digits">#0</span><span class="muted tiny kusdt-vis-name">Chatting Address</span></span>
               <span class="mono tiny muted">${esc(visibilityShortAddress(owner))}</span></span>
-            ${amountTag(chatting?.units ?? 0n)}
+            <span class="kusdt-vis-tags">${visibilityTagsHtml(visibilityBalanceTags({ units: known == null ? null : chatting?.units ?? 0n, used: true }))}</span>
           </div>` : ""}
           ${rows == null ? '<div class="center-text pad"><span class="spinner"></span></div>'
-            : !rows.length ? `<p class="muted center-text pad">${esc(KUSDT_TEXT.visibilityEmptyPage)}</p>`
             : rows.map((h) => {
               const on = w.isListed(h);
-              return `<button class="vis-row" data-vis="${h.spendingIndex}" data-address="${esc(h.address)}" aria-pressed="${on}">
+              const name = kusdtCustomLabel(h.spendingIndex);
+              return `<button class="vis-row" data-vis="${h.spendingIndex}" aria-pressed="${on}">
                 <span class="${on ? "accent" : "muted"}">${on ? ICONS.circleCheck : ICONS.circle}</span>
-                <span class="tx-meta"><span class="strong small mono-digits">#${addressNumber(h.spendingIndex)}</span>
+                <span class="tx-meta"><span class="kusdt-vis-head"><span class="strong small mono-digits">#${addressNumber(h.spendingIndex)}</span>${name ? `<span class="muted tiny kusdt-vis-name">${esc(name)}</span>` : ""}</span>
                   <span class="mono tiny muted">${esc(visibilityShortAddress(h.address))}</span></span>
-                ${amountTag(h.units)}
+                <span class="kusdt-vis-tags" data-vis-tags="${h.spendingIndex}">${tagsOf(h)}</span>
               </button>`;
             }).join("")}
         </div>
@@ -1044,7 +1151,9 @@ function openVisibility({ onBack }) {
         <span class="strong small mono-digits">#${page === 0 ? 0 : addressNumber(start)} - #${addressNumber(end - 1)}</span>
         <button class="icon plain accent" id="next" aria-label="Next page">${KUSDT_ICONS.chevronRight}</button>
       </div>`, "kusdt-visibility");
-    $("#done").onclick = onBack;
+    const scroller = app.querySelector(".manage-scroll");
+    if (scroller) scroller.scrollTop = scroll;
+    $("#done").onclick = () => { observer?.disconnect(); onBack(); };
     $("#prev").onclick = () => { if (page > 0) { page -= 1; load(); } };
     $("#next").onclick = () => { page += 1; load(); };
     $("#kusdt-hide-all").onclick = () => showAlert({
@@ -1056,15 +1165,21 @@ function openVisibility({ onBack }) {
     });
     for (const button of app.querySelectorAll("[data-vis]")) {
       button.onclick = () => {
-        const index = Number(button.dataset.vis);
-        const held = (w.heldHoldings() || []).find((h) => h.spendingIndex === index);
-        w.toggleListed(held || makeHolding(index, button.dataset.address || "", 0n, 0));
-        paint();
+        const h = pageRows().find((r) => r.spendingIndex === Number(button.dataset.vis));
+        if (!h) return;
+        w.toggleListed(h);
+        if (here()) paint();
       };
     }
+    if (rows) watchRows(rows);
   };
   show("kusdt-visibility", paint);
   load();
+  wallet.knownUsedAddresses().then((list) => {
+    knownUsed = new Set((list || []).map((a) => String(a).toLowerCase()));
+    if (here()) paint();
+  }).catch(() => {});
+  w.refreshIfStale().catch(() => {});
 }
 
 // --- §8 An address's page ------------------------------------------------------------------------
@@ -1228,7 +1343,7 @@ const GUIDE_CARDS = [
   { icon: "arrowUp", title: "Sending kUSDT", detail: "A send takes a little KAS from the same address for the network fee, plus 1.5 KAS for your change coin when you keep some kUSDT. If the address is short, Fund This Address tops it up from another of your addresses." },
   { icon: "merge", title: "Combine Coins", detail: "Each payment you receive is its own coin with its own 1.5 KAS. Combine Coins, in an address's menu, merges them into one and gives the extra KAS back." },
   // the K-Desktop wording (owner, 2026-11-20): Trestly's own site, in a new tab
-  { icon: "swap", title: "Swapping", detail: "To trade KAS and kUSDT, click Buy or Sell on the Wallet tab and choose kUSDT (Kaspa). K trades it through Trestly's pool with Trestly's own code, and asks you to approve each swap before anything is signed. To add to the pool, click Open Trestly in Manage kUSDT." },
+  { icon: "swap", title: "Swapping", detail: "To trade KAS and kUSDT, click Transact on the Wallet tab, then Swap, and choose Kaspa with kUSDT. K trades it through Trestly's pool with Trestly's own code, and asks you to approve each swap before anything is signed. To add to the pool, click Open Trestly in Manage kUSDT." },
   { icon: "clock", title: "History", detail: "kUSDT history is kept in this browser: sends, combines and payments received from now on. What happened before, or in another app, isn't shown." },
   { icon: "warning", title: "The Risks", detail: KUSDT_TEXT.risk, tone: "warn" },
 ];

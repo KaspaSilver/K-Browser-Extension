@@ -6,6 +6,7 @@
 // Run: node tools/test-ios-ad477625-change-slot.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { showSlotPatch } from "../src/spending-replace.js";
 import { QUANTUM_INDEX_BASE, isQuantumIndex, chainLocalIndex, spendingStateFromRecord, spendingRecordFromState } from "../shared/engine/quantum.js";
 
 const root = new URL("..", import.meta.url);
@@ -39,10 +40,10 @@ function sandbox(initial = {}) {
   const cachedAddresses = async (id) => (await getLocal(`kachat.addresses.${id}`)) || null;
   // eslint-disable-next-line no-new-func
   const api = new Function(
-    "getLocal", "setLocal", "netKey", "indexList", "cachedAddresses", "ACCOUNT_IDS_KEY",
+    "showSlotPatch", "getLocal", "setLocal", "netKey", "indexList", "cachedAddresses", "ACCOUNT_IDS_KEY",
     "QUANTUM_INDEX_BASE", "isQuantumIndex", "chainLocalIndex", "spendingStateFromRecord", "spendingRecordFromState",
     `${stateCode.replace(/export /g, "")}\n${releaseCode}\nreturn { spendingState, saveSpendingState, writeSpendingState, releaseUnusedChangeSlot };`,
-  )(getLocal, setLocal, netKey, indexList, cachedAddresses, "ids",
+  )(showSlotPatch, getLocal, setLocal, netKey, indexList, cachedAddresses, "ids",
     QUANTUM_INDEX_BASE, isQuantumIndex, chainLocalIndex, spendingStateFromRecord, spendingRecordFromState);
   return { ...api, store };
 }
@@ -91,15 +92,15 @@ await check("a regular slot is never given back, and ordinary writes still never
 
 await check("send(): the slot is given back only on the engine's outright \"no change\", and the primary stays", () => {
   const send = slice(wallet, "export async function send({", "/** What a spend makes known about its addresses");
-  assert.match(send, /\(result\) => \{ changeLanded = result\?\.changeLanded \?\? null; return result; \}/);
-  assert.match(send, /\(error\) => \{ changeLanded = error\?\.changeLanded \?\? null; throw error; \}/);
-  assert.match(send, /if \(changeAddress && changeLanded === false && await releaseUnusedChangeSlot\(from\.accountId, fresh\)\) changeAddress = null;\n\s+await noteSpend\(source, from, changeAddress\);/);
-  assert.match(send, /if \(changeAddress && wasPrimary\) await saveSpendingState\(from\.accountId, \{ activeIndex: fresh\.index \}\);/);
+  assert.match(send, /changeLanded = result\?\.changeLanded \?\? null; return result;/);
+  assert.match(send, /changeLanded = error\?\.changeLanded \?\? null;/);
+  assert.match(send, /if \(fresh && \(!paid \|\| changeLanded === false\) && await releaseUnusedChangeSlot\(from\.accountId, fresh\)\) slot = null;/);
+  assert.match(send, /if \(!slot \|\| changeLanded === false \|\| unknown\) return;/);
   // the release takes the claim's two locks in the claim's order
   assert.match(wallet, /const release = \(\) => withSpendingLock\(accountId, async \(\) => \{/);
   assert.match(wallet, /return locks\?\.request \? locks\.request\(`kapay-fresh-slot-\$\{accountId\}`, release\) : release\(\);/);
   // the engine says it (K-Desktop 56cd281)
-  assert.match(transactions, /return \{ result, txids, changeLanded \};/);
+  assert.match(transactions, /return \{ result, txids, changeLanded, sourceEmptied/);
 });
 
 await check("quantum \"not spent\" answers are reused for 10 minutes, in both checks", () => {

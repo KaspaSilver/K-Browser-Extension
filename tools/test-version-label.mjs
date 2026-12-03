@@ -22,8 +22,8 @@ check("shown on the unlock screen, the welcome screen and About", () => {
   const unlock = onboarding.slice(onboarding.indexOf("export function showUnlock"), onboarding.indexOf('</section>`, "unlock");'));
   assert.match(unlock, /\$\{appVersionLabel\(\) \? `<p class="onboard-version">\$\{esc\(appVersionLabel\(\)\)\}<\/p>` : ""\}/);
   assert.match(onboarding, /const appVersion = appVersionLabel\(\);/);
-  assert.match(read("src/settings.js"), /const version = appVersionText\(\);/);
-  assert.equal(JSON.parse(read("public/manifest.json")).version, "5.4");
+  assert.match(read("src/settings.js"), /<span>Version<\/span><span class="muted">\$\{esc\(appVersionText\(\)\)\}<\/span>/);
+  assert.equal(JSON.parse(read("public/manifest.json")).version, "5.5");
 });
 
 console.log(`\n${passed} passed`);

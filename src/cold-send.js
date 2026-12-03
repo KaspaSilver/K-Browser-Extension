@@ -45,12 +45,13 @@ import { KAS_UNIT, IS_TESTNET } from "./net.js";
 import { sompiFromUserText } from "./amounts.js";
 import { coldRecipientMassError } from "./send-guards.js";
 import { logWarn } from "./log.js";
+import { reviewPartyHtml, fillReviewParties } from "./review-party.js";
 import {
   recipientCardHtml, recipientStatusHtml, recipientLookup, bindAddressBookButton, amountState, feeControlsHtml, trimmedKas,
 } from "./send-pieces.js";
 import {
   createStepFlow, showStep, showSwipeUp, showFeeEditor, SWIPE_UP_LABELS, stepQuestionHtml, stepChipsHtml, bindKeypad,
-  applyKeypadKey, keypadAmountEntryHtml, paintKeypadAmountEntry, reviewAmountHtml, reviewRowHtml, reviewAddressHtml,
+  applyKeypadKey, keypadAmountEntryHtml, paintKeypadAmountEntry, reviewAmountHtml, reviewRowHtml,
   reviewCardHtml,
 } from "./send-steps.js";
 import {
@@ -367,13 +368,13 @@ export function showColdSend(opts) {
     ? `This address has more than ${KSPT_MAX_INPUTS} UTXOs. KasSigner can sign at most ${KSPT_MAX_INPUTS} inputs per transaction, so this merges the largest ${KSPT_MAX_INPUTS} into one. Run Compound again afterward to keep combining the rest.`
     : "Merges all of this address's UTXOs into a single one, so future sends need fewer inputs."}</p>` : "");
   const toRowHtml = (recipient) => {
-    if (intoItself) return esc("This address (consolidating)");
+    if (intoItself) return reviewRowHtml("To", esc("This address (consolidating)"));
     // a quantum compound's destination, named, once it is picked
-    if (compound && !recipient?.address) return '<span class="spinner small-spin"></span>';
+    if (compound && !recipient?.address) return reviewRowHtml("To", '<span class="spinner small-spin"></span>');
     const name = recipient?.name || (quantum && quantum.records.some((r) => r.address === String(recipient?.address || "").toLowerCase()) ? quantum.labelOf(recipient.address) : null);
-    return reviewAddressHtml({ name, address: recipient?.address || "" });
+    return reviewPartyHtml({ label: "To", name, address: recipient?.address || "" });
   };
-  const fromRowHtml = () => reviewAddressHtml({ name: "Cold Storage", address: from });
+  const fromRowHtml = () => reviewPartyHtml({ label: "From", fallbackName: "Cold Storage", address: from });
   const reviewHtml = () => {
     const amount = amountSompi();
     const fee = effectiveFee();
@@ -381,8 +382,8 @@ export function showColdSend(opts) {
     return `
       ${reviewAmountHtml({ eyebrow: compound ? "Consolidating" : "You're sending", amountText: amount != null ? kasText(amount) : null })}
       ${reviewCardHtml([
-        reviewRowHtml("To", toRowHtml({ name: s.recipient?.domain, address: effectiveAddress() })),
-        reviewRowHtml("From", fromRowHtml()),
+        toRowHtml({ name: s.recipient?.domain, address: effectiveAddress() }),
+        fromRowHtml(),
         reviewRowHtml("Total", total),
       ])}
       ${compoundNoteHtml()}
@@ -423,6 +424,7 @@ export function showColdSend(opts) {
   };
   const bindReview = () => {
     const body = handle.el;
+    fillReviewParties(body);
     for (const button of body.querySelectorAll("[data-tier]")) {
       button.onclick = () => {
         if (s.building) return;
@@ -513,6 +515,9 @@ export function showColdSend(opts) {
         quantumUnitIndex: quantum ? (quantum.record.unitIndex ?? null) : null,
         quantumUnitChain: quantum?.record.chain ?? QUANTUM_CHAIN_RECEIVE,
       });
+      // a Compound moves nothing out of the account (a quantum one to a new address of it): its coins
+      // don't steer the next pick after an unknown outcome (K iOS 46bde0ad movesMoneyOut)
+      if (compound) unsigned.movesMoneyOut = false;
       if (closed) return;
       // no change after all (a Max send): the address isn't taken
       if (pickChange && changeAddress && !unsigned.changeAddress) {
@@ -556,8 +561,8 @@ export function showColdSend(opts) {
   const summaryCardHtml = () => {
     const fee = BigInt(s.unsigned?.feeSompi ?? 0n);
     return reviewCardHtml([
-      reviewRowHtml("To", toRowHtml(s.builtRecipient)),
-      reviewRowHtml("From", fromRowHtml()),
+      toRowHtml(s.builtRecipient),
+      fromRowHtml(),
       reviewRowHtml("Network Fee", esc(kasText(fee))),
       ...(s.builtAmount != null ? [reviewRowHtml("Total", `<strong>${esc(kasText(s.builtAmount + fee))}</strong>`)] : []),
     ]);
@@ -704,7 +709,7 @@ export function showColdSend(opts) {
     try {
       decoded = decodeKspt(bytes);
       // The unsigned QR scanned back is not "Signed by KasSigner".
-      if (!decoded.signed) throw new Error("Scanned transaction is not signed");
+      if (!decoded.signed) throw new Error("The scanned transaction isn't signed.");
     } catch (error) {
       fail(error);
       return;
@@ -740,6 +745,7 @@ export function showColdSend(opts) {
       onDone: () => close(opts.onDone),
     });
     handle = { el: swipe.body, swipe, refresh() {} };
+    fillReviewParties(swipe.body);
   };
 
   /** The swipe let go (iOS broadcast): the signed transaction goes out, checked against what was

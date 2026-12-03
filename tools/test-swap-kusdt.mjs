@@ -156,7 +156,8 @@ await check("the extension's Swap: Approve armed late and never while blocked, c
   assert.match(swaps, /open\.timer = setTimeout\(\(\) => \{ if \(approval === open && !approvalBlocked\(p\)\) button\.disabled = false; \}, APPROVE_ARM_MS\);/);
   assert.match(swaps, /<button class="big" data-swap-approve disabled>Approve<\/button>/);
   assert.match(swaps, /onClose: \(\) => answerApproval\(false\)/);
-  assert.match(swaps, /onClose: \(\) => \{ clearTimeout\(estimateTimer\); clearTimeout\(depositTimer\); depositTimer = null; document\.removeEventListener\("visibilitychange", onVisibility\); answerApproval\(false\); releasePayoutHold\(\); \}/, "closing Buy/Sell declines, and lets the previewed payout slot go");
+  assert.match(swaps, /onClose: \(\) => \{ endScreen\(\); if \(!handingOff\) onClose\?\.\(\); \},/, "closing Swap ends it (K iOS 5d9bb760)");
+  assert.match(swaps, /hideKusdtSending\(\);\n\s+answerApproval\(false\);\n\s+if \(openSwap === self\) \{ openSwap = null; releasePayoutHold\(\); \}/, "which declines, and lets the previewed payout slot go");
   const glue = read("src/swap-kusdt.js");
   assert.match(glue, /const key = unlocked;\n\s+unlocked = null;\n\s+return key && key\.address === target\?\.address \? key\.hex : null;/, "once, for that address only");
   assert.match(glue, /\} finally \{\n\s+unlocked = null;/, "dropped whatever happens");

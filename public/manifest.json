@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "K Extension",
   "short_name": "K",
-  "version": "5.4",
+  "version": "5.5",
   "description": "K, the Kaspa wallet: send and receive KAS, manage addresses and domains, and connect to Kaspa websites.",
   "icons": {
     "16": "icons/k-16.png",

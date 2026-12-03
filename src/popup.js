@@ -8,7 +8,7 @@ import "./kachat-label.js";
 import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import {
-  app, isTab, esc, render, $, toast, copyText, settings, noteActivity, ICONS, showQr, showQrPending, showSheet, closeDialogs, RECEIVE_NOTES,
+  app, isTab, esc, render, $, toast, copyText, settings, noteActivity, ICONS, navHeader, showQr, showSheet, closeDialogs, RECEIVE_NOTES,
 } from "./ui.js";
 import { showSend } from "./send.js";
 import { showRequestPayment } from "./request-payment.js";
@@ -26,10 +26,10 @@ import { cachedOwnedCount } from "./kachat-owned-cache.js";
 // Amount fields show thousands commas as you type ("12,345.5"), the value underneath plain (iOS 40c5258).
 installGroupedAmountInputs();
 import { startKachatNamesNotifier } from "./kachat-notifier.js";
-import { kachatLive, kachatNames, forgetKachatSigner } from "./kachat-names.js";
+import { kachatLive, kachatNames, kachatRegistry, forgetKachatSigner } from "./kachat-names.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
 import { faucetCardHtml, startFaucetClaim, noteFaucetBalance, faucetPending } from "./faucet.js";
-import { showSettings } from "./settings.js";
+import { showSettings, K_DONATION_ADDRESS } from "./settings.js";
 import { setBackupContext, backupBannerHtml, bindBackupBanner, hygieneCardHtml, bindHygieneCard, clearBackupFlow } from "./account-backup.js";
 import { showApproval, followOwedConnections } from "./approve.js";
 import { confirmSpend, cancelSpendPrompt } from "./spend-auth.js";
@@ -40,17 +40,22 @@ wallet.setSpendAuthorizer(confirmSpend);
 import * as dock from "./dock.js";
 import { NETWORK, NETWORK_MIRROR_KEY, IS_TESTNET, syncNetworkMirror } from "./net.js";
 
-import { showColdStorage, coldWatchAddresses, coldQuietWatchAddresses } from "./cold.js";
+import { showColdStorage, coldWatchAddresses, coldQuietWatchAddresses, coldAccountCount } from "./cold.js";
 import { showPortfolio } from "./portfolio.js";
 import { showCameraPermissionPage } from "./camera.js";
 import { startKusdt, kusdtCardHtml, watchKusdtCard, openWalletSend, openManageKusdt } from "./kusdt-screens.js";
-import { kusdt } from "./kusdt.js";
+import { kusdt, kusdtListedIndices } from "./kusdt.js";
 import { kaspaCoinIconHtml } from "./kusdt-icons.js";
 import { logWarn } from "./log.js";
 import { revealedSpendingIndices } from "../shared/engine/quantum.js";
 import {
-  showsFundButton, FUND_BUTTON_TEXT, FUND_RECEIVE_OPTION, RECEIVE_CHOICE, receiveChoiceOptions, knownWalletTotal,
+  showsFundButton, FUND_BUTTON_TEXT, FUND_RECEIVE_OPTION, knownWalletTotal,
 } from "./receive-waiting.js";
+import { showReceive } from "./receive-screen.js";
+import { bindActionPanel } from "./action-panel.js";
+import { HOME_ICONS, assetsWorthText, assetsRowHtml, squareHtml, transactPillHtml } from "./wallet-home.js";
+import { savedHistoryCount } from "./swap-history.js";
+import { walletPriceCardHtml, bindWalletPriceCard, portfoliosWorthText } from "./portfolio-price-card.js";
 
 const params = new URLSearchParams(location.search);
 const isApproval = params.get("view") === "approve";
@@ -77,7 +82,7 @@ async function boot() {
 }
 
 // The Wallet tab's screens keep the dock; sheets and full-screen flows (send, keys, QR) don't.
-dock.showsDock("home", "manage-chat", "manage-list", "manage-spending", "domains", "domain-detail",
+dock.showsDock("home", "assets", "manage-chat", "manage-list", "manage-spending", "domains", "domain-detail",
   "licenses", "kachat-name", "identity-picker", "identity-detail", "kusdt-manage", "kusdt-address");
 dock.registerTab("profile", () => showHome());
 dock.registerTab("cold", () => showColdStorage());
@@ -85,11 +90,27 @@ dock.registerTab("portfolio", () => showPortfolio());
 // the .kachat marketplace, its own tab right of Wallet
 dock.registerTab("kachat", () => showKachatMarket());
 // Settings as a dock tab (iOS 040f91a SettingsView(isDockTab: true)): no Back, Log Out last.
-dock.registerTab("settings", () => showSettings({ isDockTab: true, onLogOut: confirmLogOut, onDelete: deleteCurrentAccount }));
+dock.registerTab("settings", () => showSettings({ isDockTab: true, onLogOut: confirmLogOut, onDelete: deleteCurrentAccount, onDonate: openDonation }));
+/** Settings > Donate to K (K iOS a512e744): Send Kaspa with K's address filled in. */
+function openDonation({ onClose }) {
+  const main = homeState?.addresses?.main;
+  if (main) showSend({ source: { kind: "main" }, fromAddress: main, title: "Donate to K", recipient: K_DONATION_ADDRESS, onClose });
+}
 // A contact's Send KAS: Send Kaspa from the chatting address, to the saved address.
 addressBook.setAddressBookSend((address, onClose) => {
   const main = homeState?.addresses?.main;
   if (main) showSend({ source: { kind: "main" }, fromAddress: main, recipient: address, onClose });
+});
+
+// An address a send emptied stays on Manage Addresses when it holds a .kachat name or Manage kUSDT lists
+// it (K iOS 46bde0ad mustKeepReplacedAddressShown). Kept too when either can't be told: another account's,
+// kUSDT not read yet, a names lookup that failed.
+wallet.setKeepsReplacedShown(async ({ accountId, index, address }) => {
+  if (accountId !== homeState?.account?.id || !kusdt().lastRefreshed || kusdtListedIndices().has(Number(index))) return true;
+  const registry = kachatRegistry();
+  if (!registry) return false;
+  const names = await registry.readOwnersOfNames([address]);
+  return !names.complete || names.owners.size > 0;
 });
 
 setHandlers({
@@ -179,18 +200,17 @@ async function followAccountSwitch() {
   return enterApp();
 }
 
-// --- home: KaPay iOS's Wallet tab -----------------------------------------------------------
+// --- home: K iOS's Wallet tab ----------------------------------------------------------------
 //
-// Section for section as ProfileView lays it out since KaPay iOS 953b255, KaChat's Wallet tab: the
-// toolbar (connection dot, the whole hot wallet's balance in the middle - Tap To Fund Your Chatting
-// Address while the chatting balance is 0 - the bell, then expand and lock), the backup banner while
-// it's owed and the pinned "Wallet" title; then the balance list (Kaspa, kUSDT; K iOS 09c9e601),
-// Send, Receive, Buy and Sell, Backup Hygiene when it's due, then the Request Payment, Your
-// Usernames, Buy/Sell History and Contacts rows. The Chatting Address row went in K iOS 09c9e601
-// (owner 2026-11-28): Receive offers it. No profile card, share button or floating arrows: a profile belongs to KaChat and
-// KaPost. About and the account's name are in Settings. Help is left out: its only guide is the
-// .kachat names guide. Buy and Sell replaced Swap and Request on the button row (K iOS 824a30bb,
-// owner 2026-11-26; K-Desktop 32c457c): Request Payment and Buy/Sell History are rows under them.
+// Section for section as WalletView lays it out since K iOS a512e744 (K-Desktop 032e31d, owner
+// 2026-12-02): the toolbar (connection dot, the whole hot wallet's balance in the middle - Tap To Fund
+// Your Chatting Address while the chatting balance is 0 - the bell, then expand and lock), the backup
+// banner while it's owed and the pinned "Wallet" title; then Kaspa's price, the Assets row (opening a row
+// for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Portfolio, Cold Storage, Your
+// Usernames and Buy/Sell History as squares. Send, Receive, Request Payment, Swap and Buy with Debit
+// Card rise out of Transact, the pill at the bottom (wallet-home.js). Portfolio and Cold Storage keep
+// their dock items here, as on K-Desktop's computer layout. Contacts, which K opens from Chats, is a row
+// under the squares: there are no chats here.
 //
 // Your Usernames counts the account's .kachat names (K iOS 518fdc8c: the only name service).
 
@@ -245,6 +265,8 @@ async function showHome() {
   if (homeState.balances?.total != null) dock.setStatus({ balanceText: wallet.formatKas(homeState.balances.total, 8) });
   paintHome();
   refreshHome();
+  const s = homeState;
+  coldAccountCount().then((count) => { if (homeState === s && s.coldCount !== count) { s.coldCount = count; paintHomeIfShowing(s); } }).catch(() => {});
   followOwedConnections().catch(() => {});
   // kUSDT for this account: its addresses, then a look at its balances (K-Desktop initKusdt)
   startKusdt().then(() => {
@@ -254,16 +276,52 @@ async function showHome() {
   });
 }
 
-/** Repaints the kUSDT row of the balance list in place while the Wallet tab shows. */
+/** Repaints what kUSDT's balance shows in place: the Assets row's worth, or Assets' kUSDT row. */
 function paintKusdtCard() {
+  const worth = document.querySelector("#assets-worth");
+  if (worth && homeState) worth.textContent = assetsWorth(homeState);
   const card = document.querySelector("#kusdt-card");
-  if (!card || app.dataset.screen !== "home") return;
+  if (!card || app.dataset.screen !== "assets") return;
   card.outerHTML = kusdtCardHtml();
   const fresh = document.querySelector("#kusdt-card");
-  if (fresh) fresh.onclick = openKusdtManage;
+  if (fresh) fresh.onclick = () => openManageKusdt({ onBack: showAssets });
 }
 watchKusdtCard(paintKusdtCard);
 function openKusdtManage() { openManageKusdt({ onBack: showHome }); }
+const assetsWorth = (s) => assetsWorthText({ kaspaSompi: s.balances?.total ?? null, units: kusdt().balance(), price: s.price });
+
+/** Assets (K iOS a512e744 WalletAssetsView): what the account holds, a row each. Kaspa (chatting and
+ *  spending together, hidden addresses too) opens Manage Addresses, kUSDT opens Manage kUSDT. */
+function showAssets() {
+  const s = homeState;
+  if (!s) return showHome();
+  const total = s.balances?.total ?? null;
+  const fiat = total != null && !IS_TESTNET ? wallet.formatFiat(total, s.price) : "";
+  render(`
+    ${navHeader({ title: "Assets", backLabel: "Wallet" })}
+    <section class="screen">
+      <div class="wallet-balance-list">
+        <button class="wallet-balance-row" id="total-balance" aria-label="Kaspa balance, open Manage Addresses">
+          <span class="wallet-balance-row-icon">${kaspaCoinIconHtml(36)}</span>
+          <span class="wallet-balance-row-name">Kaspa</span>
+          <span class="wallet-balance-row-figures">
+            <span class="wallet-balance-row-amount">${total != null ? `${esc(wallet.formatKas(total, 8))} KAS` : "--"}</span>
+            ${fiat ? `<span class="wallet-balance-row-worth">${esc(fiat)}</span>` : ""}
+          </span>
+          ${ICONS.chevron}
+        </button>
+        ${kusdtCardHtml()}
+      </div>
+    </section>`, "assets");
+  dock.remember(showAssets);
+  $("#back").onclick = showHome;
+  $("#kusdt-card").onclick = () => openManageKusdt({ onBack: showAssets });
+  $("#total-balance").onclick = () => showManageAddresses({
+    onBack: showAssets,
+    onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null,
+  });
+  kusdt().refreshIfStale().catch(() => {});
+}
 
 // --- Expired .kachat names (iOS 6ac48a7): a dismissible banner while any is in its grace period ---
 
@@ -339,50 +397,22 @@ function paintHome() {
       <div class="profile-title"><h1>Wallet</h1></div>
       <section class="profile-body">
         ${graceBannerHtml(s)}
-        <!-- The balance list (K iOS 09c9e601 WalletView.balanceList, K-Desktop 6dfa609, owner
-             2026-11-28): a row per asset with its logo, total and worth, in place of the cards
-             swiped between. Kaspa (chatting and spending together, hidden addresses too) opens
-             Manage Addresses, whose Total Balance card has the Chatting / Spending breakdown; kUSDT
-             opens Manage kUSDT. -->
-        <div class="wallet-balance-list">
-          <button class="wallet-balance-row" id="total-balance" aria-label="Kaspa balance, open Manage Addresses">
-            <span class="wallet-balance-row-icon">${kaspaCoinIconHtml(36)}</span>
-            <span class="wallet-balance-row-name">Kaspa</span>
-            <span class="wallet-balance-row-figures">
-              <span class="wallet-balance-row-amount">${totalSompi != null ? `${esc(wallet.formatKas(totalSompi, 8))} KAS` : "--"}</span>
-              ${fiat ? `<span class="wallet-balance-row-worth">${esc(fiat)}</span>` : ""}
-            </span>
-            ${ICONS.chevron}
-          </button>
-          ${kusdtCardHtml()}
-        </div>
+        ${walletPriceCardHtml()}
+        ${assetsRowHtml(assetsWorth(s))}
         ${s.scanning ? '<p class="muted small center-text wallet-scanning"><span class="spinner small-spin"></span> Scanning your addresses for balances…</p>' : ""}
-        <div class="wallet-actions">
-          ${actionButton("send", "Send", ACTION.send)}
-          ${actionButton("receive", "Receive", ACTION.receive)}
-          ${actionButton("buy", "Buy", ACTION.buy)}
-          ${actionButton("sell", "Sell", ACTION.sell)}
-        </div>
         ${hygieneCardHtml()}
         ${IS_TESTNET && main ? faucetCardHtml(main) : ""}
-        <!-- Which address a send comes from is picked on the send screen (From), so this tab
-             doesn't split Main from Spending or have a "primary". -->
-        <!-- Request Payment, Your Usernames, Buy/Sell History, Contacts as rows; Manage Addresses is
-             the balance list's Kaspa row. No Chatting Address row (K iOS 09c9e601): Receive offers it. -->
-        <button class="glass nav-row" id="request">
-          <span class="nav-row-label">${ACTION.requestRow}<span>Request Payment</span></span>${ICONS.chevron}
-        </button>
-        <button class="glass nav-row" id="domains">
-          <span class="nav-row-label">${ICONS.at}<span>Your Usernames</span></span>
-          <span class="nav-row-value">${expiredCount ? `<span class="nav-row-expired">${ICONS.warning}${esc(`${expiredCount} Expired`)}</span>` : ""}${domainCount ? esc(String(domainCount)) : ""}</span>${ICONS.chevron}
-        </button>
-        <button class="glass nav-row" id="swap-history">
-          <span class="nav-row-label">${ACTION.history}<span>Buy/Sell History</span></span>${ICONS.chevron}
-        </button>
+        <div class="wallet-squares">
+          ${squareHtml({ id: "portfolio", title: "Portfolio", icon: HOME_ICONS.portfolio, detail: portfoliosWorthText(s.account.id) })}
+          ${squareHtml({ id: "cold", title: "Cold Storage", icon: HOME_ICONS.cold, detail: s.coldCount == null ? "" : String(s.coldCount) })}
+          ${squareHtml({ id: "domains", title: "Your Usernames", icon: ICONS.at, detail: String(domainCount), badge: expiredCount ? `<span class="nav-row-expired">${ICONS.warning}${esc(`${expiredCount} Expired`)}</span>` : "" })}
+          ${squareHtml({ id: "swap-history", title: "Buy/Sell History", icon: HOME_ICONS.history, detail: String(main ? savedHistoryCount(main) : 0) })}
+        </div>
         <button class="glass nav-row" id="address-book">
           <span class="nav-row-label">${addressBook.CONTACTS_ICON}<span>Contacts</span></span>${ICONS.chevron}
         </button>
       </section>
+      ${transactPillHtml()}
     </div>`, "home");
 
   $("#dot").onclick = () => toast(s.connection === "ok" ? `Connected to ${wallet.connectedNodeUrl().replace(/^wss:\/\//, "")}` : s.connection === "bad" ? "Can't reach a Kaspa node - retrying" : "Connecting to the Kaspa network…");
@@ -399,24 +429,27 @@ function paintHome() {
   const expand = $("#expand");
   if (expand) expand.onclick = async () => { await ext.tabs.create({ url: ext.runtime.getURL("popup.html?view=tab") }); window.close(); };
 
-  // Receive asks which address first (K iOS 09c9e601, owner 2026-11-28): the Chatting Address, or a
-  // fresh one, which waits off Manage Addresses until it's paid. Each comes back to the Wallet tab.
   const back = () => dock.returnToTab();
   // Send: Kaspa or kUSDT (K-Desktop openWalletSend, KaPay iOS 3d126db SendAssetChooser)
   const sendKaspa = () => { if (main) showSend({ source: { kind: "main" }, fromAddress: main, navTitle: "Send Kaspa", onClose: back }); };
-  $("#send").onclick = () => { if (main) openWalletSend({ kaspaTotalSompi: totalSompi, onKaspa: sendKaspa, onBack: back }); };
-  $("#receive").onclick = () => openReceiveChoice(s, back);
-  $("#request").onclick = () => showRequestPayment();
-  // Buy and Sell (K iOS 824a30bb): Buy/Sell's steps, ChangeNOW for coins on other networks and kUSDT
-  // through Trestly's pool; Buy asks Crypto or Debit Card on mainnet (buy-kaspa.js).
-  $("#buy").onclick = () => import("./buy-kaspa.js").then((m) => m.openBuyKaspa());
-  $("#sell").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "sell" }));
-  $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history" }));
-  $("#kusdt-card").onclick = openKusdtManage;
-  $("#total-balance").onclick = () => showManageAddresses({
-    onBack: showHome,
-    onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null,
+  // Transact (K iOS a512e744 actionsMenu). Receive shows the QR at once (K 5d9bb760); Swap is kUSDT on
+  // Trestly's pool or another coin through ChangeNOW, either way round; Buy is by debit card.
+  bindActionPanel($("#transact"), {
+    label: "Transact",
+    items: () => [
+      { title: "Send", icon: HOME_ICONS.send, disabled: !main, action: () => openWalletSend({ kaspaTotalSompi: homeState?.balances?.total ?? null, onKaspa: sendKaspa, onBack: back }) },
+      { title: "Receive", icon: HOME_ICONS.receive, disabled: !main, action: () => showReceive({ accountId: s.account.id, main, mainBalance: homeState?.balances?.main ?? null, onClose: back }) },
+      { title: "Request Payment", icon: HOME_ICONS.request, action: () => showRequestPayment() },
+      { title: "Swap", icon: HOME_ICONS.swap, action: () => import("./swaps.js").then((m) => m.showSwapStart({ onClose: back })) },
+      { title: "Buy with Debit Card", icon: HOME_ICONS.card, action: () => import("./buy-kaspa.js").then((m) => m.showBuyStart({ onClose: back })) },
+    ],
   });
+  // the card also keeps the Portfolio square's figure: what every portfolio is worth
+  bindWalletPriceCard({ onBack: showHome, worthEl: $("#portfolio .wallet-square-detail") });
+  $("#assets").onclick = showAssets;
+  $("#portfolio").onclick = () => dock.selectTab("portfolio");
+  $("#cold").onclick = () => dock.selectTab("cold");
+  $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
   $("#address-book").onclick = () => addressBook.showAddressBook({ onBack: showHome });
   $("#domains").onclick = () => { if (main) showDomains({ address: main, onBack: showHome }); };
   // Claim Testnet Kaspa (testnet only): the faucet opens in a tab; a wallet open in its own tab
@@ -434,43 +467,12 @@ function paintHome() {
   };
 }
 
-/** One of Send, Receive, Buy and Sell (iOS walletActionButton): a filled accent circle, its name under. */
-function actionButton(id, title, icon) {
-  return `<button class="wallet-action" id="${id}"><span class="wallet-action-circle">${icon}</span><span>${esc(title)}</span></button>`;
-}
-const stroke = (body, size = 24) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-// arrow.up / arrow.down / plus / minus; the rows' doc.text and clock.arrow.circlepath
-const ACTION = {
-  send: stroke('<path d="M12 19V5M6 11l6-6 6 6"/>'),
-  receive: stroke('<path d="M12 5v14M6 13l6 6 6-6"/>'),
-  buy: stroke('<path d="M12 5v14M5 12h14"/>'),
-  sell: stroke('<path d="M5 12h14"/>'),
-  requestRow: stroke('<path d="M14 3.5H7.4A1.9 1.9 0 0 0 5.5 5.4v13.2a1.9 1.9 0 0 0 1.9 1.9h9.2a1.9 1.9 0 0 0 1.9-1.9V8Z"/><path d="M14 3.5V8h4.5M9 13h6M9 16.5h4"/>', 18),
-  history: stroke('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V8H7"/><path d="M12 7.5V12l3 2"/>', 18),
-};
-
-// Receive's and the fund sheet's row icons (bubble.left.and.bubble.right / sparkles,
-// bitcoinsign.circle / creditcard)
+// The fund sheet's row icons (bitcoinsign.circle / creditcard)
 const line = (body) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const SHEET_ICON = {
-  chatting: line('<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4 4v-4h0A2 2 0 0 1 4 14Z"/>'),
-  fresh: line('<path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>'),
   crypto: line('<circle cx="12" cy="12" r="9"/><path d="M9.5 7.5v9M9.5 8h3.8a2 2 0 0 1 0 4H9.5h4.3a2 2 0 0 1 0 4H9.5M11 6v2M11 16v2"/>'),
   card: line('<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 14.5h4"/>'),
 };
-
-/** Wallet's Receive (K iOS 09c9e601 receiveChoiceSheet, K-Desktop openWalletReceive): "Receive",
- *  the Chatting Address or a Fresh Address. An account without 12 or 24 words would go straight to
- *  the Chatting Address (K-Desktop caf31b5); every account here is made from them. */
-function openReceiveChoice(s, back) {
-  const open = { chatting: () => openChattingQr(s, back), fresh: () => openReceive(back) };
-  const options = receiveChoiceOptions(true);
-  if (options.length === 1) { open[options[0].id](); return; }
-  showSheet({
-    title: RECEIVE_CHOICE.title,
-    rows: options.map((o) => ({ label: o.title, subtitle: o.subtitle, icon: SHEET_ICON[o.id], onClick: open[o.id] })),
-  });
-}
 
 // Tap To Fund Your Chatting Address (K iOS 09c9e601 FundChattingAddressButton, K-Desktop 6dfa609,
 // owner 2026-11-28): the top bar at a chatting balance of exactly 0 KAS. It opens Buy Kaspa with
@@ -554,38 +556,7 @@ async function lockWallet() {
   showUnlock();
 }
 
-// Receive's Fresh Address hands out a never-used address (iOS ReceiveKaspaQRView over
-// freshReceiveAddress): "Preparing a fresh address" while it is worked out, then the white QR page
-// with the address's balance in the bar. It waits off Manage Addresses until it's paid, and is
-// never handed out again (K iOS 09c9e601 / e0ecf6ec, wallet.freshReceive). An answer that comes back after an account switch (this window
-// followed one, or Receive was opened again meanwhile) is dropped (KaPay iOS 2da5f4b).
-let receiveSeq = 0;
-async function openReceive(onBack) {
-  const epoch = accountEpoch;
-  const mine = ++receiveSeq;
-  const stale = () => epoch !== accountEpoch || mine !== receiveSeq || app.dataset.screen !== "qr";
-  showQrPending({ onBack });
-  let fresh;
-  try { fresh = await wallet.freshReceive(); } catch { fresh = null; }
-  if (stale()) return;
-  const address = fresh?.address;
-  if (!address) return showQrPending({ failed: true, onBack });
-  let balanceSompi = null;
-  try { balanceSompi = (await wallet.balancesFor([address]))[address] ?? null; } catch { /* unknown - nothing shown */ }
-  if (stale()) return;
-  // a regular address (KaPay iOS e188209): it takes kUSDT as well as Kaspa
-  showQr({
-    heading: "Receive Kaspa",
-    label: fresh.label,
-    address,
-    balanceSompi,
-    privacy: RECEIVE_NOTES.fresh,
-    notes: [RECEIVE_NOTES.kaspaAndKusdt, RECEIVE_NOTES.receiveUse],
-    onBack,
-  });
-}
-
-// The chatting address's QR (Receive's Chatting Address, the fund button's Receive Kaspa), shown
+// The chatting address's QR (the fund button's Receive Kaspa), shown
 // from the recovery phrase, not only the cache (audit EXT-006).
 async function openChattingQr(s, onBack) {
   const main = s?.addresses?.main;
@@ -659,7 +630,7 @@ async function bellReceipts(s) {
   for (const address of Object.values(s.addresses.spending || {})) list.push({ address, label: "Spending address" });
   try {
     for (const c of await coldWatchAddresses()) list.push({ address: c.address, label: `Cold storage (${c.account})` });
-    // Alerts Off: still listed, without the red dot - the switches decide only the ping (K 01f71184)
+    // Alerts Off: looked at, so its transactions are marked handled, but kept out of the bell (K 46bde0ad)
     for (const c of await coldQuietWatchAddresses()) list.push({ address: c.address, label: `Cold storage (${c.account})`, quiet: true });
   } catch { /* no KasSigner accounts */ }
   if (homeState !== s) return;

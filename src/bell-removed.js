@@ -10,9 +10,9 @@
 // Desktop's cleared-through times.
 //
 // Each address's own Received switch (K iOS b2d6775c, K-Desktop 0642315 ui/address-activity.js):
-// the stored list of silenced addresses, lowercased. Like every switch in K it only stops the
-// ping - here the bell's red dot, the extension having no notifications (owner 2026-10-16: bell
-// only) - and the receive is still listed (K iOS 01f71184).
+// the stored list of silenced addresses, lowercased. Such an address stays out of the bell entirely,
+// Kaspa and kUSDT alike (K iOS 46bde0ad, K-Desktop 76e344e, owner 2026-12-01; bell-receipts.js
+// listsInBell).
 
 export const BELL_REMOVED_MAX = 1000;
 

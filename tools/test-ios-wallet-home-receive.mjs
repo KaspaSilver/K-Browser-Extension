@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, revealReceivePatch, releaseFundedWaiting,
-  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_CHOICE, receiveChoiceOptions, FUND_RECEIVE_OPTION, knownWalletTotal,
+  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_PAGES, RECEIVE_REVEAL_MS, FUND_RECEIVE_OPTION, knownWalletTotal,
 } from "../src/receive-waiting.js";
 import { firstVerifiedFreshIndex, freshRegularIndex } from "../shared/ui/kusdt-wallet.js";
 
@@ -24,6 +24,7 @@ async function check(name, fn) {
 }
 
 const popup = read("src/popup.js");
+const receive = read("src/receive-screen.js");
 const wallet = read("src/wallet.js");
 const kusdtJs = read("src/kusdt.js");
 const screens = read("src/kusdt-screens.js");
@@ -86,11 +87,14 @@ await check("the fund button: a chatting balance known to be 0, or its sheet sti
   assert.equal(FUND_RECEIVE_OPTION.title, "Receive Kaspa");
 });
 
-await check("Receive asks Chatting or Fresh Address, K's words; no words: Chatting only", () => {
-  assert.equal(RECEIVE_CHOICE.title, "Receive");
-  assert.deepEqual(receiveChoiceOptions(true).map((o) => o.title), ["Chatting Address", "Fresh Address"]);
-  assert.equal(receiveChoiceOptions(true)[0].subtitle, "The address people message and pay you on.");
-  assert.deepEqual(receiveChoiceOptions(false).map((o) => o.id), ["chatting"]);
+await check("Receive has two buttons, Fresh Address first; a second on screen hands it out (K 5d9bb760)", () => {
+  assert.deepEqual(RECEIVE_PAGES.map((p) => [p.id, p.title]), [["fresh", "Fresh Address"], ["chatting", "Chatting Address"]]);
+  assert.equal(RECEIVE_REVEAL_MS, 1000);
+  assert.match(receive, /page: "fresh"/);
+  assert.match(receive, /fresh = await wallet\.freshReceive\(\{ reveal: false \}\)/, "found without being handed out");
+  assert.match(receive, /if \(state\.page === "fresh" && !\(await handOut\(\)\)\) return;\n\s+copyText\(address\);/, "copied: handed out first");
+  assert.match(receive, /wallet\.identityFor\(accountId\)/, "the chatting address from the recovery phrase");
+  assert.match(wallet, /if \(!reveal\) \{ holdFreshSlot\(FRESH_SLOT_PURPOSE\.receive, index, account\.id\); return answer\(index, address\); \}/);
 });
 
 await check("a total from the kept figures only when every revealed address has one", () => {
@@ -115,21 +119,23 @@ await check("a fresh slot: every candidate checked, a failed lookup asked twice 
   assert.equal(all.reason, "allUsed", "no unchecked 21st");
 });
 
-await check("Wallet tab: the balance list, no pager, no Chatting Address row", () => {
-  assert.match(popup, /<div class="wallet-balance-list">/);
-  assert.match(popup, /id="total-balance" aria-label="Kaspa balance, open Manage Addresses"/);
-  assert.match(popup, /\$\{kusdtCardHtml\(\)\}\n\s+<\/div>/);
-  assert.doesNotMatch(popup, /wallet-card-pager|data-card-pill|setWalletCardPage|id="chatting-qr"/);
+await check("Wallet tab: one Assets row opening a row per asset, four squares, Transact (K a512e744)", () => {
+  assert.match(popup, /\$\{assetsRowHtml\(assetsWorth\(s\)\)\}/);
+  const assets = popup.slice(popup.indexOf("function showAssets()"), popup.indexOf("// --- Expired .kachat names"));
+  assert.match(assets, /id="total-balance" aria-label="Kaspa balance, open Manage Addresses"/);
+  assert.match(assets, /\$\{kusdtCardHtml\(\)\}/);
+  assert.match(assets, /const fiat = total != null && !IS_TESTNET \? wallet\.formatFiat\(total, s\.price\) : "";/);
+  assert.match(assets, /\$\{total != null \? `\$\{esc\(wallet\.formatKas\(total, 8\)\)\} KAS` : "--"\}/);
+  for (const title of ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History"]) assert.ok(popup.includes(`title: "${title}", icon: `), title);
+  const transact = popup.slice(popup.indexOf('bindActionPanel($("#transact")'), popup.indexOf("bindWalletPriceCard("));
+  assert.deepEqual([...transact.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
   assert.match(screens, /<button class="wallet-balance-row" id="kusdt-card" aria-label="kUSDT balance, open Manage kUSDT">/);
-  assert.doesNotMatch(kusdtCss, /wallet-card-pager|wallet-card-pill/);
   assert.match(styles, /\.wallet-balance-row-amount \{/);
   assert.match(styles, /\.toolbar-balance\.toolbar-fund \{/);
 });
 
-await check("Wallet tab: no fiat on testnet; unknown balances are --", () => {
-  assert.match(popup, /const fiat = totalSompi != null && !IS_TESTNET \? wallet\.formatFiat\(totalSompi, s\.price\) : "";/);
+await check("Wallet tab: unknown balances are --", () => {
   assert.match(popup, /const knownTotal = knownWalletTotal\(knownBalances, revealedSpendingIndices\(spending\)\);/);
-  assert.match(popup, /\$\{totalSompi != null \? `\$\{esc\(wallet\.formatKas\(totalSompi, 8\)\)\} KAS` : "--"\}/);
   assert.match(wallet, /balancesByAddress = Object\.fromEntries\(indexes\.map\(\(i\) => \[addresses\[i\], known\.spending\[i\] \?\? null\]\)\);/, "a failed read is never kept as 0");
   assert.match(wallet, /balanceSompi: balancesByAddress\[addresses\[index\]\] \?\? null,/);
 });
@@ -141,11 +147,8 @@ await check("the fund button opens Buy Kaspa with Receive Kaspa; kept while its 
   assert.match(popup, /IS_TESTNET \? null : \{ label: "Buy Kaspa with Debit Card"/);
 });
 
-await check("Receive: the choice sheet; Fresh Address is wallet.freshReceive", () => {
-  assert.match(popup, /\$\("#receive"\)\.onclick = \(\) => openReceiveChoice\(s, back\);/);
-  assert.match(popup, /const open = \{ chatting: \(\) => openChattingQr\(s, back\), fresh: \(\) => openReceive\(back\) \};/);
-  assert.match(popup, /if \(options\.length === 1\) \{ open\[options\[0\]\.id\]\(\); return; \}/);
-  assert.match(popup, /wallet\.releaseAllFreshSlots\(\);/, "a window leaving its account lets go of its holds");
+await check("a window leaving its account lets go of its holds", () => {
+  assert.match(popup, /wallet\.releaseAllFreshSlots\(\);/);
 });
 
 await check("wallet.js: a fresh receive address waits off the list and is never handed out twice", () => {

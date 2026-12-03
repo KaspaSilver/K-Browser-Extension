@@ -15,8 +15,8 @@
 //
 // Each address's ⋮, and the Chatting Address's own ⋮, turns its Received notification off or on,
 // and the cards say Notifies or Silent (K iOS b2d6775c, K-Desktop 0642315). The extension has no
-// notifications (owner 2026-10-16: bell only), so the switch decides the bell's red dot: a silenced
-// address's receives are still listed (bell.js). Left out because the extension has no
+// notifications (owner 2026-10-16: bell only), so the switch decides the bell: a silenced
+// address's receives stay out of it (bell.js, K iOS 46bde0ad). Left out because the extension has no
 // counterpart: the app-wide "Notify on receive" switch and the Chat Privacy tab (chats only).
 
 import { remember } from "./dock.js";
@@ -767,7 +767,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     }
     state.loading = false;
     if (here()) paint();
-    probeUsed();
+    probeUsed().then(tidyOnce).catch(() => {});
     probeDomains();
     probeChatting();
     probeQuantumSpent();
@@ -805,6 +805,29 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     await Promise.all(Array.from({ length: 8 }, worker));
   };
 
+  // Once per account (K iOS 46bde0ad hideEmptyUsedAddressesOnce, owner 2026-12-01): the empty used
+  // addresses K listed by itself are hidden. Only from a live list, with every .kachat lookup answered
+  // and kUSDT's addresses known: a name or kUSDT holder is never tidied away.
+  const tidyOnce = async () => {
+    const list = state.list;
+    if (!list?.live || state.error || list.state?.tidied) return;
+    if (kusdtAccount() !== state.chatting?.address || !kusdt().lastRefreshed) return;
+    const shown = list.rows.filter((r) => !r.hidden);
+    const registry = kachatRegistry();
+    const names = registry ? await registry.readOwnersOfNames(shown.map((r) => r.address)) : { owners: new Set(), complete: true };
+    if (!names.complete) return;
+    const held = new Set([...names.owners].map((a) => String(a).toLowerCase()));
+    const keep = new Set([...kusdtListedIndices()].map(Number));
+    for (const row of shown) if (held.has(row.address.toLowerCase())) keep.add(row.index);
+    const rows = list.rows.map((r) => ({ index: r.index, balanceSompi: r.balanceSompi, used: usedOf(r) }));
+    if (!(await wallet.tidyEmptyUsedOnce(list.accountId, rows, keep))) return;
+    const fresh = await wallet.spendingList().catch(() => null);
+    if (!fresh || fresh.accountId !== list.accountId) return;
+    state.list = fresh;
+    listSnapshot = fresh;
+    if (here()) paint();
+  };
+
   // the chatting address's Used tag (its Contains username tag comes with probeDomains)
   const probeChatting = async () => {
     const address = state.chatting?.address;
@@ -833,7 +856,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
 
   // Each address's own Received switch (K iOS b2d6775c receiveSwitchRow, K-Desktop 0642315
   // receiveSwitchOption), kept for the account by its chatting address. Only the ping - the bell's
-  // red dot here: the receive is still listed in Notifications.
+  // red dot here, and the receive isn't listed in Notifications either (K iOS 46bde0ad, e99cde40).
   const main = () => state.chatting?.address || null;
   const receiveSwitchRow = (address, { isChatting = false } = {}) => {
     const on = isReceiveSwitchOn(main(), address);
@@ -841,8 +864,8 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
       label: on ? "Turn Off Notifications" : "Turn On Notifications",
       subtitle: on
         ? (isChatting
-          ? "Stops the bell's red dot when Kaspa is sent to this address outside a chat. It's still listed in Notifications."
-          : "Stops the bell's red dot when Kaspa arrives on this address. It's still listed in Notifications.")
+          ? "Stops the bell's red dot when Kaspa is sent to this address outside a chat. It isn't listed in Notifications either."
+          : "Stops the bell's red dot when Kaspa arrives on this address. It isn't listed in Notifications either.")
         : "Notifies you when Kaspa arrives on this address.",
       icon: on ? SF.bellSlash : SF.bell,
       onClick: () => {

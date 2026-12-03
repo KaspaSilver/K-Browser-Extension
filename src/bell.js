@@ -11,15 +11,18 @@
 // (K iOS a0271930, K-Desktop 0642315 / 6dfa609 / caf31b5): a removed row stays gone on this
 // device, by id (bell-removed.js), and Clear All takes only the rows shown.
 //
-// Every receive is listed (K iOS 01f71184, K-Desktop 14489c5). An address's own Received switch in
-// Manage Addresses (K iOS b2d6775c, K-Desktop 0642315) decides only the ping, which here is the red
-// dot: a silenced address's row comes in already seen.
+// Every receive is listed (K iOS 01f71184, K-Desktop 14489c5) except on an address whose own
+// notifications are off - Manage Addresses' ⋮ (K iOS b2d6775c), a Cold Storage account's Alerts -
+// which stays out of the bell entirely (K iOS 46bde0ad, K-Desktop 76e344e, owner 2026-12-01). It is
+// still looked at and its transactions marked handled, so switching it back on files nothing late.
 //
 // A browser wallet only runs while it is open, so receipts are found the way iOS's catch-up finds
 // them: each address's balance is compared with the last one seen, and a rise is attributed to the
 // transactions that paid it since then - leaving out any whose inputs come from this wallet's own
-// addresses (change, consolidations, sends between your own addresses). When the rise can't be
-// attributed it still shows, as "Balance increased by". The chatting address counts plain
+// addresses (change, consolidations, sends between your own addresses). A rise the history doesn't
+// explain is checked against the address's coins (bell-receipts.js, K iOS 46bde0ad): coins seen
+// before are nothing new, a new coin's transaction is read and filed as a receipt, and only one that
+// can't be read leaves "Balance increased by". The chatting address counts plain
 // transfers only (iOS 56b75c8): a transaction with a payload - a chat payment, a handshake - is
 // the chat's own news, and its balance gets no "increased by" row (it moves with every chat). The first look at an address only records
 // where it stands, so importing a wallet never fills the bell with old payments.
@@ -35,6 +38,7 @@ import { checkedSompiSum } from "../shared/engine/amounts.js";
 import {
   parseRemovedIds, rememberRemovedIds, rowsToClear, parseMutedAddresses, withAddressSwitch, CATCH_UP_TX_COUNT,
 } from "./bell-removed.js";
+import { clockAhead, listsInBell, spendsOwnFunds, stableNotificationHash, txBlockTimeMs, unattributedCoinReceipts } from "./bell-receipts.js";
 
 const MAX_ENTRIES = 100;
 const MAX_HANDLED = 500;
@@ -147,24 +151,37 @@ export function onBellChange(fn) {
 }
 function changed() { for (const fn of listeners) { try { fn(); } catch { /* a listener's own problem */ } } }
 
-// a quiet row (a silenced address's receive) is listed but never lights the dot
+// a quiet row (a silenced address's receive, filed before K 46bde0ad kept those out) never lights the dot
 export const unreadCount = () => entries.filter((e) => !e.quiet && e.timestamp > lastSeenAt).length;
 
 /** Adds a row once (by id). `source`: "wallet" or "kachat"; `targetId`: the name for .kachat rows.
  *  `account`: the chatting address the row is about - dropped when the bell has moved to another
- *  account meanwhile (a check that started before an account switch). `quiet`: listed without the
- *  red dot (an address whose Received switch is off). A row removed with Clear All or Delete is
- *  refused: it stays gone on this device (K iOS a0271930). */
-export function record({ id, source, title, body = "", timestamp = Date.now(), targetId = null, account = null, quiet = false }) {
+ *  account meanwhile (a check that started before an account switch). A row removed with Clear All
+ *  or Delete is refused: it stays gone on this device (K iOS a0271930). */
+export function record({ id, source, title, body = "", timestamp = Date.now(), targetId = null, account = null }) {
   if (!scope || !id || (source !== "wallet" && source !== "kachat")) return;
   if (account && scopeFor(account) !== scope) return;
   syncRemoved();
   if (removedIds.has(String(id))) return;
   if (entries.some((e) => e.id === id)) return;
-  entries.unshift({ id, source, title, body, timestamp, targetId, ...(quiet ? { quiet: true } : {}) });
+  entries.unshift({ id, source, title, body, timestamp, targetId });
   if (entries.length > MAX_ENTRIES) entries = entries.slice(0, MAX_ENTRIES);
   write(entriesKey(), entries);
   changed();
+}
+
+/** `row` in `account`'s feed, whichever account this window shows by now (K 46bde0ad recordMaybeSent: a
+ *  trade whose outcome isn't known goes in the bell of the account it started on). */
+export function recordFor(account, row) {
+  const key = scopeFor(account);
+  if (!key || !row?.id) return;
+  if (key === scope) { record(row); return; }
+  if (parseRemovedIds(read(`kachat_bell_removed:${key}`, [])).includes(String(row.id))) return;
+  const name = `kachat_bell_entries:${key}`;
+  const stored = read(name, []);
+  const list = Array.isArray(stored) ? stored.filter(Boolean) : [];
+  if (list.some((e) => e.id === row.id)) return;
+  write(name, [{ id: row.id, source: row.source, title: row.title, body: row.body || "", timestamp: row.timestamp || Date.now(), targetId: row.targetId ?? null }, ...list].slice(0, MAX_ENTRIES));
 }
 
 function markAllSeen() {
@@ -205,7 +222,8 @@ export function clearShown(drawnIds) {
 
 // --- Each address's own Received switch (K iOS b2d6775c, K-Desktop 0642315) -------------------
 // Manage Addresses' ⋮ on a spending address, and on the Chatting Address, turns it off or on, per
-// account (`main`: its chatting address). Off: the receive is still listed, just without the dot.
+// account (`main`: its chatting address). Off: nothing received on it, Kaspa or kUSDT, goes in the
+// bell (K iOS 46bde0ad, K-Desktop 76e344e).
 
 function mutedSet(main) {
   if (!main) return new Set();
@@ -222,6 +240,25 @@ export function setReceiveSwitch(main, address, on) {
   if (!next) return false;
   write(mutedKeyFor(main), next);
   return true;
+}
+
+/** Whether a kUSDT coin received on `address` goes in the bell: the same switch as its Kaspa (K iOS
+ *  46bde0ad). Cold Storage addresses never hold kUSDT here, so only the address's own switch counts. */
+export function addressListsInBell(main, address) {
+  return listsInBell({ switchOn: isReceiveSwitchOn(main, address) });
+}
+
+/** A transaction this wallet made (`main`: its chatting address) is never "Received": a kUSDT send's
+ *  KAS change, or what Combine Coins gives back, can come with no input from your own addresses (the
+ *  coins sit at their contract address; K-Desktop ui/address-activity.js markOwnTransaction). */
+export function noteOwnTransaction(main, txid) {
+  const id = String(txid || "").trim().toLowerCase();
+  const key = scopeFor(main);
+  if (!key || !/^[0-9a-f]{64}$/.test(id)) return;
+  const name = `kachat_bell_handled:${key}`;
+  const list = read(name, []);
+  const known = Array.isArray(list) ? list : [];
+  if (!known.includes(id)) write(name, [...known, id].slice(-MAX_HANDLED));
 }
 
 // --- The bell button and its sheet ---------------------------------------------------------
@@ -353,17 +390,69 @@ const formatKas = (sompi) => {
 };
 const shortAddress = (a) => (a.length > 20 ? `${a.slice(0, 14)}...${a.slice(-6)}` : a);
 
+/** One transaction as the REST API sends it, inputs with their previous-outpoint address, or null. */
+async function fetchTransaction(txid) {
+  const base = wallet.restApiUrl().replace(/\/+$/, "");
+  try {
+    const response = await fetch(`${base}/transactions/${encodeURIComponent(txid)}?resolve_previous_outpoints=light`, {
+      headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) return null;
+    const tx = await response.json();
+    return tx && Array.isArray(tx.outputs) ? tx : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `(txid, index)` -> that output's address, each transaction read once. */
+function outputAddressLookup() {
+  const cache = new Map();
+  return async (txid, index) => {
+    if (!cache.has(txid)) cache.set(txid, fetchTransaction(txid));
+    const tx = await cache.get(txid);
+    const output = (tx?.outputs || []).find((o, i) => Number(o?.index ?? i) === index);
+    return output?.script_public_key_address || null;
+  };
+}
+
+/** The transactions behind the coins `address` holds now, as the node says, newest first (not block
+ *  rewards). */
+async function coinTransactionIds(address) {
+  const coins = await wallet.namesNodeMethods().getUtxosWithCovenants([address]);
+  return [...new Set(coins.filter((c) => !c.isCoinbase)
+    .sort((a, b) => (a.blockDaaScore === b.blockDaaScore ? 0 : a.blockDaaScore > b.blockDaaScore ? -1 : 1))
+    .map((c) => String(c.outpoint?.transactionId || "").toLowerCase()).filter(Boolean))];
+}
+
+/** How far this computer's clock runs ahead of the network's, ms (0 when it doesn't, or can't be
+ *  told). Block times are the network's and the last look's time is this computer's: with a fast
+ *  clock a payment that just came would read as older than the last look and never be filed. */
+async function clockAheadMs() {
+  try {
+    const point = await wallet.namesNodeMethods().currentDagPoint();
+    return clockAhead(Date.now(), Number(point.pastMedianTime));
+  } catch {
+    return 0;
+  }
+}
+
+/** What a transaction's outputs pay `address`, sompi; null when it can't be real (past u64). */
+const sompiTo = (tx, address) => checkedSompiSum((tx.outputs || [])
+  .filter((o) => String(o.script_public_key_address || "").toLowerCase() === address)
+  .map((o) => o.amount ?? 0));
+
 /**
  * Checks the wallet's own addresses for Kaspa that arrived since the last look and records a row
  * per paying transaction. `addresses`: `[{ address, label, chatting?, quiet? }]` - every address of
  * this account (the chatting address, all spending addresses, KasSigner addresses); all of them
- * count as "yours" for the self-send check. `chatting`: plain transfers only. `account`: their
- * chatting address (the feed they belong to). Never throws.
+ * count as "yours" for the self-send check. `chatting`: plain transfers only. `quiet`: a Cold Storage
+ * account with Alerts Off. `account`: their chatting address (the feed they belong to). Never throws.
  *
- * Every receive goes in the bell, whatever the address's Received switch says; the switch decides
- * only the ping - here the red dot (K iOS 01f71184, K-Desktop 14489c5). A look reads the address's
- * 3 newest transactions (CATCH_UP_TX_COUNT, K 01f71184 audit B6), and a transaction whose sum to
- * this address can't be real (past u64, K 01f71184 R6) is skipped.
+ * An address whose notifications are off (its own switch, or `quiet` on every list it is on) files
+ * nothing (K iOS 46bde0ad listsInBell); its transactions are still marked handled. A look reads the
+ * address's 3 newest transactions (CATCH_UP_TX_COUNT, K 01f71184 audit B6), and a transaction whose
+ * sum to this address can't be real (past u64, K 01f71184 R6) is skipped.
  */
 export async function checkReceipts(addresses, { force = false, account = null } = {}) {
   if (!scope || receiptsRunning || !addresses?.length) return;
@@ -373,29 +462,35 @@ export async function checkReceipts(addresses, { force = false, account = null }
   receiptsRunning = true;
   receiptsAt = Date.now();
   const myScope = scope;
+  const switched = () => scope !== myScope;
   try {
     const list = [...new Set(addresses.map((a) => String(a.address).toLowerCase()).filter(Boolean))];
     // the first label an address gets wins: chatting, then spending, then cold storage
     const labels = new Map();
     const chattingSet = new Set();
-    const quietSet = new Set();
+    const alertsOn = new Set();
     for (const a of addresses) {
       const key = String(a.address).toLowerCase();
       if (!labels.has(key)) labels.set(key, a.label);
       if (a.chatting) chattingSet.add(key);
-      // `quiet`: listed without the dot (a Cold Storage account with Alerts Off, K 01f71184)
-      if (a.quiet) quietSet.add(key);
+      // a Cold Storage address that is a spending address or the Chatting Address too stays listed
+      if (!a.quiet) alertsOn.add(key);
     }
     const own = new Set(list);
-    // silenced addresses (Manage Addresses' ⋮): listed, without the red dot
+    // addresses whose notifications are off (Manage Addresses' ⋮): out of the bell
     const muted = mutedSet(account);
     let now;
     try { now = await wallet.balancesFor(list); } catch { return; }
-    if (scope !== myScope) return;
+    if (switched()) return;
     const baseline = read(baselineKey(), {});
-    const handled = new Set(read(handledKey(), []));
+    const handled = new Set(read(handledKey(), []).map((id) => String(id).toLowerCase()));
+    // what this wallet sent meanwhile (noteOwnTransaction), before anything is called a receipt
+    const syncHandled = () => { for (const id of read(handledKey(), [])) handled.add(String(id).toLowerCase()); };
+    const outputAddress = outputAddressLookup();
+    const isOwn = (tx) => spendsOwnFunds(tx, own, { outputAddress });
     const next = { ...baseline };
     const stamp = Date.now();
+    let ahead = null; // asked once, and only when something came
     for (const address of list) {
       const balance = BigInt(now[address] ?? 0n);
       const before = baseline[address];
@@ -407,51 +502,74 @@ export async function checkReceipts(addresses, { force = false, account = null }
       const delta = balance - prev;
       const label = labels.get(address) || "Your address";
       const chatting = chattingSet.has(address);
-      const txs = await wallet.recentTransactions(address, CATCH_UP_TX_COUNT);
-      if (scope !== myScope) return;
-      let attributed = false;
-      if (txs) {
-        // only what paid this address since the last look (block times are in ms)
-        const since = Number(before.at || 0) - 120_000;
-        for (const tx of txs) {
-          const txId = tx.transaction_id;
-          const toAddress = checkedSompiSum((tx.outputs || [])
-            .filter((o) => String(o.script_public_key_address || "").toLowerCase() === address)
-            .map((o) => o.amount ?? 0));
-          if (!txId || toAddress == null || toAddress <= 0n) continue;
-          if (handled.has(txId)) { attributed = true; continue; }
-          if (Number(tx.block_time || 0) < since) continue;
-          attributed = true;
-          // the chatting address: a chat payment or a handshake (a payload) is the chat's news
-          if (chatting && String(tx.payload || "") !== "") { handled.add(txId); continue; }
-          handled.add(txId);
-          const inputs = (tx.inputs || []).map((i) => String(i.previous_outpoint_address || "").toLowerCase()).filter(Boolean);
-          const selfSend = inputs.length > 0 && inputs.some((a) => own.has(a));
-          if (selfSend) continue;
-          record({
-            id: `wallet-${txId}-${address.slice(-12)}`, source: "wallet",
-            title: `Received ${formatKas(toAddress)} ${KAS_UNIT}`,
-            body: `${label} ${shortAddress(address)}`,
-            timestamp: Number(tx.block_time) || stamp,
-            // the address it reached: the row opens its history (iOS 95e2cba)
-            targetId: address,
-            quiet: muted.has(address) || quietSet.has(address),
-          });
-        }
-      }
-      if (!attributed && !chatting) {
-        // the rise isn't in the recent transactions (deep history, an indexer behind): say so anyway
+      const listed = listsInBell({ switchOn: !muted.has(address), alertsOff: !alertsOn.has(address) });
+      const fileReceived = (txId, sompi, blockTime) => {
+        if (!listed) return;
         record({
-          id: `wallet-bal-${address.slice(-12)}-${stamp}`, source: "wallet",
-          title: `Balance increased by ${formatKas(delta)} ${KAS_UNIT}`,
+          id: `wallet-${txId}-${address.slice(-12)}`, source: "wallet",
+          title: `Received ${formatKas(sompi)} ${KAS_UNIT}`,
+          body: `${label} ${shortAddress(address)}`,
+          timestamp: blockTime || stamp,
+          // the address it reached: the row opens its history (iOS 95e2cba)
+          targetId: address,
+        });
+      };
+      // only what paid this address since the last look (block times are in ms)
+      ahead ??= await clockAheadMs();
+      const since = Number(before.at || 0) - 120_000 - ahead;
+      const txs = await wallet.recentTransactions(address, CATCH_UP_TX_COUNT);
+      if (switched()) return;
+      syncHandled();
+      let attributed = false;
+      for (const tx of txs || []) {
+        const txId = String(tx.transaction_id || "").toLowerCase();
+        const toAddress = sompiTo(tx, address);
+        if (!txId || toAddress == null || toAddress <= 0n) continue;
+        if (handled.has(txId)) { attributed = true; continue; }
+        if (Number(tx.block_time || 0) < since) continue;
+        attributed = true;
+        // the chatting address: a chat payment or a handshake (a payload) is the chat's news
+        if (chatting && String(tx.payload || "") !== "") { handled.add(txId); continue; }
+        const selfSend = (await isOwn(tx)) === true;
+        if (switched()) return;
+        handled.add(txId);
+        if (selfSend) continue;
+        fileReceived(txId, toAddress, txBlockTimeMs(tx));
+      }
+      // The rise isn't in the recent transactions (the read failed, deep history, an indexer behind):
+      // the coins themselves say what came (K iOS 46bde0ad announceUnattributedCoins). Not for the
+      // chatting address, whose balance moves with every chat payment.
+      if (attributed || chatting) continue;
+      let coinTxIds;
+      try { coinTxIds = await coinTransactionIds(address); } catch {
+        // its coins couldn't be read: nothing is guessed, the next look compares with the same balance
+        next[address] = before;
+        continue;
+      }
+      if (switched()) return;
+      if (!listed) { for (const txId of coinTxIds.slice(0, 50)) handled.add(txId); continue; }
+      const found = await unattributedCoinReceipts({
+        coinTxIds, handled, floor: since, fetchTx: fetchTransaction, isOwn, readTo: (tx) => sompiTo(tx, address), switched,
+      });
+      if (found.abandoned) return;
+      if (found.nothingNew) continue; // back to coins already seen
+      syncHandled();
+      for (const receipt of found.receipts) if (!handled.has(receipt.txid)) fileReceived(receipt.txid, receipt.amount, receipt.blockTime);
+      for (const txId of found.handledNow) handled.add(txId);
+      if (found.unread.length && delta > found.filed) {
+        const left = delta - found.filed;
+        record({
+          // the same coins, the same row: never filed twice
+          id: `wallet-bal-${address.slice(-12)}-${stableNotificationHash([...found.unread].sort().join(","))}`, source: "wallet",
+          title: `Balance increased by ${formatKas(left)} ${KAS_UNIT}`,
           body: `${label} ${shortAddress(address)}`,
           timestamp: stamp,
           targetId: address,
-          quiet: muted.has(address) || quietSet.has(address),
         });
       }
     }
     write(baselineKey(), next);
+    syncHandled();
     write(handledKey(), [...handled].slice(-MAX_HANDLED));
   } catch (error) {
     logWarn("[KaPay] bell receipts:", error);

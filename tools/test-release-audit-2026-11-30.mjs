@@ -35,7 +35,8 @@ check("Back Up Account is as tall as the popup, so its buttons are never below t
 });
 
 check("Buy/Sell's agreements keep Continue in view", () => {
-  assert.match(css, /\.panel-body \.swap-agreements > button\.big \{ position: sticky;|\.panel-body button\.big:last-child, \.panel-body \.swap-agreements > button\.big \{ position: sticky;/);
+  assert.match(read("src/swaps.js"), /<div class="swap-foot">\n\s+<button class="big" data-swap-agree/);
+  assert.match(read("src/swaps.css"), /\.swap-foot \{ position: sticky; bottom: 0;/);
 });
 
 check("a trade waits for the node to drop coins a send or trade just spent before refusing them", () => {

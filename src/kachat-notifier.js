@@ -11,8 +11,9 @@
 // The indexer's pushes reach only the chatting address and stop at expiry, and the extension has
 // no notifications permission (owner, 2026-10-16: bell only), so its reminders are bell rows, for
 // every name of the wallet (K iOS b49a021d, owner 2026-11-27: "make sure no one misses it"):
-// renewal open, expired, a week before grace ends (where grace is over two weeks) and a day before
-// - iOS's local reminders (XP-024, reminders.js times).
+// renewal open, 3 days and 1 day before expiry (K iOS 5d9bb760, K-Desktop d0adeed), expired, a week
+// before grace ends (where grace is over two weeks) and a day before - iOS's local reminders (XP-024,
+// reminders.js times).
 
 import { kachatNames } from "./kachat-names.js";
 import { KAS_UNIT } from "./net.js";
@@ -20,6 +21,7 @@ import { Status } from "../shared/engine/kachat-names/registry-state.js";
 import { dayString } from "../shared/engine/kachat-names/actions.js";
 import { amount } from "./kachat-live.js";
 import { record } from "./bell.js";
+import { dueExpiryReminder } from "./kachat-expiry-reminders.js";
 import { logWarn } from "./log.js";
 
 const SNAPSHOT_PREFIX = "kachat-names-notifier-v1:";
@@ -112,15 +114,26 @@ export async function checkKachatNamesNews() {
       const prev = old?.names?.[n.name];
       const s = prev && prev.expiresAt === expiresAt
         ? { ...prev }
-        : { expiresAt, renewNoted: false, graceNoted: false, weekNoted: false, lastCallNoted: false, lapsedNoted: false };
+        : { expiresAt, renewNoted: false, threeDaysNoted: false, oneDayNoted: false, graceNoted: false, weekNoted: false, lastCallNoted: false, lapsedNoted: false };
       switch (n.status(graceMs, now)) {
-        case Status.active:
+        case Status.active: {
+          // 3 days and 1 day before it expires: the latest due says it all, so the earlier ones
+          // missed meanwhile (the popup was closed) aren't filed beside it
+          const soon = dueExpiryReminder(n, params, stamp);
+          if (soon && !s.oneDayNoted && !(soon.id === "3days" && s.threeDaysNoted)) {
+            post(`${soon.id}-${n.name}-${expiresAt}`, n.name, `${display} expires ${soon.when}`,
+              `Renewal is open: renew it before ${dayString(Number(n.expiresAt))} to keep it.`);
+            s.renewNoted = true;
+            s.threeDaysNoted = true;
+            if (soon.id === "1day") s.oneDayNoted = true;
+          }
           if (!s.renewNoted && n.renewOpen(params, now)) {
             post(`renew-${n.name}-${expiresAt}`, n.name, `Renew ${display}`,
               `Renewal is open: renew it before ${dayString(Number(n.expiresAt))} to keep it.`);
             s.renewNoted = true;
           }
           break;
+        }
         case Status.grace: {
           s.renewNoted = true;
           const grace = BigInt(graceMs);

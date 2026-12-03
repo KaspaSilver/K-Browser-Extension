@@ -209,7 +209,7 @@ const PLUS = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke
 const SCAN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>';
 
 /** An entry's picture: the photo you assigned to it, else a placeholder. Local only - no lookups. */
-function avatarHtml(address, size = 40) {
+export function addressAvatarHtml(address, size = 40) {
   const src = photos[normalize(address)];
   return `<span class="ab-avatar" style="width:${size}px;height:${size}px">${src ? `<img src="${esc(src)}" alt="" />` : PERSON}</span>`;
 }
@@ -246,7 +246,7 @@ export async function showAddressBook({ onBack } = {}) {
 function rowsHtml(list) {
   return list.map((e) => `
     <button class="ab-row" data-ab="${esc(e.address)}">
-      ${avatarHtml(e.address)}
+      ${addressAvatarHtml(e.address)}
       <span class="tx-meta">
         <span class="strong small ellipsis">${esc(entryName(e))}</span>
         <span class="mono tiny muted ellipsis">${esc(shortAddress(e.address))}</span>
@@ -325,7 +325,7 @@ function showDetail(address) {
     ${navHeader({ title: entryName(entry) })}
     <section class="ab-screen ab-detail">
       <div class="ab-head">
-        ${avatarHtml(entry.address, 84)}
+        ${addressAvatarHtml(entry.address, 84)}
         <div class="ab-name">${esc(entryName(entry))}</div>
         ${entry.note ? `<p class="muted small center-text ab-note">${esc(entry.note)}</p>` : ""}
       </div>
@@ -451,7 +451,7 @@ export function openEditor({ existing = null, address = "", name = "", onSaved =
     const shownAddress = normalize(form.address);
     const preview = photo
       ? `<span class="ab-avatar" style="width:84px;height:84px"><img src="${esc(photo)}" alt="" /></span>`
-      : avatarHtml(shownAddress && !invalidReason(shownAddress) ? shownAddress : "", 84);
+      : addressAvatarHtml(shownAddress && !invalidReason(shownAddress) ? shownAddress : "", 84);
     host.innerHTML = `
       <div class="form-section ab-photo-section">
         ${preview}

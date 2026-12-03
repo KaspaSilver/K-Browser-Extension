@@ -174,10 +174,8 @@ await check("Add to Portfolio: a dollar coin's amount in dollars, another coin u
   assert.equal(usdc.fiatValue, 10);
   const btc = SQ.portfolioPrefill({ id: "2", fromTicker: "kas", toTicker: "btc", fromAmount: "100", toAmount: "0.0001", createdAt: 1 });
   assert.equal(btc.fiatCurrency, null);
-  // passed through to the portfolio, with the unpriced marker
-  assert.match(swaps, /await core\.addTransaction\(\{ \.\.\.prefill, fiatCurrency: prefill\.fiatCurrency, pricePending: prefill\.fiatCurrency === null, portfolioId: p\.id, sourceTxId \}\);/);
-  assert.match(swaps, /prefill\.fiatCurrency === "usd" \? "\$" : core\.currencySymbol\(\)/);
-  assert.match(swaps, /Its value fills in automatically\./);
+  // the same two steps as a transaction's since K iOS 5d9bb760 (tools/test-ios-46bde0ad-portfolio.mjs)
+  assert.match(swaps, /showAddSwapToPortfolio\(swap, \{/);
 });
 
 // --- The wiring ----------------------------------------------------------------------------------
@@ -205,7 +203,7 @@ await check("a ChangeNOW sale: the refund address, the sold-from kept on the ord
   assert.match(swaps, /source, fromAddress, lockedSource: from\.locked, navTitle: "Send Kaspa",/);
   // the oversized sale in red, from the picked address's own Kaspa
   assert.match(swaps, /const address = isKusdt\(\) \|\| state\.kasIsSendSide \? kusdtTarget\(\)\?\.address : null;/);
-  assert.match(swaps, /const shortfall = state\.kasIsSendSide \? sellShortfallText\(\{/);
+  assert.match(swaps, /const shortfall = state\.kasIsSendSide && !other \? sellShortfallText\(\{/);
   assert.match(css, /\.swap-max-note\.swap-shortfall \{ color: #ff453a;/);
   // no Swap From row on the order any more
   assert.doesNotMatch(swaps, /data-swap-kusdt-from|openKusdtFromPicker/);
@@ -218,11 +216,11 @@ await check("Buy kUSDT: how to pay where the card is offered, then the address s
   assert.match(swaps, /\$\{cardBuyOffered\(\) \? row\("card", BUY_KUSDT_HOW_TEXT\.cardTitle/);
   assert.match(swaps, /state\.flowPath\.push\(\{ kind: "buyKusdt" \}\);/);
   assert.match(swaps, /openDebitCardBuy\(\);/);
-  assert.match(swaps, /const pick = defaultSellPick\(\{ anyCoin, target: kusdtTarget\(\), picked: state\.kusdtFromPickedByPerson, choices, kept: KAS_KEPT_FOR_BUY \}\);/);
+  assert.match(swaps, /const pick = defaultSellPick\(\{ anyCoin, target: kusdtTarget\(\), picked: state\.kusdtFromPickedByPerson, choices, kept: KAS_KEPT_FOR_BUY, saleSompi \}\);/);
 });
 
 await check("Buy Kaspa with kUSDT: none held turns Buy off with the note and Buy kUSDT; the where step never blocks", () => {
-  assert.match(swaps, /const canSwap = state\.estimate\.status === "success" && !busy && \(!kusdt \|\| state\.kusdtQuote != null\) && !lacksKusdt;/);
+  assert.match(swaps, /const canSwap = state\.estimate\.status === "success" && !busy && \(!kusdt \|\| state\.kusdtQuote != null\) && !lacksKusdt && hasPayout;/);
   assert.match(swaps, /noKusdtNoteText\(\{ failed: kusdtHoldingsState\(\)\.failed \}\)/);
   assert.match(swaps, /<button class="big" data-swap-buy-kusdt-first>\$\{esc\(NO_KUSDT_TEXT\.buyKusdt\)\}<\/button>/);
   assert.match(swaps, /state\.flowStart = "buy";\n\s+state\.flowPath = \[\{ kind: buyKusdtFirstStep\(cardBuyOffered\(\)\) \}\];/, "Back returns to what to pay with");
@@ -236,7 +234,7 @@ await check("Buy Kaspa with kUSDT: none held turns Buy off with the note and Buy
 });
 
 await check("audit fixes: the deposit recorded on send, ChangeNOW's fromAmount, the previewed payout exactly, Swap kUSDT instead", () => {
-  assert.match(swaps, /if \(!recordDepositSend\(order, what\)\) return;/);
+  assert.match(swaps, /const note = \(what\) => changeHistory\(\(list\) => recordDepositSend\(/);
   assert.match(swaps, /onSent: \(\{ txid \} = \{\}\) => note\(\{ txid \}\),/);
   assert.match(swaps, /onOutcomeUnknown: \(\{ txid \} = \{\}\) => note\(\{ txid, unconfirmed: true \}\),/);
   assert.match(swaps, /if \(swap\.kasSendUnconfirmed\) \{/);

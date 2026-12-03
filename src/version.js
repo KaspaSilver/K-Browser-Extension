@@ -1,7 +1,7 @@
 // K's version as K-Desktop shows it ("K 5.4 (385)", K-Desktop vite.config.mjs appVersionLabel):
 // the manifest's version and the build - here the number of commits in this repo when it was built
 // (vite.config.mjs defines __K_BUILD__), so every update the extension gets counts one up. Shown on
-// the unlock and welcome screens and in Settings > About.
+// the unlock and welcome screens and in Settings > Help & About.
 import { ext } from "./browser.js";
 
 export const APP_VERSION = ext?.runtime?.getManifest?.().version || "";

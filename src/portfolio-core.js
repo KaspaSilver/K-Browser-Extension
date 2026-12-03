@@ -20,6 +20,7 @@ import {
 import { getEndpoint } from "../shared/engine/endpoints.js";
 import { transactionBelongsInHistory } from "../shared/engine/sync.js";
 import { csvTextBack, csvRowMatcher } from "./csv-text.js";
+import { kaspaTxIdsHeldAsSwaps } from "./portfolio-swap-keys.js";
 import {
   PRICE_PENDING_NOTE, isPricePending, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH,
   displayedFiat, percentFixed, bitcoinText, moneyText, priceText, compactMoneyText, portfolioFiatCurrency, rowCurrencyOf, stampFiatCurrency, rowIdOf, newUuid,
@@ -95,9 +96,12 @@ function normalizeData(raw) {
   return { activeId: raw?.activeId || null, portfolios };
 }
 
+// this account saved a portfolio list before, an empty one too
+let hasSavedList = false;
 /**
  * Loads (or reloads) the active account's portfolios, the currency and the two device-wide
- * switches. Seeds "Portfolio 1" the first time. Cheap enough to call on every tab visit; it
+ * switches. Seeds "Portfolio 1" only for an account that never saved a list (K iOS 5213b7a2
+ * hasSavedPortfolioList): an empty saved one is every portfolio deleted, and stays empty. Cheap enough to call on every tab visit; it
  * returns what changed so the price caches can be reset on a currency switch.
  */
 export async function loadStore() {
@@ -107,7 +111,9 @@ export async function loadStore() {
   const accountChanged = accountId !== store.accountId;
   const currencyChanged = store.loaded && currency !== store.currency;
   if (accountChanged || !store.loaded) {
-    store.data = normalizeData(await getLocal(storeKey(accountId)));
+    const saved = await getLocal(storeKey(accountId));
+    hasSavedList = Array.isArray(saved?.portfolios);
+    store.data = normalizeData(saved);
     store.fees = normalizeFees(await getLocal(feesKey(accountId)));
     store.accountId = accountId;
   }
@@ -122,11 +128,11 @@ export async function loadStore() {
   store.valuesHidden = hidden === true;
   const pair = await getLocal(PAIR_KEY);
   store.chartPair = pair === undefined || pair === null ? "bitcoin" : (CHART_PAIRS[pair] ? pair : null);
-  if (!store.data.portfolios.length) {
-    store.data.portfolios.push({ id: uuid(), name: "Portfolio 1", sortOrder: 0, createdAt: Date.now(), transactions: [] });
+  if (!store.data.portfolios.length && !hasSavedList) {
+    store.data.portfolios.push(newPortfolio(SEED_NAME, 0));
     await save();
   }
-  if (!store.data.portfolios.some((p) => p.id === store.data.activeId)) store.data.activeId = store.data.portfolios[0].id;
+  if (!store.data.portfolios.some((p) => p.id === store.data.activeId)) store.data.activeId = store.data.portfolios[0]?.id ?? null;
   store.loaded = true;
   if (currencyChanged) onCurrencyChanged();
   if (accountChanged) {
@@ -135,6 +141,10 @@ export async function loadStore() {
   }
   return { accountChanged, currencyChanged };
 }
+
+/** The name a first portfolio starts with. */
+export const SEED_NAME = "Portfolio 1";
+const newPortfolio = (name, sortOrder) => ({ id: uuid(), name, sortOrder, createdAt: Date.now(), transactions: [] });
 
 function normalizeFees(raw) {
   return (Array.isArray(raw) ? raw : []).filter((f) => f && f.txId && f.portfolioId).map((f) => {
@@ -164,6 +174,7 @@ export async function save() {
   stampFiatCurrency(store.data.portfolios, [], store.currency);
   store.data.portfolios.forEach((p, i) => { p.sortOrder = i; });
   lastSaved = JSON.stringify(store.data);
+  hasSavedList = true;
   await setLocal(storeKey(store.accountId), store.data);
 }
 
@@ -192,8 +203,9 @@ export async function setValuesHidden(hidden) {
 
 export const portfolios = () => store.data.portfolios;
 export const activeId = () => store.data.activeId;
+/** The portfolio shown, or null when there's none (every one deleted, K 5213b7a2). */
 export function activePortfolio() {
-  return store.data.portfolios.find((p) => p.id === store.data.activeId) || store.data.portfolios[0];
+  return store.data.portfolios.find((p) => p.id === store.data.activeId) || store.data.portfolios[0] || null;
 }
 export function portfolioById(id) { return store.data.portfolios.find((p) => p.id === id) || null; }
 
@@ -209,7 +221,7 @@ export async function addPortfolio(name) {
   const list = store.data.portfolios;
   if (list.length >= MAX_PORTFOLIOS) return null;
   const trimmed = String(name || "").trim() || `Portfolio ${list.length + 1}`;
-  const portfolio = { id: uuid(), name: trimmed, sortOrder: list.length, createdAt: Date.now(), transactions: [] };
+  const portfolio = newPortfolio(trimmed, list.length);
   list.push(portfolio);
   store.data.activeId = portfolio.id;
   await save();
@@ -226,14 +238,14 @@ export async function renamePortfolio(id, name) {
   emit("data");
 }
 
-/** Never the last one; its rows go with it; the first remaining becomes active if needed. */
+/** Its rows go with it; the first remaining becomes active if needed. The last one can go too (K iOS
+ *  5213b7a2, owner 2026-12-01), leaving none until one is made. */
 export async function deletePortfolio(id) {
   const list = store.data.portfolios;
-  if (list.length <= 1) return;
   const index = list.findIndex((p) => p.id === id);
   if (index < 0) return;
   list.splice(index, 1);
-  if (store.data.activeId === id) store.data.activeId = list[0].id;
+  if (store.data.activeId === id) store.data.activeId = list[0]?.id ?? null;
   // Its fee records go with it (iOS forgetPortfolio), or they would linger under no portfolio.
   const before = store.fees.length;
   store.fees = store.fees.filter((f) => f.portfolioId !== id);
@@ -366,6 +378,14 @@ export function portfolioIdsContaining(sourceTxId) {
   if (!sourceTxId) return ids;
   for (const p of store.data.portfolios) if (p.transactions.some((t) => t.sourceTxId === sourceTxId)) ids.add(p.id);
   return ids;
+}
+
+/** Every key a row of any portfolio was recorded under: whether one holds a swap now (K iOS 5d9bb760
+ *  SwapService.swapKeysInPortfolios). */
+export function allSourceTxIds() {
+  const keys = new Set();
+  for (const p of store.data.portfolios) for (const t of p.transactions) if (t.sourceTxId) keys.add(t.sourceTxId);
+  return keys;
 }
 
 // =================================================================================================
@@ -743,6 +763,18 @@ export function refreshSpotPriceIfStale() {
   }
 }
 
+/** The Wallet's price card (K iOS a512e744 refreshChartIfStale): the price again when it's missing or
+ *  older than five minutes, and the line of the range its chart is on. Nothing else is fetched: the
+ *  Wallet opens with every popup. */
+let cardRefresh = null;
+export function refreshPriceCard() {
+  primeFromCache();
+  if (!cardRefresh && (!market.price || Date.now() - (market.price.fetchedAt || 0) > SPOT_STALE)) {
+    cardRefresh = refreshSpotOnly().catch(() => {}).finally(() => { cardRefresh = null; });
+  }
+  ensureHistory(market.rangeDays);
+}
+
 /** Pull to refresh (refreshPriceAsync): every range cache dropped, then everything refetched. */
 export async function pullRefresh() {
   market.baseCache = {};
@@ -925,19 +957,20 @@ export function todayChangeFor(portfolioId) {
   return todayChangeOf(valueHistory(scopedTransactions(portfolioId), market.sevenDay));
 }
 
-/** The Value Over Time series: drawn price series x the active ledger; All starts a day before
- *  the first transaction when at least two points remain. */
-export function chartValueHistory() {
+/** The active ledger's value along a price series; All starts a day before the first transaction when
+ *  at least two points remain. */
+function activeValueHistory(prices) {
   const txs = scopedTransactions();
-  let points = valueHistory(txs, chartPriceHistory());
-  if (market.rangeDays === 0 && txs.length) {
-    const first = Math.min(...txs.map((t) => t.timestamp)) - 86_400_000;
-    const trimmed = points.filter((p) => p[0] >= first);
-    if (trimmed.length >= 2) points = trimmed;
-  }
-  return points;
+  const points = valueHistory(txs, prices);
+  if (market.rangeDays !== 0 || !txs.length) return points;
+  const first = txs.reduce((earliest, t) => Math.min(earliest, t.timestamp), Infinity) - 86_400_000;
+  const trimmed = points.filter((p) => p[0] >= first);
+  return trimmed.length >= 2 ? trimmed : points;
 }
-export function baseValueHistory() { return valueHistory(scopedTransactions(), priceHistory()); }
+/** The Value Over Time series: drawn price series x the active ledger. */
+export function chartValueHistory() { return activeValueHistory(chartPriceHistory()); }
+/** The same in the app's currency whatever the chart is flipped to (the page's Value card). */
+export function baseValueHistory() { return activeValueHistory(priceHistory()); }
 
 export function chartCurrentValue() {
   const summary = summaryFor();
@@ -1026,7 +1059,7 @@ function headerOffsetMinutes(header) {
 
 /** "Portfolio 1" as it was seeded: never renamed, nothing in it (iOS PortfolioSync.isPristineSeed). */
 function isPristineSeed(p) {
-  return p.name === "Portfolio 1" && !p.transactions.length && !store.fees.some((f) => f.portfolioId === p.id);
+  return p.name === SEED_NAME && !p.transactions.length && !store.fees.some((f) => f.portfolioId === p.id);
 }
 
 /** The portfolio a CSV row naming `name` goes into (iOS resolveImportPortfolio): the one of that
@@ -1038,7 +1071,7 @@ function resolveImportPortfolio(name) {
   if (existing) return existing;
   if (list.length === 1 && isPristineSeed(list[0])) { list[0].name = name; return list[0]; }
   if (list.length >= MAX_PORTFOLIOS) return null;
-  const portfolio = { id: uuid(), name, sortOrder: list.length, createdAt: Date.now(), transactions: [] };
+  const portfolio = newPortfolio(name, list.length);
   list.push(portfolio);
   return portfolio;
 }
@@ -1065,6 +1098,10 @@ export async function importCsv(text) {
     const own = currencyColumn >= 0 && f.length > currencyColumn ? portfolioFiatCurrency(f[currencyColumn]) : null;
     return own && isAppCurrency(own) ? own : fileCurrency;
   };
+  // with every portfolio deleted an import still makes one (K iOS 5213b7a2 seedIfNone): "Portfolio 1",
+  // renamed to the file's; it goes again when nothing was imported
+  const seeded = store.data.portfolios.length ? null : newPortfolio(SEED_NAME, 0);
+  if (seeded) { store.data.portfolios.push(seeded); store.data.activeId = seeded.id; }
   const active = activePortfolio();
   const targetByName = new Map();
   const target = (f) => {
@@ -1133,6 +1170,9 @@ export async function importCsv(text) {
     emit("data");
     // A re-imported export can carry rows whose price was still loading: price them by date.
     startPriceBackfillIfNeeded();
+  } else if (seeded) {
+    store.data.portfolios = store.data.portfolios.filter((p) => p !== seeded);
+    store.data.activeId = null;
   }
   return { count, portfolioNames: count ? targets.map((p) => p.name) : [] };
 }
@@ -1203,17 +1243,22 @@ export class ImportError extends Error {
 }
 
 /** Every received transaction a buy, every sent one a sell, at that UTC day's price. Rows are
- *  saved before anything else can fail; unpriced ones get the sentinel note and the backfill. */
-export async function importAddress(addressInput, onProgress = () => {}) {
+ *  saved before anything else can fail; unpriced ones get the sentinel note and the backfill.
+ *  `swapHistory`: the account's orders (swap-history.js). A swap the portfolio holds already, added
+ *  from Buy/Sell History under its swap key, isn't imported again under its Kaspa transaction (K iOS
+ *  46bde0ad, audit 2026-12-01-3 W2). */
+export async function importAddress(addressInput, onProgress = () => {}, { swapHistory = [] } = {}) {
   const address = String(addressInput || "").trim();
   if (!/^kaspa(test)?:[a-z0-9]{50,90}$/.test(address)) throw new ImportError("invalidAddress");
-  const portfolio = activePortfolio();
-  if (!portfolio) throw new ImportError("noActivePortfolio");
+  const startedIn = activePortfolio()?.id;
+  if (!startedIn) throw new ImportError("noActivePortfolio");
   const accountId = store.accountId;
   const existing = new Set();
   for (const p of store.data.portfolios) for (const t of p.transactions) if (t.sourceAddress === address && t.sourceTxId) existing.add(t.sourceTxId);
+  const held = new Set(scopedTransactions(startedIn).map((t) => t.sourceTxId).filter(Boolean));
+  for (const txId of kaspaTxIdsHeldAsSwaps(held, swapHistory)) existing.add(txId);
   // Fees dedupe per portfolio: the same fee may be counted once in each portfolio.
-  const existingFees = new Set(store.fees.filter((f) => f.portfolioId === portfolio.id).map((f) => f.txId));
+  const existingFees = new Set(store.fees.filter((f) => f.portfolioId === startedIn).map((f) => f.txId));
 
   onProgress("Fetching transactions…");
   const history = await fetchHistoryResumable(address, onProgress);
@@ -1242,7 +1287,10 @@ export async function importAddress(addressInput, onProgress = () => {}) {
   let prices = {};
   const days = [...candidates.map((c) => c.day), ...feeCandidates.map((c) => c.day)];
   try { prices = await resolveDailyPrices(days, cur); } catch { prices = peekDailyPrices(days, cur); }
-  if (store.accountId !== accountId) throw new ImportError("noActivePortfolio");
+  // The portfolio it started in, as it is now: another window's change replaced the list meanwhile, or
+  // it was deleted.
+  const portfolio = store.accountId === accountId ? portfolioById(startedIn) : null;
+  if (!portfolio) throw new ImportError("noActivePortfolio");
 
   let missing = 0;
   for (const c of candidates) {
