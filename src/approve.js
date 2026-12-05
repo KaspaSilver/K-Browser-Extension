@@ -17,7 +17,8 @@ import * as wallet from "./wallet.js";
 import { ext, getLocal, setLocal, removeLocal } from "./browser.js";
 import { esc, render, $, toast, noteActivity, resetActivityPing, ICONS } from "./ui.js";
 import { SEND_OUTCOME_UNKNOWN } from "../shared/engine/transactions.js";
-import { approvalTotals, armDelayLeft } from "./site-rules.js";
+import { approvalTotals, armDelayLeft, signerMatches, SIGNER_CHANGED_MESSAGE } from "./site-rules.js";
+import { confirmSpend } from "./spend-auth.js";
 import { SEND_FEE_CHANGED } from "./send-coins.js";
 import { carryAccountData } from "./account-data.js";
 import { TRESTLY_CODE, isTrestlySiteOrigin } from "./trestly-site.js";
@@ -35,14 +36,19 @@ export async function connections() {
   return (await getLocal(CONNECTIONS_KEY)) || {};
 }
 
-export async function removeConnection(origin) {
-  const all = await connections();
-  delete all[origin];
-  await setLocal(CONNECTIONS_KEY, all);
-}
-
 // Both networks' connection maps, with the address prefix each one hands out.
 const NETWORK_CONNECTIONS = [["kachat.connections", "kaspa"], ["kachat.connections.testnet", "kaspatest"]];
+
+/** Disconnect: the site goes on both networks, so switching networks doesn't leave it connected
+ *  to the account there (audit 2026-12-05 K6). */
+export async function removeConnection(origin) {
+  for (const [key] of NETWORK_CONNECTIONS) {
+    const all = (await getLocal(key)) || {};
+    if (!(origin in all)) continue;
+    delete all[origin];
+    await setLocal(key, all);
+  }
+}
 
 /** Drops every site connected to an account (the account was removed) - on BOTH networks, so the
  *  other network can't keep serving a removed account (audit EXT-002). null drops them all. */
@@ -611,16 +617,19 @@ async function showTrestlyTradeApproval(request, ctx) {
   };
   checking();
 
-  // the approval: resolves true on Approve, false on Decline
+  // the approval: resolves true on Approve, false on Decline. `approving`: the one Approved, for
+  // the password and the "sending" screen after it
+  let approving = null;
   const askApproval = (req) => new Promise((resolve) => {
     ctx.markSending(false);
     if (!onScreen()) { resolve(false); return; }
     const blocked = trestlyApprovalBlocked(req.prepared);
     let armed = false;
+    let decided = false;
     const rows = trestlyApprovalRows({ method: req.method, prepared: req.prepared, seen: req.seen });
     const warnings = trestlyApprovalWarnings(req.prepared);
     const paint = () => {
-      if (!onScreen()) return;
+      if (!onScreen() || decided) return;
       render(`
         <section class="screen approve">
           ${siteHeader(request.origin)}
@@ -643,14 +652,9 @@ async function showTrestlyTradeApproval(request, ctx) {
         </section>`, "approve");
       $("#cancel").onclick = () => resolve(false);
       $("#ok").onclick = () => {
-        if (!armed || blocked) return;
-        render(`
-          <section class="screen approve">
-            ${siteHeader(request.origin)}
-            <h2 class="center-text">${esc(trestlyApprovalTitle(req.method, req.prepared))}</h2>
-            <p class="muted center-text">Trestly's code is building, signing and sending it. Keep this window open.</p>
-            <div class="center-text"><span class="spinner"></span></div>
-          </section>`, "approve");
+        if (!armed || blocked || decided) return;
+        decided = true;
+        approving = { ...req, rows };
         resolve(true);
       };
     };
@@ -668,6 +672,24 @@ async function showTrestlyTradeApproval(request, ctx) {
       askApproval,
       isClosed: () => closed || !onScreen(),
       beforeKey: async () => {
+        // a trade a website asked for asks the wallet password before the key is fetched, as its
+        // sendKaspa does (spend-auth.js; audit 2026-12-05 K1): Cancel declines, nothing signed.
+        // K's own Swap (no beforeKey) asks none.
+        const first = approving?.rows?.[0];
+        const title = approving ? trestlyApprovalTitle(approving.method, approving.prepared) : "Approve";
+        if (!(await confirmSpend({
+          title,
+          amountText: first ? `${first.label} ${first.value}` : "",
+          message: "Enter your wallet password to approve what this site asked for.",
+          confirmLabel: "Approve",
+        })) || !onScreen()) return false;
+        render(`
+          <section class="screen approve">
+            ${siteHeader(request.origin)}
+            <h2 class="center-text">${esc(title)}</h2>
+            <p class="muted center-text">Trestly's code is building, signing and sending it. Keep this window open.</p>
+            <div class="center-text"><span class="spinner"></span></div>
+          </section>`, "approve");
         if (!(await ctx.claim())) { claimTookOver = true; return false; }
         // from here, closing the window tells the site "it may have gone through"
         ctx.markSending(true);
@@ -755,6 +777,14 @@ async function showEthPermitApproval(request, ctx) {
       if (!armed || busy) return;
       busy = true;
       paint();
+      // the wallet password before the permit is signed, as a site's sendKaspa asks it
+      // (spend-auth.js; audit 2026-12-05 K1): Cancel declines, nothing signed
+      if (!(await confirmSpend({
+        title: "Approve the Bridge",
+        amountText: `Up to ${usdcText(permit.valueUnits)}`,
+        message: "Enter your wallet password to sign the bridge's USDC permit.",
+        confirmLabel: "Approve",
+      }))) { ctx.reject(); return; }
       // still waiting in the worker, K unlocked and signed in, the site still connected
       if (!(await ctx.claim())) return;
       let key = null;
@@ -934,7 +964,15 @@ async function showSignApproval(request, ctx) {
     // still waiting in the worker, KaPay unlocked and signed in (audit 2026-11-07)
     if (!(await ctx.claim())) return;
     try {
-      ctx.respond(await wallet.signMessage(connection.accountId, message));
+      // signed only with the key of the address this screen shows and the site was connected
+      // to: a chatting address changed in another window since is refused, nothing signed (as
+      // sends' SOURCE_CHANGED; audit 2026-12-05 K3)
+      const [now, stored] = await Promise.all([wallet.identityFor(connection.accountId), connections().then((all) => all[request.origin])]);
+      if (!signerMatches({ shown: connection.address, derived: now?.address, connected: stored?.accountId === connection.accountId ? stored?.address : null })) {
+        $("#error").textContent = SIGNER_CHANGED_MESSAGE;
+        return;
+      }
+      ctx.respond(await wallet.signMessage(connection.accountId, message, { address: connection.address }));
     } catch (error) {
       $("#error").textContent = String(error?.message || error);
       busy = false;

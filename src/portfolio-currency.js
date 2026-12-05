@@ -30,6 +30,40 @@ export function settledNote(notes) {
   return text.replace(/^[·\s]+|[·\s]+$/g, "") || null;
 }
 
+/** Still waiting for its price: the marker, and no value typed over it (audit 2026-12-05 P9: the
+ *  backfill decided by the note alone and could overwrite a value the user had entered). */
+export function isRowPricePending(tx) {
+  return isPricePending(tx?.notes) && !(Number(tx?.fiatValue) > 0);
+}
+/** The transaction ID a note starts with (an entry from an address, or Add to Portfolio), lowercased;
+ *  null when it doesn't start with one. How a CSV restore gets the row's sourceTxId back (audit
+ *  2026-12-05 P6). */
+export function txIdFromNote(notes) {
+  const match = /^([0-9a-f]{64})(?![0-9a-z])/i.exec(String(notes || "").trim());
+  return match ? match[1].toLowerCase() : null;
+}
+/** Under the stats while rows wait for their price: they count as nothing in what was paid. */
+export const pendingPriceNote = (count) => `${count} ${count === 1 ? "entry is" : "entries are"} still waiting for a price.`;
+
+/** Every portfolio's rows together, a row from an address once however many portfolios imported it
+ *  (audit 2026-12-05 P12: the same Kaspa was counted in each). Keyed on its address, transaction and
+ *  type; a row typed in by hand always counts. */
+export function uniqueAcrossPortfolios(portfolios) {
+  const seen = new Set();
+  const rows = [];
+  for (const p of portfolios || []) {
+    for (const tx of p?.transactions || []) {
+      if (tx?.sourceAddress && tx?.sourceTxId) {
+        const key = `${tx.sourceAddress}|${tx.sourceTxId}|${tx.type}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      rows.push(tx);
+    }
+  }
+  return rows;
+}
+
 export const MIXED_CURRENCY_NOTE = "Some entries are in another currency.";
 export const MIXED_CURRENCY_DASH = "—";
 
@@ -235,11 +269,14 @@ export function computeSummary(transactions, currentPrice, currency = "usd") {
   let boughtSompi = 0n;
   let totalInvested = 0;
   let totalProceeds = 0;
+  // buys and sells still at 0 for want of a price: what was paid isn't known yet (audit 2026-12-05 P4)
+  let pendingPriceCount = 0;
   for (const tx of transactions) {
     const amount = BigInt(tx.amountSompi || "0");
     if (tx.type === "sell") { holdingsSompi -= amount; totalProceeds += tx.fiatValue; }
     else if (tx.type === "buy") { holdingsSompi += amount; totalInvested += tx.fiatValue; boughtSompi += amount; }
     // transfer: your own KAS changing address - no holdings, cost or profit move
+    if ((tx.type === "buy" || tx.type === "sell") && isRowPricePending(tx)) pendingPriceCount += 1;
   }
   const holdingsKas = Number(holdingsSompi) / 1e8;
   const totalBoughtKas = Number(boughtSompi) / 1e8;
@@ -253,6 +290,7 @@ export function computeSummary(transactions, currentPrice, currency = "usd") {
     totalPLPercent: totalPL == null ? null : totalInvested > 0 ? (totalPL / totalInvested) * 100 : 0,
     averageBuyPrice: totalBoughtKas > 0 ? totalInvested / totalBoughtKas : null,
     fiatCurrencyMismatch: fiatCurrencyMismatch(transactions, currency),
+    pendingPriceCount,
   };
 }
 

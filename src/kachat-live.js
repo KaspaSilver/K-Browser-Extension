@@ -22,7 +22,7 @@ import { sompiFromUserText } from "./amounts.js";
 import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import { heldCoinsError } from "./send-coins.js";
-import { kachatNames, kachatProfiles, kachatRegistry, kachatLaunched, prepareSigner, prepareOfferSigners } from "./kachat-names.js";
+import { kachatNames, kachatProfiles, kachatRegistry, kachatLaunched, prepareSigner, prepareOfferSigners, kachatLabelOf, kachatBoundAddress } from "./kachat-names.js";
 import { SYMBOLS, openPanel, showTileSheet } from "./kachat-ui.js";
 import { Operation, Stage, isOpen, needsDriving, KachatNamesActions, FeeTier, FeeChoice, TxStage } from "../shared/engine/kachat-names/actions.js";
 import { FEE_TIERS, feeControlsHtml, recipientCardHtml, recipientStatusHtml, recipientLookup, bindAddressBookButton } from "./send-pieces.js";
@@ -33,9 +33,9 @@ import {
 import { paramsExpiresSoonMs, paramsRegisterCost, pinnedRegisterPrices, pinnedRenewPrices } from "../shared/engine/kachat-names/manifest.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
 import { Status, Profile, SocialKind, SocialPlatform, SocialSource } from "../shared/engine/kachat-names/registry-state.js";
-import { normalize, unhex32, p2pkScript, bytesEqual, yearMs, tier, Failure } from "../shared/engine/kachat-names/codec.js";
+import { normalize, unhex, unhex32, p2pkScript, bytesEqual, yearMs, tier, Failure } from "../shared/engine/kachat-names/codec.js";
 import { isRegistryUpgrading, registryUpgradingMessage } from "../shared/engine/kachat-names/service.js";
-import { answersAreCurrent } from "./kachat-resolve.js";
+import { answersAreCurrent, mayAutoWithdraw } from "./kachat-resolve.js";
 import { scanQr } from "./camera.js";
 import * as dock from "./dock.js";
 import "./kachat-steps.css";
@@ -525,6 +525,18 @@ async function runtime() {
   return rt;
 }
 
+const ACCOUNT_CHANGED = "The account changed in another window. Check it and try again.";
+
+/** The runtime bound to the active account, only while that is still `payer` - the account bound
+ *  when the person confirmed (`kachatBoundAddress()`): after the password, or a registry refresh
+ *  that takes seconds, an account switched in another window would otherwise pay for what the
+ *  first one reviewed (audit 2026-12-05 U4). Throws ACCOUNT_CHANGED. */
+async function runtimeFor(payer, open = runtime) {
+  const rt = await open();
+  if (!payer || rt?.engine?.address !== payer) throw new Error(ACCOUNT_CHANGED);
+  return rt;
+}
+
 // --- Hub model (iOS KachatHubModel) --------------------------------------------------------
 
 /**
@@ -750,9 +762,13 @@ function registrationCardHtml(r) {
     }
     else if (r.stage === Stage.taken) buttons = `<button class="km-bordered small-button danger-text" data-reg-cancel="${esc(r.id)}" ${working ? "disabled" : ""}>Cancel Commit</button>`;
     else if (r.stage === Stage.failed) {
+      // a commit that never reached the chain can't be cancelled (there's nothing to spend) and
+      // Try Again stops at its resend limit: Remove takes it off the list (audit 2026-12-05 U3)
       buttons = `<div class="kl-buttons">
         <button class="km-prominent small-button" data-reg-retry="${esc(r.id)}">Try Again</button>
-        <button class="km-bordered small-button danger-text" data-reg-cancel="${esc(r.id)}" ${working ? "disabled" : ""}>Cancel Commit</button>
+        ${commitNeverLanded(r)
+          ? `<button class="km-bordered small-button danger-text" data-reg-remove="${esc(r.id)}" ${working ? "disabled" : ""}>Remove</button>`
+          : `<button class="km-bordered small-button danger-text" data-reg-cancel="${esc(r.id)}" ${working ? "disabled" : ""}>Cancel Commit</button>`}
       </div>`;
     }
     return `
@@ -763,6 +779,29 @@ function registrationCardHtml(r) {
         ${message ? `<div class="error-text tiny">${esc(message)}</div>` : note ? `<div class="muted tiny">${esc(note)}</div>` : ""}
         ${buttons}
       </div>`;
+  }
+}
+
+/** A failed claim whose commit was never seen on the chain, nor anything sent after it (a register,
+ *  reclaim or cancel needs a commit that landed): none of the person's KAS left with it, so it can
+ *  be removed (audit 2026-12-05 U3). `commitStillHeld` checks the network again before it goes. */
+export function commitNeverLanded(r) {
+  return r?.stage === Stage.failed && r.commitDaa == null && !r.registerTxId && !r.registerTxIds?.length
+    && !r.reclaimTxId && !r.cancelTxId;
+}
+
+/** Throws (a sentence to show) unless the node holds no output at `r`'s commit script and no mempool
+ *  holds any send of the commit: a commit that lands after its record (and salt) is gone could
+ *  never be cancelled (audit 2026-12-05 U3). */
+async function commitStillHeld(rt, r) {
+  let live;
+  try { live = await rt.service.liveUtxos(unhex(r.commitScript)); } catch { live = null; }
+  if (live == null) throw new Error("The network can't be checked right now. Try again in a moment.");
+  if (live.length) throw new Error("The commit is on the chain now. Cancel Commit gets its KAS back.");
+  // the engine's own check (actions.js _commitStillPending); it has no public one yet
+  if (typeof rt.actions._inMempool !== "function") throw new Error("The network can't be checked right now. Try again in a moment.");
+  for (const tx of (r.commitTxIds?.length ? r.commitTxIds : [r.commitTxId])) {
+    if (await rt.actions._inMempool(tx)) throw new Error("The commit is still waiting for a block. Try again in a few minutes.");
   }
 }
 
@@ -915,6 +954,33 @@ function bindRegistrationCards(container) {
   for (const b of container.querySelectorAll("[data-reg-view]")) b.onclick = () => { const r = find(b.dataset.regView); const done = r && finishedTx(r); if (done) showTxDone(done); };
   for (const b of container.querySelectorAll("[data-reg-done]")) b.onclick = async () => (await runtime()).actions.dismiss(b.dataset.regDone);
   for (const b of container.querySelectorAll("[data-reg-retry]")) b.onclick = async () => (await runtime()).actions.retry(b.dataset.regRetry);
+  for (const b of container.querySelectorAll("[data-reg-remove]")) {
+    b.onclick = async () => {
+      const id = b.dataset.regRemove;
+      const ok = await confirmAlert({
+        title: "Remove this claim?",
+        message: "Its commit never reached the chain, so none of your KAS went to it. You can claim the name again.",
+        confirmLabel: "Remove", cancelLabel: "Keep",
+      });
+      if (!ok) return;
+      cardWorking.add(id);
+      cardErrors.delete(id);
+      renderRegistrationProgress();
+      renderClaimsList();
+      try {
+        const rt = await runtime();
+        // the record as it is now: the driver may have seen the commit since this card was drawn
+        const r = rt.actions.pending.find((x) => x.id === id);
+        if (r && commitNeverLanded(r)) {
+          await commitStillHeld(rt, r);
+          rt.actions.dismiss(id);
+        }
+      } catch (error) { cardErrors.set(id, errorText(error)); }
+      cardWorking.delete(id);
+      renderRegistrationProgress();
+      renderClaimsList();
+    };
+  }
   for (const b of container.querySelectorAll("[data-reg-cancel]")) {
     b.onclick = async () => {
       const id = b.dataset.regCancel;
@@ -1635,6 +1701,8 @@ function openTxSheet({
       return;
     }
     const plan = state.plan;
+    // the account the person confirmed as: refused below if it changes before signing (U4)
+    const payer = kachatBoundAddress();
     // the password turned down: nothing was sent, the review comes back as it was
     if (!(await confirmPassword())) { if (!closed) screen.returnToForm(); return; }
     if (closed) return;
@@ -1650,12 +1718,13 @@ function openTxSheet({
     state.sending = true;
     paint();
     try {
+      await runtimeFor(payer);
       await prepareSigner(op);
       // never pays more than the price shown (iOS 4f5d95e), at the fee shown (iOS e426432)
       const maxPrice = typeof plan.priceFee === "bigint" ? plan.priceFee : null;
       // ...at exactly the rate it was built at, never a bigger network fee (iOS 7e2b6cd, IOS-061)
       const maxNetworkFee = typeof plan.networkFee === "bigint" ? plan.networkFee : null;
-      const actions = (await runtime()).actions;
+      const actions = (await runtimeFor(payer)).actions;
       const id = await actions.perform(op, { maxPrice, fee, exactFeerate: state.planFeerate ?? null, maxNetworkFee });
       state.txId = id;
       state.sending = false;
@@ -1914,6 +1983,8 @@ function openClaimSheet(target) {
     const tier = state.quoteTier;
     if (!q?.affordable) { fail(q ? "Not enough KAS on your chatting address for this name." : priceChanged); return; }
     if (BigInt(q.years) !== state.years || tier !== state.feeTier) { fail(priceChanged); return; }
+    // the account the person confirmed as: refused below if it changes before the commit (U4)
+    const payer = kachatBoundAddress();
     if (!(await confirmPassword())) {
       // nothing was sent: back to the review as it was
       state.starting = false;
@@ -1924,10 +1995,12 @@ function openClaimSheet(target) {
     if (state.quote !== q) { fail(priceChanged); return; }
     let commitTxId;
     try {
-      const rt = await runtime();
+      const rt = await runtimeFor(payer);
       // a copy minutes old can say "free" of a name taken since, and the commit costs money (KaPay iOS 2da5f4b)
       await rt.registry.refresh();
       if (!answersAreCurrent(rt.registry)) throw new Error("The registry can't be checked right now. Try again in a moment.");
+      // the refresh can take seconds: the account is checked again just before the commit is signed
+      await runtimeFor(payer);
       commitTxId = await rt.actions.startRegistration({ name: target.name, years: BigInt(q.years), maxPrice: q.price, feeTier: tier });
     } catch (error) {
       fail(errorText(error));
@@ -2404,7 +2477,8 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
     if (status === Status.grace) {
       note = ownedByWallet()
         ? '<p class="small kl-orange">Expired - renew to keep it. Until the grace period ends nobody else can take it.</p>'
-        : '<p class="small kl-orange">Expired. It no longer resolves; the owner can still renew it.</p>';
+        // a name in grace still resolves to its owner for sends (iOS f7c371a; audit 2026-12-05 U7)
+        : '<p class="small kl-orange">Expired. It still resolves to its owner, who can renew it until the grace period ends; then anyone can claim it.</p>';
     }
     return `
       <div class="km-card km-name-card kl-name-card">
@@ -2605,7 +2679,8 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
     const owner = addressOf(state.info.owner);
     state.heldBy = (await runtime().catch(() => null))?.actions.ownAddress(state.info.owner) ?? null;
     if (!ownedByWallet() && owner) {
-      try { state.ownerLabel = (await reg.identity(owner))?.label ?? null; } catch { /* no label */ }
+      // only a label that resolves back to the owner, live on chain - not the indexer's word (audit 2026-12-05 U2)
+      state.ownerLabel = await kachatLabelOf(owner);
     }
     // a failed read keeps what's on screen: it isn't "no history" or "no offers" (KaPay iOS 2da5f4b)
     state.history = await reg.history(state.info.name).catch(() => state.history);
@@ -2620,7 +2695,8 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
       await prepareOfferSigners(state.offers);
       await actions.returnExpiredOffers(canActAsOwner() ? state.offers : state.offers.filter((o) => isMine(o.buyer))).catch(() => {});
       // withdrawing gives up a live offer, so it waits for an answer that is current (KaPay iOS 2da5f4b)
-      if (answersAreCurrent(reg)) await actions.withdrawDeclinedOffers(state.offers).catch(() => {});
+      // and read from the chain, never an indexer's word alone (audit 2026-12-05 U8)
+      if (mayAutoWithdraw(reg)) await actions.withdrawDeclinedOffers(state.offers).catch(() => {});
     }
     if (here()) paint();
   };
@@ -2790,12 +2866,14 @@ export function openProfileSaveSheet({ title, confirmTitle, doneTitle, makeProfi
 
   async function save() {
     if (!state.profile || state.fee == null || state.sending) return;
+    // the account the person confirmed as (audit 2026-12-05 U4)
+    const payer = kachatBoundAddress();
     if (!(await confirmPassword())) return;
     state.sending = true;
     state.sendError = null;
     paint();
     try {
-      const tx = await (await kachatProfiles()).actions.saveProfile(state.profile);
+      const tx = await (await runtimeFor(payer, kachatProfiles)).actions.saveProfile(state.profile);
       try { localStorage.setItem(PRIVACY_SEEN_KEY, "1"); } catch { /* shown again next time */ }
       state.done = true;
       showTxDone({ txId: tx, title: doneTitle, onClose: () => { handle.close(); onSaved(); } });
@@ -2876,6 +2954,7 @@ export function liveDomainsTab({ address, repaint, forAddress = false }) {
     (async () => {
       const key = KachatNamesRegistry.keyOf(String(address).toLowerCase());
       let own = null;
+      let switched = false;
       if (key) {
         try {
           await runtime().catch(() => null);
@@ -2889,7 +2968,15 @@ export function liveDomainsTab({ address, repaint, forAddress = false }) {
           own = null;
           if (!forAddress) {
             const actions = (await runtime().catch(() => null))?.actions;
-            if (actions) own = await actions.ownNamesAndOffers({ heldOnly: true });
+            // the wallet's names are the bound account's: read for another account (switched in
+            // another window meanwhile) they'd be filed, and saved, under this one - such a read
+            // counts as failed and keeps what's shown (audit 2026-12-05 U5)
+            const boundHere = () => kachatBoundAddress() === String(address).toLowerCase();
+            if (actions) {
+              if (!boundHere()) { switched = true; throw new Error(ACCOUNT_CHANGED); }
+              own = await actions.ownNamesAndOffers({ heldOnly: true });
+              if (!boundHere()) { own = null; switched = true; throw new Error(ACCOUNT_CHANGED); }
+            }
           }
           entry.names = own ? own.names : await reg.heldNames(key);
           entry.upgrading = false;
@@ -2899,7 +2986,7 @@ export function liveDomainsTab({ address, repaint, forAddress = false }) {
           // a failed read keeps what's on screen: it isn't "holds no names" (KaPay iOS 2da5f4b)
           entry.failed = !entry.upgrading && entry.names.length === 0;
         }
-        if (!forAddress) {
+        if (!forAddress && !switched) {
           // The offers this wallet made, under its names (iOS 0765ce0, from the former My Names tab);
           // expired ones, and ones made to an earlier owner, come back on their own (ba07975).
           try {
@@ -2909,7 +2996,8 @@ export function liveDomainsTab({ address, repaint, forAddress = false }) {
               await actions.refreshVirtualDaa().catch(() => null);
               await prepareOfferSigners(entry.offers);
               await actions.returnExpiredOffers(entry.offers).catch(() => null);
-              if (answersAreCurrent(reg)) await actions.withdrawDeclinedOffers(entry.offers).catch(() => null);
+              // only on a current chain copy's answer, never an indexer's alone (audit 2026-12-05 U8)
+              if (mayAutoWithdraw(reg)) await actions.withdrawDeclinedOffers(entry.offers).catch(() => null);
             }
           } catch { /* a failed read keeps the offers shown (KaPay f4f5c0f) */ }
           // A lapse is just the clock running out - no registry change announces it - so the list

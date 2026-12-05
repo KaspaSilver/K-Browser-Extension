@@ -17,7 +17,7 @@ import { getEndpoint } from "../shared/engine/endpoints.js";
 import { isQuantumIndex } from "../shared/engine/quantum.js";
 import { kusdtDeployment } from "../shared/engine/kusdt.js";
 import { kusdtWalletCore } from "../shared/engine/kusdt-wallet-core.js";
-import { createTrestlyTrade } from "../shared/engine/kusdt-trade.js";
+import { createTrestlyTrade, TradeError, TRADE_CODE } from "../shared/engine/kusdt-trade.js";
 import { coinsInUseReason, enqueueSend } from "../shared/engine/transactions.js";
 import { activityId } from "../shared/engine/kusdt-store.js";
 import { holdingIdFor } from "../shared/ui/kusdt-wallet.js";
@@ -109,7 +109,28 @@ export const SITE_TRADE_METHODS = Object.freeze(["kusdt_swap", "kusdt_addLiquidi
  * `beforeKey()`: a last check right after Approve (the approval window claims the request from
  * the worker there); false declines, nothing signed.
  */
-export async function runTrestlyTrade({ method, params, target, native = false, askApproval, isClosed, beforeKey = async () => true }) {
+export async function runTrestlyTrade(args) {
+  return withAddressTradeLock(args.target?.address, () => runTrestlyTradeNow(args));
+}
+
+/** What a second trade from an address hears while one is under way in another window. */
+export const TRADE_UNDER_WAY_MESSAGE = "Another kUSDT trade from this address is under way.";
+const TRADE_LOCK_PREFIX = "kachat-kusdt-trade:";
+const LOCK_TAKEN = Symbol("lock taken");
+
+/** `run()` while this window holds the address's trade lock (audit 2026-12-05 S6): the native Swap
+ *  and a trade Trestly's site asks for (src/approve.js, another window) never run at once on one
+ *  address - the engine's own guard is per page. Taken or refused at once, never waited for; without
+ *  Web Locks, no lock. */
+export async function withAddressTradeLock(address, run) {
+  const locks = globalThis.navigator?.locks;
+  if (!locks?.request || !address) return run();
+  const answer = await locks.request(`${TRADE_LOCK_PREFIX}${String(address).toLowerCase()}`, { ifAvailable: true }, (lock) => (lock ? run() : LOCK_TAKEN));
+  if (answer === LOCK_TAKEN) throw new TradeError(TRADE_CODE.busy, TRADE_UNDER_WAY_MESSAGE);
+  return answer;
+}
+
+async function runTrestlyTradeNow({ method, params, target, native = false, askApproval, isClosed, beforeKey = async () => true }) {
   const t = swapTrade();
   trading = target.address;
   tradingMain = kusdtAccount() || "";

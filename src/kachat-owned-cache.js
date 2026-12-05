@@ -12,7 +12,7 @@
 // brings new names.
 
 import { liveDomainsTab, domainsCacheKey } from "./kachat-live.js";
-import { kachatRegistry } from "./kachat-names.js";
+import { kachatRegistry, kachatBoundAddress } from "./kachat-names.js";
 import { NameInfo, OfferInfo, Status } from "../shared/engine/kachat-names/registry-state.js";
 import { NETWORK } from "./net.js";
 
@@ -65,9 +65,11 @@ function saveOwnedNames(address, names, offers) {
   } catch { /* storage full or blocked: the next visit waits on the registry, as before */ }
 }
 
-/** The saved names still held: a lapsed one isn't theirs any more (iOS `!= .lapsed`). */
+/** The saved names still held: a lapsed one isn't theirs any more (iOS `!= .lapsed`). Only once the
+ *  manifest gives the real grace period: before it loads `registry.graceMs` is the engine's 10-day
+ *  default (mainnet's is 90), and names 10-90 days past expiry would drop (audit 2026-12-05 U6). */
 function withoutLapsed(names) {
-  const graceMs = kachatRegistry()?.graceMs;
+  const graceMs = kachatRegistry()?.manifest?.params?.graceMs;
   if (graceMs == null) return names;
   return names.filter((n) => n.status(graceMs) !== Status.lapsed);
 }
@@ -106,7 +108,10 @@ export function ownedDomainsTab(address, repaint) {
     repaint: () => {
       const now = cache.get(cacheKey);
       const before = seen.get(address);
-      if (now?.loaded && (!before || now.names !== before.names)) {
+      // filed under `address` only while it is still the bound account: a load that ran while
+      // another account was bound read that account's names (audit 2026-12-05 U5)
+      const boundHere = kachatBoundAddress() === String(address).toLowerCase();
+      if (now?.loaded && boundHere && (!before || now.names !== before.names)) {
         saveOwnedNames(address, now.names, now.offers);
         seen.set(address, { names: now.names, offers: now.offers });
       }

@@ -29,8 +29,10 @@ stubModules(root, {
     PAYOUT_CHANGED: "PAYOUT_CHANGED", FRESH_SLOT_UNAVAILABLE: "FRESH_SLOT_UNAVAILABLE",
     spendingList: async () => ({ accountId: "a1", rows: rows() }), balancesFor: async (list) => Object.fromEntries(list.map((a) => [a, world.balances[a] ?? 0n])),
     spendableSompiAt: async (a) => world.balances[a] ?? 0n,
-    // one transaction's Max after a 0.0001 KAS fee
-    estimateMax: async ({ address }) => ({ amountSompi: (world.balances[address] ?? 0n) - 10_000n }), knownUsedState: async () => true, addressUsed: async () => true, explorerTxUrl: (t) => `https://explorer/${t}`,
+    // one transaction's Max after a 0.0001 KAS fee; an ordinary send's fee the same here (a sale's
+    // Max is what such a send can pay, audit 2026-12-05 S1: tools/test-audit-2026-12-05-swap.mjs)
+    estimateMax: async ({ address }) => ({ amountSompi: (world.balances[address] ?? 0n) - 10_000n, totalSompi: world.balances[address] ?? 0n }),
+    estimateFee: async () => ({ policyKas: 0.0001, sdkBaseKas: 0.000001, coinsLeftBehind: 0 }), knownUsedState: async () => true, addressUsed: async () => true, explorerTxUrl: (t) => `https://explorer/${t}`,
   },
   "src/kusdt.js": { kusdt: () => ({ lastRefreshed: 1, error: null, followTrade() {}, heldHoldings: () => [] }), kusdtListedIndices: () => [] },
   "src/swap-kusdt.js": {

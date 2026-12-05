@@ -25,7 +25,8 @@
 // can't be read leaves "Balance increased by". The chatting address counts plain
 // transfers only (iOS 56b75c8): a transaction with a payload - a chat payment, a handshake - is
 // the chat's own news, and its balance gets no "increased by" row (it moves with every chat). The first look at an address only records
-// where it stands, so importing a wallet never fills the bell with old payments.
+// where it stands, so importing a wallet never fills the bell with old payments - except an address
+// just handed out or made (noteFreshAddress, audit 2026-12-05 C1), which starts from 0.
 
 import { esc, showSheet } from "./ui.js";
 import { SYMBOLS, openPanel } from "./kachat-ui.js";
@@ -38,7 +39,7 @@ import { checkedSompiSum } from "../shared/engine/amounts.js";
 import {
   parseRemovedIds, rememberRemovedIds, rowsToClear, parseMutedAddresses, withAddressSwitch, CATCH_UP_TX_COUNT,
 } from "./bell-removed.js";
-import { clockAhead, listsInBell, spendsOwnFunds, stableNotificationHash, txBlockTimeMs, unattributedCoinReceipts } from "./bell-receipts.js";
+import { clockAhead, listsInBell, ownVerdict, spendsOwnFunds, stableNotificationHash, txBlockTimeMs, unattributedCoinReceipts } from "./bell-receipts.js";
 
 const MAX_ENTRIES = 100;
 const MAX_HANDLED = 500;
@@ -259,6 +260,23 @@ export function noteOwnTransaction(main, txid) {
   const list = read(name, []);
   const known = Array.isArray(list) ? list : [];
   if (!known.includes(id)) write(name, [...known, id].slice(-MAX_HANDLED));
+}
+
+/** An address just handed out or made for the account (`main`: its chatting address; null: the one
+ *  the bell shows) - Receive's fresh address, a payment request's, a generated spending or Cold
+ *  Storage address, a quantum one added - starts from 0 unless the bell already has a starting point
+ *  for it (audit 2026-12-05 C1): a payment that lands before the bell's first look at it rings
+ *  instead of being taken for where it stood. `fresh`: what came before it was handed out is never
+ *  news (the look's floor), and coins it can't read leave no "Balance increased by" row. */
+export function noteFreshAddress(main, address) {
+  const key = main ? scopeFor(main) : scope;
+  const clean = String(address || "").trim().toLowerCase();
+  if (!key || !clean) return;
+  const name = `kachat_bell_balances:${key}`;
+  const stored = read(name, {});
+  const baseline = stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+  if (baseline[clean]) return;
+  write(name, { ...baseline, [clean]: { sompi: "0", at: Date.now(), fresh: true } });
 }
 
 // --- The bell button and its sheet ---------------------------------------------------------
@@ -488,6 +506,12 @@ export async function checkReceipts(addresses, { force = false, account = null }
     const syncHandled = () => { for (const id of read(handledKey(), [])) handled.add(String(id).toLowerCase()); };
     const outputAddress = outputAddressLookup();
     const isOwn = (tx) => spendsOwnFunds(tx, own, { outputAddress });
+    // a receipt filed before (its row kept, or deleted): what it paid still explains a rise - a
+    // balance that read low once and is back
+    const filedBefore = (txId, address) => {
+      const rowId = `wallet-${txId}-${address.slice(-12)}`;
+      return removedIds.has(rowId) || entries.some((e) => e.id === rowId);
+    };
     const next = { ...baseline };
     const stamp = Date.now();
     let ahead = null; // asked once, and only when something came
@@ -517,29 +541,44 @@ export async function checkReceipts(addresses, { force = false, account = null }
       // only what paid this address since the last look (block times are in ms)
       ahead ??= await clockAheadMs();
       const since = Number(before.at || 0) - 120_000 - ahead;
+      // own or not, as the bell acts on it: an answer not known yet waits for a later look while the
+      // transaction is new (audit 2026-12-05 C5); its age by the network's clock, else since the
+      // starting point (kept while it waits)
+      const verdict = (answer, tx) => {
+        const at = txBlockTimeMs(tx);
+        return ownVerdict(answer, at > 0 ? Date.now() - ahead - at : Date.now() - Number(before.at || 0));
+      };
       const txs = await wallet.recentTransactions(address, CATCH_UP_TX_COUNT);
       if (switched()) return;
       syncHandled();
-      let attributed = false;
+      // what someone else's payments explain of the rise (audit 2026-12-05 C3): your own change, a
+      // move between your addresses or a transaction noted as yours never does
+      let explained = 0n;
+      let undecided = false;
       for (const tx of txs || []) {
         const txId = String(tx.transaction_id || "").toLowerCase();
         const toAddress = sompiTo(tx, address);
         if (!txId || toAddress == null || toAddress <= 0n) continue;
-        if (handled.has(txId)) { attributed = true; continue; }
+        if (handled.has(txId)) { if (filedBefore(txId, address)) explained += toAddress; continue; }
         if (Number(tx.block_time || 0) < since) continue;
-        attributed = true;
         // the chatting address: a chat payment or a handshake (a payload) is the chat's news
         if (chatting && String(tx.payload || "") !== "") { handled.add(txId); continue; }
-        const selfSend = (await isOwn(tx)) === true;
+        const selfSend = verdict(await isOwn(tx), tx);
         if (switched()) return;
+        // inputs not placed yet: not handled, not filed (audit 2026-12-05 C5)
+        if (selfSend === null) { undecided = true; continue; }
         handled.add(txId);
         if (selfSend) continue;
+        explained += toAddress;
         fileReceived(txId, toAddress, txBlockTimeMs(tx));
       }
-      // The rise isn't in the recent transactions (the read failed, deep history, an indexer behind):
-      // the coins themselves say what came (K iOS 46bde0ad announceUnattributedCoins). Not for the
-      // chatting address, whose balance moves with every chat payment.
-      if (attributed || chatting) continue;
+      // one not known yet: the starting point stays, so the next look sees the same rise and decides
+      if (undecided) { next[address] = before; continue; }
+      // The rise isn't (all) in the recent transactions (the read failed, deep history, an indexer
+      // behind, own change among the newest): the coins themselves say what came (K iOS 46bde0ad
+      // announceUnattributedCoins). Not for the chatting address, whose balance moves with every chat
+      // payment.
+      if (explained >= delta || chatting) continue;
       let coinTxIds;
       try { coinTxIds = await coinTransactionIds(address); } catch {
         // its coins couldn't be read: nothing is guessed, the next look compares with the same balance
@@ -549,15 +588,20 @@ export async function checkReceipts(addresses, { force = false, account = null }
       if (switched()) return;
       if (!listed) { for (const txId of coinTxIds.slice(0, 50)) handled.add(txId); continue; }
       const found = await unattributedCoinReceipts({
-        coinTxIds, handled, floor: since, fetchTx: fetchTransaction, isOwn, readTo: (tx) => sompiTo(tx, address), switched,
+        coinTxIds, handled, floor: since, fetchTx: fetchTransaction, isOwn: async (tx) => verdict(await isOwn(tx), tx),
+        readTo: (tx) => sompiTo(tx, address), switched,
       });
       if (found.abandoned) return;
       if (found.nothingNew) continue; // back to coins already seen
       syncHandled();
       for (const receipt of found.receipts) if (!handled.has(receipt.txid)) fileReceived(receipt.txid, receipt.amount, receipt.blockTime);
       for (const txId of found.handledNow) handled.add(txId);
-      if (found.unread.length && delta > found.filed) {
-        const left = delta - found.filed;
+      // a coin not known to be yours or not yet (audit 2026-12-05 C5): the next look decides the rest
+      if (found.undecided.length) { next[address] = before; continue; }
+      // what neither the history nor the coins read explain (audit 2026-12-05 C3); never for an
+      // address just handed out, whose coins from before it was handed out aren't news (C1)
+      const left = delta - explained - found.filed;
+      if (found.unread.length && left > 0n && !before.fresh) {
         record({
           // the same coins, the same row: never filed twice
           id: `wallet-bal-${address.slice(-12)}-${stableNotificationHash([...found.unread].sort().join(","))}`, source: "wallet",
@@ -567,6 +611,12 @@ export async function checkReceipts(addresses, { force = false, account = null }
           targetId: address,
         });
       }
+    }
+    // a starting point written meanwhile for an address this look started without (noteFreshAddress,
+    // audit 2026-12-05 C1) is kept
+    const latest = read(baselineKey(), {});
+    if (latest && typeof latest === "object" && !Array.isArray(latest)) {
+      for (const [address, value] of Object.entries(latest)) if (!baseline[address] && value) next[address] = value;
     }
     write(baselineKey(), next);
     syncHandled();

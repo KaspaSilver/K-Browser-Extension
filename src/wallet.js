@@ -44,7 +44,7 @@ import { shownAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import {
   HELD_COINS_MESSAGE, liveHolds, mergeHolds, holdSpentCoins, heldKeys, heldCountAt, nextHoldExpiry, withoutHeldCoins,
   heldCoinsError, maxCoinKeys, watchedSend, recordBuiltInputs, transactionInputKeys, submittingAsLost, liveUnknownCoins,
-  noteUnknownCoins, SPENT_COIN_HOLD_MS,
+  noteUnknownCoins, SPENT_COIN_HOLD_MS, sendSpentNothing,
 } from "./send-coins.js";
 import { logInfo, logWarn } from "./log.js";
 import { plainUtxo } from "./utxo-shape.js";
@@ -752,7 +752,9 @@ async function spendableEntries(address) {
  *  coin). The Max estimate and the send each work it out, from their own fetch, the same way. */
 async function maxPickAt(address, selectedOutpoints = null) {
   if (Array.isArray(selectedOutpoints) && selectedOutpoints.length) return selectedOutpoints;
-  const coins = await spendableEntries(address);
+  // never a covenant-bound coin, which the engine leaves out of a Max anyway: the largest 80 are
+  // 80 it can spend (audit 2026-12-05 D8)
+  const coins = excludeCovenantUtxos(await spendableEntries(address));
   // a coin of a send whose outcome is unknown is always among them (K 5d9bb760, audit M1)
   return maxCoinKeys(coins, null, unknownOutcomeLead(coins));
 }
@@ -763,7 +765,10 @@ async function maxPickAt(address, selectedOutpoints = null) {
 export async function utxos(address, { withHeld = false } = {}) {
   const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses([address])));
   const holds = await currentHolds();
-  const entries = response?.entries || [];
+  // as the engine's own listings (fetchUtxoListing): an entry without a usable amount is dropped,
+  // and a covenant-bound coin (a .kachat record, kUSDT), which only its contract can spend, is never
+  // offered to Max, Compound or Coin Control (audit 2026-12-05 D8)
+  const entries = excludeCovenantUtxos(sanitizeUtxoEntries(response?.entries));
   const spendable = new Set(withoutSpentEntries(entries, holds));
   return (withHeld ? entries : [...spendable])
     .map((entry) => ({
@@ -885,12 +890,14 @@ async function changeModeFor(source, address, destination, accountId = null) {
 
 /** Fee for spending `inputCount` coins into one output (Max, compound), at the live quoted rate.
  *  `sourceIndex`: a quantum-safe source's inputs carry their redeem script (101-byte signature
- *  scripts, iOS kip22SignatureScriptSize); outputs are priced as the bigger P2SH script (35 bytes,
- *  iOS 40e8c50), which a quantum-safe address is. */
+ *  scripts, iOS kip22SignatureScriptSize); the output is priced as the bigger P2SH script (35 bytes,
+ *  iOS 40e8c50), which a quantum-safe address is. One output, as the transaction has: Max and
+ *  Compound (send.js fillMax, the only caller) have no change (audit 2026-12-05 D4); the engine
+ *  still raises the fee to the network floor of the transaction it builds. */
 export async function maxFee(inputCount, { sourceIndex = null } = {}) {
   const rate = await fetchQuotedFeeRateSompiPerGram();
   const sigScriptLen = isQuantumIndex(sourceIndex) ? KIP22_SIGNATURE_SCRIPT_SIZE : 66;
-  const mass = calculateMass(Math.max(1, inputCount), [35, 35], 0, 1, sigScriptLen);
+  const mass = calculateMass(Math.max(1, inputCount), [35], 0, 1, sigScriptLen);
   return { policyKas: Number(calculateFee(mass, rate)) / 1e8, sdkBaseKas: Number(mass) / 1e8 };
 }
 
@@ -968,9 +975,11 @@ async function settleChange({ accountId, source, sourceAddress, fresh, result, w
   await withSpendingLock(accountId, async () => writeSpendingState(accountId, replaceSpendingPatch(await spendingState(accountId), { oldIndex: source.index, newIndex: fresh.index, hidesOld })));
 }
 
-/** Nothing of this send ever reached a node: the slot it claimed goes back to fresh. */
+/** This send certainly spent nothing - nothing reached a node, or a node refused it (audit
+ *  2026-12-05 D6, send-coins.js sendSpentNothing): the slot it claimed goes back to fresh. Never
+ *  after "Not confirmed" or once it went out. */
 async function releaseIfNotSubmitted(accountId, fresh, error) {
-  if (!fresh || error?.broadcastTried !== false) return;
+  if (!fresh || !sendSpentNothing(error)) return;
   try { await releaseUnusedChangeSlot(accountId, fresh); } catch { /* it waits, hidden and watched */ }
 }
 
@@ -2527,8 +2536,10 @@ export async function identityFor(accountId) {
  * Signs `message` with the account's chatting key, the Kaspa wallet standard (Schnorr over
  * blake2b("PersonalMessageSigningHash", message)) - what KasWare's signMessage produces.
  */
-export async function signMessage(accountId, message) {
-  const from = await sourceWallet({ kind: "main", accountId });
+export async function signMessage(accountId, message, { address = null } = {}) {
+  // `address`: the one the site was connected to and the screen shows - the key is checked against
+  // it at signing, as a send's is (SOURCE_CHANGED; audit 2026-12-05 K3)
+  const from = await sourceWallet({ kind: "main", accountId }, address ? { address, accountId } : null);
   const k = await kaspa();
   return String(k.signMessage({ message: String(message), privateKey: from.privateKeyHex }));
 }

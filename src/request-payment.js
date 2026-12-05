@@ -18,6 +18,7 @@ import { esc, toast, ICONS, settings, unitText } from "./ui.js";
 import { openPanel } from "./kachat-ui.js";
 import * as wallet from "./wallet.js";
 import * as vault from "./vault.js";
+import { noteFreshAddress } from "./bell.js";
 import { returnToTab } from "./dock.js";
 import { sompiFromUserText } from "./amounts.js";
 import { KAS_UNIT } from "./net.js";
@@ -260,6 +261,9 @@ export function showRequestPayment(opts = {}) {
         try { reserved = await wallet.reserveFreshSpendingAddress(); } catch { state.error = "Couldn't make a new address. Please try again."; return null; }
         if (state.accountId && reserved.accountId && reserved.accountId !== state.accountId) { state.error = ACCOUNT_SWITCHED; return null; }
         state.fresh = reserved;
+        // handed out in the request: a payment before the bell's first look at it still rings
+        // (audit 2026-12-05 C1)
+        noteFreshAddress(signer?.address || null, reserved.address);
         // never hand out an address that wasn't on screen: "Paid to" shows the reserved one, and
         // the next Copy uses it
         if (shown && shown !== reserved.address) { state.error = FRESH_MOVED; return null; }

@@ -76,7 +76,8 @@ check("an entry from an address has its transaction ID as its note, the price ma
 
 check("Add Kaspa Address: a second portfolio imports it too, the whole history, nothing impossible (M20, L18, L19)", () => {
   const core = read("src/portfolio-core.js");
-  assert.match(core, /for \(const t of scopedTransactions\(startedIn\)\) if \(t\.sourceAddress === address && t\.sourceTxId\) existing\.add\(t\.sourceTxId\);/);
+  // and a CSV-restored row with no address (audit 2026-12-05 P6)
+  assert.match(core, /for \(const t of scopedTransactions\(startedIn\)\) if \(t\.sourceTxId && \(t\.sourceAddress === address \|\| !t\.sourceAddress\)\) existing\.add\(t\.sourceTxId\);/);
   assert.match(core, /const IMPORT_MAX_TRANSACTIONS = 10_000;\nconst IMPORT_PAGE_SIZE = 200;/);
   assert.match(core, /return \{ transactions: all\.slice\(0, IMPORT_MAX_TRANSACTIONS\), complete: all\.length < IMPORT_MAX_TRANSACTIONS \};/);
   assert.match(core, /if \(!direction \|\| direction\.amountSompi > IMPOSSIBLE_SOMPI\) continue;/);

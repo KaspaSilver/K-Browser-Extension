@@ -72,7 +72,7 @@ import {
 import {
   SELL_FROM_TEXT, SWAP_GUARD_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
   saleRefundAddress, sellShortfallText, sellSendSource, lockedSourceMismatch, isOwnRegularAddress, needsMoreToBuyText,
-  saleIsShort, saleMostText,
+  saleIsShort, saleMostText, saleMaxThatPaysFee, depositHeldText,
   NO_KUSDT_TEXT, lacksKusdtToPay, noKusdtNoteText, kusdtHoldingPick, BUY_KUSDT_HOW_TEXT, buyKusdtFirstStep,
 } from "./swap-sell-from.js";
 import { cardBuyOffered, openDebitCardBuy, startChoicesHtml } from "./buy-kaspa.js";
@@ -87,7 +87,7 @@ import { formatKusdt, typedKusdt, KUSDT_TOKEN } from "../shared/engine/kusdt.js"
 import { approvalRows, approvalWarnings, approvalBlocked, APPROVE_ARM_MS, APPROVAL_TEXT } from "../shared/ui/swap-approval.js";
 import { kusdt, kusdtListedIndices } from "./kusdt.js";
 import { swapTrade, runKusdtSwap, kusdtFromChoices, noteKusdtSwap, noteMaybeSentSwap, trestlyTermsUrl, kusdtUnitsAt, kusdtHoldingsFresh } from "./swap-kusdt.js";
-import { extraIdName, checkPayoutExtraId, withPayoutExtraId, payoutExtraIdKept, swapAnswerMatches } from "./swap-extra-id.js";
+import { extraIdName, checkPayoutExtraId, withPayoutExtraId, payoutExtraIdKept, swapAnswerMatches, swapAnswerBelowQuote } from "./swap-extra-id.js";
 
 const RELAY_ORIGIN = "https://desktop.kachat.app";
 const RELAY_ROOT = `${RELAY_ORIGIN}/nc-proxy/`;
@@ -425,6 +425,10 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
   const gone = () => ended || !handle?.isOpen();
   let estimateTimer = null;
   let estimateToken = 0;
+  // orders made here whose deposit Review didn't open by itself, and why (audit 2026-12-05 S1, S4)
+  const heldDeposits = new Map();
+  // Send KAS from K is on its way to Send Kaspa (audit 2026-12-05 S5)
+  let sendingKas = false;
 
   // --- availability: the relay's /__swap probe, and this extension's access to the relay ---
   const probe = async () => {
@@ -458,6 +462,9 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     const from = fromCoin();
     const to = toCoin();
     const side = state.editedSide;
+    // the last quote was for another amount: Swap stays off through the wait, so no exchange is made
+    // for an amount never quoted (audit 2026-12-05 S3)
+    state.estimate = { status: "loading" };
     paintForm();
     estimateTimer = setTimeout(async () => {
       if (token !== estimateToken) return;
@@ -521,8 +528,20 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     // a sale's Max: what one transaction can send from there after its fee (K bbb15042 readSaleMax).
     // Any address prices the same, so its own stands in for ChangeNOW's, not known until the exchange.
     if (!asksSaleSource()) return;
+    // The deposit is an ordinary send of ChangeNOW's figure, its fee priced with a change output:
+    // Max is what such a send can pay, not one-output Max (audit 2026-12-05 S1).
     let max = 0n;
-    if (sompi > 0n) { try { max = BigInt((await wallet.estimateMax({ address })).amountSompi); } catch { max = null; } }
+    if (sompi > 0n) {
+      try {
+        max = await saleMaxThatPaysFee({
+          maxPlan: await wallet.estimateMax({ address }),
+          feeFor: async (amount) => {
+            const fee = await wallet.estimateFee({ address, amountKas: typedKas(amount) });
+            return fee?.policyKas > 0 ? sompiFromUserText(fee.policyKas.toFixed(8)) : null;
+          },
+        });
+      } catch { max = null; }
+    }
     if (kusdtTarget()?.address !== address) return;
     state.saleMax = { address, sompi: max };
     paintForm();
@@ -628,6 +647,10 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     if (isKusdt()) { executeKusdt(); return; }
     const amountStr = cleanSwapAmount(state.amountText);
     if (!(Number(amountStr) > 0)) return;
+    // only an amount that was quoted (audit 2026-12-05 S3): its quote is kept to check ChangeNOW's
+    // answer against (S4)
+    if (state.estimate.status !== "success") return;
+    const quotedToAmount = state.estimate.toAmount;
     const from = fromCoin();
     const to = toCoin();
     // everything the exchange is asked with is taken now: nothing typed or picked while ChangeNOW
@@ -638,6 +661,9 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     // (K iOS bbb15042).
     const soldFrom = from.ticker === "kas" && !(asksSaleSource() && state.saleFromAnotherWallet) ? kusdtTarget() : null;
     if (asksSaleSource() && (!hasSaleSource() || saleShortNow())) return;
+    // what the From address can send (what it holds while that isn't known), to check ChangeNOW's
+    // figure against (audit 2026-12-05 S1)
+    const soldFromMax = soldFrom && asksSaleSource() ? saleMaxSompi() ?? kusdtFromKasSompi() : null;
     const payoutText = state.payoutText.trim();
     if (to.ticker !== "kas" && !payoutText) { failSwap(`Enter an address to receive the ${to.displayName}`); return; }
     const payoutExtra = checkPayoutExtraId(to, state.payoutExtraText);
@@ -665,6 +691,9 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
             const reserved = await wallet.reserveSwapPayoutAddress(state.nextPayout, { skip: kusdtListedIndices() });
             if (!reserved?.address || reserved.address.toLowerCase() !== previewed.toLowerCase()) throw new Error(SWAP_GUARD_TEXT.payoutUnset);
             address = reserved.address;
+            // a fresh address the Kaspa lands on: the bell starts it at 0, so the payout rings even
+            // when it lands before the bell's first look (audit 2026-12-05 C1)
+            import("./bell.js").then((bell) => bell.noteFreshAddress(main, reserved.address)).catch(() => {});
           }
         } catch (error) {
           // another slot, none that could be checked, or not the one shown: nothing is created
@@ -686,7 +715,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       }
       // ChangeNOW's answer must be the exchange asked for: its payout address, both coins and the
       // amount; otherwise its deposit address isn't shown (K iOS 518fdc8c, audit 2026-11-24 #6)
-      if (!swapAnswerMatches(response, { from, to, amount: amountStr, payoutAddress: address })) {
+      if (!swapAnswerMatches(response, { from, to, amount: amountStr, payoutAddress: address, refundAddress })) {
         if (!gone()) failSwap("ChangeNOW's answer doesn't match this swap, so K didn't show its deposit address. Nothing was sent.");
         return;
       }
@@ -728,7 +757,19 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       state.flowPath.push({ kind: "deposit", id: String(response.id) });
       paint();
       // sold from one of K's addresses: straight on to the Review that sends it once this has shown,
-      // nothing to check again (K iOS bbb15042, K-Desktop 909f153)
+      // nothing to check again (K iOS bbb15042, K-Desktop 909f153) - unless ChangeNOW asks for more
+      // than the address can send (its figure may be up to 1% over what was typed), or gives well under
+      // the quote: the deposit screen says so instead (audit 2026-12-05 S1, S4)
+      const short = soldFromMax != null && (sompiFromUserText(fromAmount) ?? 0n) > soldFromMax;
+      const belowQuote = swapAnswerBelowQuote(response, quotedToAmount);
+      if (order.soldFrom && (short || belowQuote)) {
+        heldDeposits.set(order.id, depositHeldText({
+          short, label: order.soldFrom.label, maxSompi: soldFromMax,
+          belowQuote, toText: order.toAmount ? `${swapAmountText(order.toAmount)} ${to.displayName}` : "",
+        }));
+        paint();
+        return;
+      }
       if (order.soldFrom) setTimeout(() => { const now = currentStep(); if (!gone() && now.kind === "deposit" && now.id === order.id) sendKasFromK(order.id); }, 600);
     } catch (error) {
       if (gone()) return;
@@ -1392,7 +1433,9 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     if (!swap.soldFrom?.address) return "";
     const status = String(swap.status || "new").toLowerCase();
     if (status !== "new" && status !== "waiting") return "";
-    return `<button class="big" data-swap-send-kas="${esc(swap.id)}">Send KAS from K</button>`;
+    // why the Review didn't open by itself (audit 2026-12-05 S1, S4)
+    const held = heldDeposits.get(swap.id);
+    return `${held ? `<p class="swap-max-note swap-shortfall" role="note">${esc(held)}</p>` : ""}<button class="big" data-swap-send-kas="${esc(swap.id)}">Send KAS from K</button>`;
   };
   /** Whether a portfolio holds the swap now, under its swap key or one of its Kaspa transactions (K
    *  5d9bb760 swapKeysInPortfolios, 46bde0ad isInPortfolio): an entry deleted in Portfolio can be added
@@ -2186,13 +2229,26 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
   /** The deposit screen's Send KAS from K (K SwapDepositScreen): Send Kaspa filled in with the
    *  deposit's address and amount; back on this order's deposit screen afterwards. */
   async function sendKasFromK(id) {
+    // once: a click just before the Review opens by itself, or a double click, opens one Send Kaspa
+    // (audit 2026-12-05 S5). Free again only when none opened.
+    if (sendingKas) return;
+    sendingKas = true;
+    let opened = false;
+    try { opened = await openKasSend(id); } finally { if (!opened) sendingKas = false; }
+  }
+  /** -> true once Send Kaspa is open (nothing opened: undefined). */
+  async function openKasSend(id) {
     // the send recorded on the order (shared/ui/swap-quote.js recordDepositSend, K-Desktop caf31b5
     // #2): the moment the node takes it, or as pending when the network never answered. Either way
     // its button gives way to it, so the deposit can't be paid twice before ChangeNOW sees it.
     const note = (what) => changeHistory((list) => recordDepositSend(list.find((x) => x.id === id), what));
+    // the order as saved now, not this screen's copy: another window may have sent it meanwhile
+    // (audit 2026-12-05 S2)
+    state.history = readSwapHistory(main);
     const swap = state.history.find((x) => x.id === id);
     // ChangeNOW's own figure for the deposit (K-Desktop caf31b5 #5), as the order keeps it
     const amountSompi = swap ? sompiFromUserText(String(swap.fromAmount || "")) : null;
+    if (swap && (swap.kasSendTxId || swap.kasSendUnconfirmed)) { paint(); return; }
     if (!swap?.payinAddress || !swap.soldFrom?.address || swap.kasSendTxId || swap.kasSendUnconfirmed || amountSompi == null || !main) return;
     // from the address the sale was picked on, locked (K 09c9e601 sellSourceBySwapId); checked by
     // address: one its index no longer derives (another account's) is refused (K-Desktop 6dfa609 L7)
@@ -2206,6 +2262,10 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       fromAddress = from.address;
     }
     const [{ showSend }, dock] = await Promise.all([import("./send.js"), import("./dock.js")]);
+    // closed meanwhile, or sent from another window while this looked: nothing opens
+    if (gone()) return;
+    const now = readSwapHistory(main).find((x) => x.id === id);
+    if (!now || now.kasSendTxId || now.kasSendUnconfirmed) { state.history = readSwapHistory(main); paint(); return; }
     handingOff = true;
     handle.close();
     showSend({
@@ -2214,11 +2274,18 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       // address, amount and From were all settled on the order: it opens on the Review (K iOS
       // bbb15042 isSwapDeposit, K-Desktop 909f153)
       swapDeposit: from.locked, recipientName: "ChangeNOW",
+      // read again at the swipe: another window may have paid this deposit while the Review was up
+      // (audit 2026-12-05 S2)
+      beforeSend: async () => {
+        const saved = readSwapHistory(main).find((x) => x.id === id);
+        return !saved || saved.kasSendTxId || saved.kasSendUnconfirmed ? "This deposit was already sent from K in another window. Check its status instead." : null;
+      },
       onSent: ({ txid } = {}) => note({ txid }),
       // it may land: kept as pending, its status to check, not sent again (K iOS d88891ea)
       onOutcomeUnknown: ({ txid } = {}) => note({ txid, unconfirmed: true }),
       onClose: () => { dock.returnToTab(); showSwap({ deposit: id, onClose }); },
     });
+    return true;
   }
   if (state.flowStart === WALLET_SWAP_STARTS.kusdt || state.flowStart === WALLET_SWAP_STARTS.other) beginWalletSwap(state.flowStart);
   paint();

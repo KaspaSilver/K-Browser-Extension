@@ -146,6 +146,39 @@ export function sellOffersKusdt(target) {
   return target.spendingIndex == null || !isQuantumIndex(target.spendingIndex);
 }
 
+/** A sale's Max that an ordinary send can pay (audit 2026-12-05 S1). The deposit is sent as an
+ *  ordinary send of ChangeNOW's figure, whose fee is priced with a change output, so one-output Max
+ *  (`maxPlan`: wallet.estimateMax's { amountSompi, totalSompi }) can't pay it. `feeFor(sompi)`: the
+ *  fee in sompi an ordinary send of that amount pays (wallet.estimateFee), as send.js checks it:
+ *  amount + fee within the coins. Each try takes the last fee off the coins, until it fits.
+ *  -> sompi (0n: nothing can be sent), or null when it can't be worked out. */
+export async function saleMaxThatPaysFee({ maxPlan, feeFor, tries = 4 } = {}) {
+  const total = maxPlan?.totalSompi == null ? null : big(maxPlan.totalSompi);
+  let amount = maxPlan?.amountSompi == null ? null : big(maxPlan.amountSompi);
+  if (total == null || amount == null || total <= 0n) return null;
+  for (let i = 0; i < tries; i += 1) {
+    if (amount <= 0n) return 0n;
+    const fee = await feeFor(amount);
+    if (fee == null || big(fee) <= 0n) return null;
+    if (amount + big(fee) <= total) return amount;
+    amount = total - big(fee);
+  }
+  return null;
+}
+
+/** Why a sale's deposit isn't sent by itself (audit 2026-12-05 S1/S4): ChangeNOW asks for more than
+ *  the From address can send after the fee (its figure may be up to 1% over what was typed), or it
+ *  gives well under the quote. Said on the deposit screen; Send KAS from K stays. */
+export function depositHeldText({ short = false, label = "", maxSompi = null, belowQuote = false, toText = "" } = {}) {
+  const lines = [];
+  if (short) {
+    const name = label || "This address";
+    lines.push(`ChangeNOW asks for more than ${name} can send${maxSompi != null ? ` (${kasAmountLabel(big(maxSompi))}, after the network fee)` : ""}. Add Kaspa to ${name}, or pay from another wallet.`);
+  }
+  if (belowQuote) lines.push(`ChangeNOW now gives ${toText ? `about ${toText}` : "less"}, well under the quote. Check it before you send.`);
+  return lines.join(" ");
+}
+
 /** Where ChangeNOW refunds a Kaspa sale (K-Desktop 6dfa609 L6): the address sold from when it's a
  *  regular one, else the Chatting Address. None when Kaspa isn't what's sold (paid from elsewhere).
  *  `addressAt(index)`: this account's regular address there (K e0ecf6ec isOwnRegularAddress): a

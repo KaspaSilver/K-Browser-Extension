@@ -40,7 +40,7 @@ wallet.setSpendAuthorizer(confirmSpend);
 import * as dock from "./dock.js";
 import { NETWORK, NETWORK_MIRROR_KEY, IS_TESTNET, syncNetworkMirror } from "./net.js";
 
-import { showColdStorage, coldWatchAddresses, coldQuietWatchAddresses, coldAccountCount } from "./cold.js";
+import { showColdStorage, coldWatchAddresses, coldQuietWatchAddresses, coldAccountCount, leaveColdWalletAccount } from "./cold.js";
 import { showPortfolio } from "./portfolio.js";
 import { showCameraPermissionPage } from "./camera.js";
 import { startKusdt, kusdtCardHtml, watchKusdtCard, openWalletSend, openManageKusdt } from "./kusdt-screens.js";
@@ -184,6 +184,8 @@ async function leaveAccount() {
   noteExpiredNames(null, 0);
   bell.useAccount(null);
   addressBook.useWallet(null);
+  // Cold Storage's last list is the account left's (audit 2026-12-05 C10)
+  leaveColdWalletAccount();
   forgetKachatSigner();
   // the fresh slots this window's screens held for it (K iOS e0ecf6ec), and its fund flow
   wallet.releaseAllFreshSlots();

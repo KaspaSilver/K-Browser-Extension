@@ -194,12 +194,13 @@ await check("a quantum-safe send refused over its fee sends nothing and gives it
   assert.deepEqual([state.hidden, state.receiveWaiting], [[], []]);
 });
 
-await check("after a node refused it, the slot stays watched but hidden; nothing is replaced", async () => {
+// a node's verdict means nothing went out: the slot goes back to fresh (audit 2026-12-05 D6)
+await check("after a node refused it, the slot it claimed goes back to fresh; nothing is replaced", async () => {
   const b = box({ list: [coinAt(0, 5e8)], answer: () => { throw new Error("transaction rejected: fee is below the minimum"); } });
   await assert.rejects(b.send({ ...from(0), amountKas: "1" }), /below the minimum/);
   const state = await b.spendingState("a");
   assert.equal(state.activeIndex, 0);
-  assert.deepEqual([state.qMaxIndex, state.hidden, state.receiveWaiting], [0, [Q(0)], [Q(0)]]);
+  assert.deepEqual([state.qMaxIndex, state.hidden, state.receiveWaiting], [-1, [], []]);
 });
 
 await check("\"Not confirmed\": the slot waits hidden, the primary stays, and the next pick leads with that coin", async () => {

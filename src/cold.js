@@ -53,6 +53,7 @@ import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
 import { knownSpentQuantum, coldQuantumSpentState } from "./cold-quantum-state.js";
 import { coldUsedRecheck, coldActivityReloader } from "./cold-reload.js";
+import { noteFreshAddress } from "./bell.js";
 import { isScriptHashAddress, isValidKaspaAddress } from "../shared/ui/kspt.js";
 import {
   COLD_QUANTUM_INDEX_BASE, isColdQuantumIndex, normalizeQuantumRecords, quantumDefaultLabel, quantumAddressInput,
@@ -67,7 +68,16 @@ const INVALID_KPUB = "That doesn't look like a valid Kaspa extended public key (
 // --- storage: kachat.cold.<wallet account id> -> [{ id, label, kpub, maxAddressIndex,
 //     importedAt, labels: { index: label }, hidden: [index], quantumAddresses }] ---------------
 
-let store = { key: null, accounts: [] };
+let store = { key: null, accounts: [], epoch: 0 };
+// Bumped when the window leaves the wallet account it showed (popup.js leaveAccount): a list read for
+// that account is never painted for the next one (audit 2026-12-05 C10).
+let walletEpoch = 0;
+
+/** popup.js, on lock, log out, delete or a switch: the last list read is the account left's. */
+export function leaveColdWalletAccount() {
+  walletEpoch += 1;
+  store = { key: null, accounts: [], epoch: walletEpoch };
+}
 
 async function storageKey() {
   const view = await vault.readAccounts();
@@ -106,10 +116,12 @@ const EYE_SLASH_FILL = '<svg width="34" height="34" viewBox="0 0 24 24" fill="no
  *  from `store` afterwards: the bell's background read (coldWatchAddresses) replaces `store`
  *  meanwhile (K-Desktop 0222137: a background read never replaces the live accounts). */
 async function readStore() {
+  const epoch = walletEpoch;
   const key = await storageKey();
   const raw = await getLocal(key);
   const accounts = Array.isArray(raw) ? raw.map(normalize).filter(Boolean) : [];
-  store = { key, accounts };
+  // tagged with the wallet account it was read for (audit 2026-12-05 C10)
+  if (epoch === walletEpoch) store = { key, accounts, epoch };
   return { key, accounts };
 }
 
@@ -166,7 +178,8 @@ async function accountWatchAddresses(account) {
  *  watch list (audit 2026-11-13). */
 async function saveAccounts(accounts, key) {
   if (!key) throw new Error("Cold Storage list written without the account it was read for.");
-  store = { key, accounts };
+  // `store` is left to the next read (every action's refresh reads again): a write ending after a
+  // wallet account switch is never painted for the next account (audit 2026-12-05 C10)
   await setLocal(key, accounts);
 }
 
@@ -416,12 +429,14 @@ async function generateAddress(accountId) {
   return pick;
 }
 
+const DISCOVER_UNREAD = "K couldn't read the balances just now. Nothing was changed. Try again.";
+
 /**
  * iOS discoverAddresses: the first thousand addresses whatever the gaps. POST /addresses/active
  * says which were ever touched; only those are asked for balances, and the unfunded ones under
  * #200 for a .kachat name. A match holds a balance or a username. Without /addresses/active it falls
  * back to the batched sweep (100 a batch, names under #200, past #1000 it stops after 60 misses).
- * Returns how many matched.
+ * Returns how many matched; throws, leaving the account as it was, when the balances can't be read.
  */
 async function discoverAddresses(accountId, onProgress) {
   const DEPTH = 1000;
@@ -443,13 +458,14 @@ async function discoverAddresses(accountId, onProgress) {
     const touched = window.map((address, index) => ({ address, index })).filter((t) => activity[t.address]);
     const funded = new Set();
     if (touched.length) {
-      try {
-        const balances = await wallet.balancesFor(touched.map((t) => t.address));
-        for (const [address, sompi] of Object.entries(balances)) {
-          balanceCache.set(address, sompi);
-          if (sompi > 0n) funded.add(address);
-        }
-      } catch { /* a balance we cannot read is not an empty one; the name check still decides below */ }
+      let balances;
+      // a balance we cannot read is not an empty one: no "nothing found", and the account is left as
+      // it is this run (audit 2026-12-05 C6)
+      try { balances = await wallet.balancesFor(touched.map((t) => t.address)); } catch { throw new Error(DISCOVER_UNREAD); }
+      for (const [address, sompi] of Object.entries(balances)) {
+        balanceCache.set(address, sompi);
+        if (sompi > 0n) funded.add(address);
+      }
     }
     onProgress({ checkingIndex: touched.length ? touched[touched.length - 1].index : 0, foundCount: funded.size });
     const owners = new Set();
@@ -473,7 +489,8 @@ async function discoverAddresses(accountId, onProgress) {
       const derived = upper <= DEPTH ? window.slice(index, upper) : await wallet.kpubAddresses(account.kpub, index, upper);
       if (!derived.length) break;
       let balances;
-      try { balances = await wallet.balancesFor(derived); } catch { break; }
+      // unread is not empty (audit 2026-12-05 C6): the run stops without changing the account
+      try { balances = await wallet.balancesFor(derived); } catch { throw new Error(DISCOVER_UNREAD); }
       for (let i = 0; i < derived.length; i += 1) {
         const address = derived[i];
         const at = index + i;
@@ -740,7 +757,8 @@ async function loadAccountTotals(accounts, repaint) {
 }
 
 export function showColdStorage() {
-  let accounts = store.accounts.length ? store.accounts : null;
+  // the last list read, only if it is this wallet account's (audit 2026-12-05 C10)
+  let accounts = store.epoch === walletEpoch && store.accounts.length ? store.accounts : null;
   const here = () => app.dataset.screen === "cold:list";
   const repaint = () => { if (here()) paint(); };
 
@@ -990,14 +1008,17 @@ async function openColdSendFrom({ accountId, address, quantum, availableSompi, c
     const latest = await getAccount(accountId);
     const record = latest?.quantumAddresses.find((q) => q.address === address.toLowerCase());
     if (!record) { toast("This address is no longer in this account."); return; }
-    quantumInfo = { record, records: latest.quantumAddresses, labelOf: (other) => quantumLabelIn(latest, other) };
+    // the change never goes to an address hidden from the list (audit 2026-12-05 C2)
+    const hidden = new Set(latest.hidden);
+    const changeRecords = latest.quantumAddresses.filter((q, position) => !hidden.has(COLD_QUANTUM_INDEX_BASE + position));
+    quantumInfo = { record, records: latest.quantumAddresses, changeRecords, labelOf: (other) => quantumLabelIn(latest, other) };
   }
   showColdSend({ fromAddress: address, availableSompi, compound, quantum: quantumInfo, onClose, onDone });
 }
 
 function showAccount({ accountId, onBack }) {
   const state = {
-    account: store.accounts.find((a) => a.id === accountId) || null,
+    account: (store.epoch === walletEpoch && store.accounts.find((a) => a.id === accountId)) || null,
     entries: null,
     loading: true,
     busy: null,         // "generate"
@@ -1172,8 +1193,11 @@ function showAccount({ accountId, onBack }) {
   const addQuantum = () => quantumSheet({
     adding: true,
     onSave: async ({ address, unitIndex, chain }) => {
+      const epoch = walletEpoch;
       const error = await addQuantumAddress(accountId, address, unitIndex, chain);
       if (error) return error;
+      // watched from now: a payment before the bell's first look at it still rings (audit 2026-12-05 C1)
+      if (epoch === walletEpoch) noteFreshAddress(null, quantumAddressInput(address));
       toast("Quantum-resistant address added.");
       load();
       return null;
@@ -1285,9 +1309,13 @@ function showAccount({ accountId, onBack }) {
     if (state.busy || state.discovery) return;
     state.busy = "generate";
     repaintIfHere();
+    const epoch = walletEpoch;
     try {
       const index = await generateAddress(accountId);
       await load();
+      // handed out now: a payment before the bell's first look at it still rings (audit 2026-12-05 C1)
+      const made = (state.entries || []).find((e) => !e.quantum && e.index === index);
+      if (made && epoch === walletEpoch) noteFreshAddress(null, made.address);
       toast(`Address #${index} is ready.`);
     } catch (error) {
       toast(error.message);

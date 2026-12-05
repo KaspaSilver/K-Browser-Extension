@@ -572,7 +572,7 @@ function screens() {
   r.check(/quantumTagHtml\(\{ quantum: Boolean\(entry\.quantum\), spent: state\.spent\.has\(entry\.address\), funded: entry\.balanceSompi > 0n \}\)/.test(cold), "screens: the quantum tag on a quantum card (K iOS b49a021d)");
   r.check(/onViewPublicKey: quantum \? null/.test(cold), "screens: no View Public Key on a quantum address (a script hash)");
   r.check(/utxoLabelKeysFor\(orphaned\)/.test(cold) && /utxoLabelKeysFor\(\[lowered\]\)/.test(cold), "screens: a quantum address's coin labels go with the last account watching it");
-  r.check(/releaseQuantumChange\(s\.reservedChange\);[\s\S]*freshQuantumChange\(quantum\.records, from\)[\s\S]*changeAddress,[\s\S]*quantumUnitIndex:/.test(send), "screens: a quantum send's change is picked fresh (the old pick handed back) and the number sent");
+  r.check(/releaseQuantumChange\(s\.reservedChange\);[\s\S]*freshQuantumChange\(changeRecords, from\)[\s\S]*changeAddress,[\s\S]*quantumUnitIndex:/.test(send), "screens: a quantum send's change is picked fresh (the old pick handed back) and the number sent");
   r.check(/!unsigned\.changeAddress\) \{\n\s+releaseQuantumChange\(changeAddress\)/.test(send), "screens: no change after all hands the pick back");
   r.check(/if \(!s\.sent\) releaseQuantumChange\(s\.reservedChange\)/.test(send), "screens: closed before sending, the change address goes back");
   r.check(/markQuantumAddress\("used"[\s\S]*markQuantumAddress\("spent", from\)/.test(send), "screens: sent, the change address is marked used and the source spent");

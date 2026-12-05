@@ -55,8 +55,10 @@ export function payoutExtraIdKept(sent, response) {
  * 2026-11-24 #6): the same payout address (letter case aside: some networks write addresses either
  * way), the same coins on the same networks where it names them, and a send amount within 1% of the
  * one asked. The payout address must be in the answer. Its deposit address is shown only then.
+ * A refund address it answers must be the one sent, none sent too (audit 2026-12-05 S4): a refund
+ * elsewhere would send the Kaspa back to someone else.
  */
-export function swapAnswerMatches(response, { from, to, amount, payoutAddress }) {
+export function swapAnswerMatches(response, { from, to, amount, payoutAddress, refundAddress = null }) {
   const same = (answered, asked) => {
     const value = String(answered ?? "").trim();
     return !value || value.toLowerCase() === String(asked ?? "").toLowerCase();
@@ -65,8 +67,20 @@ export function swapAnswerMatches(response, { from, to, amount, payoutAddress })
   if (!payout || payout.toLowerCase() !== String(payoutAddress ?? "").trim().toLowerCase()) return false;
   if (!same(response.fromCurrency, from?.ticker) || !same(response.toCurrency, to?.ticker)) return false;
   if (!same(response.fromNetwork, from?.network) || !same(response.toNetwork, to?.network)) return false;
+  const refund = String(response.refundAddress ?? "").trim();
+  if (refund && refund.toLowerCase() !== String(refundAddress ?? "").trim().toLowerCase()) return false;
   const sent = response.fromAmount == null || response.fromAmount === "" ? null : Number(response.fromAmount);
   const asked = Number(amount);
   if (sent != null && !(Number.isFinite(sent) && Math.abs(sent - asked) <= asked * 0.01)) return false;
   return true;
+}
+
+/** ChangeNOW's answer gives well under the quote the order was made from: more than `tolerance`
+ *  (2%) below it (audit 2026-12-05 S4). Its deposit's Review isn't opened by itself then: the
+ *  deposit screen shows ChangeNOW's own figure first. No figure either side: nothing is said. */
+export function swapAnswerBelowQuote(response, quotedToAmount, tolerance = 0.02) {
+  const answered = response?.toAmount == null || response.toAmount === "" ? NaN : Number(response.toAmount);
+  const quoted = quotedToAmount == null || quotedToAmount === "" ? NaN : Number(quotedToAmount);
+  if (!Number.isFinite(answered) || !Number.isFinite(quoted) || quoted <= 0) return false;
+  return answered < quoted * (1 - tolerance);
 }

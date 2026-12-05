@@ -48,7 +48,9 @@ export function portfoliosWorthText(accountId = null) {
   if (accountId && accountId !== store.accountId) return "";
   if (!store.loaded || !core.portfolios().length || !market.price) return "";
   if (store.valuesHidden) return core.MASKED;
-  return core.currency(core.portfolios().reduce((sum, p) => sum + (core.summaryFor(p.id).currentValue ?? 0), 0));
+  // over every portfolio's rows at once, an address's row once however many imported it (audit
+  // 2026-12-05 P12)
+  return core.currency(core.allPortfoliosValue() ?? 0);
 }
 
 let stopWatching = null;

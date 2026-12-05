@@ -4,6 +4,8 @@
 // before money moves, so every character is there to compare. The picture is the photo you gave the
 // address in Contacts, else the default one: a send never looks anyone's picture up. The name is the
 // one typed or known, else its username, filled in when the registry answers, else `fallbackName`.
+// A username shows only once it resolves back to this address, live on the chain (kachatLabelOf):
+// an indexer's word alone could put a known name on a scammer's address (audit 2026-12-05 U2).
 
 import { esc } from "./ui.js";
 import { addressAvatarHtml } from "./address-book.js";

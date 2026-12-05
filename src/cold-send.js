@@ -36,6 +36,8 @@
 
 import QRCode from "qrcode";
 import * as wallet from "./wallet.js";
+import * as vault from "./vault.js";
+import * as bell from "./bell.js";
 import { app, esc, toast, settings, unitText } from "./ui.js";
 import { scanQr } from "./camera.js";
 import { showCoinControl, heldCoinReason } from "./send.js";
@@ -72,7 +74,8 @@ const ORDER = ["to", "amount", "review", "fee", "qr", "signed", "failed"];
  * @param {string} opts.fromAddress
  * @param {bigint} opts.availableSompi
  * @param {boolean} [opts.compound]
- * @param {object} [opts.quantum]  a quantum-resistant source: { record, records, labelOf(address) }
+ * @param {object} [opts.quantum]  a quantum-resistant source: { record, records, changeRecords?,
+ *   labelOf(address) } - changeRecords: the ones the change may go to (not hidden, audit 2026-12-05 C2)
  * @param {Function} opts.onClose   Cancel
  * @param {Function} opts.onDone    Done once it was sent (refresh the address)
  */
@@ -80,6 +83,14 @@ export function showColdSend(opts) {
   const from = opts.fromAddress;
   const compound = Boolean(opts.compound);
   const quantum = opts.quantum || null;
+  // where a quantum send's change (or compound) may go: never an address hidden from the account's
+  // list (audit 2026-12-05 C2)
+  const changeRecords = quantum ? (quantum.changeRecords || quantum.records) : null;
+  // the chatting address of the account this send is made in: its bell is told the send is its own
+  // (audit 2026-12-05 C5), whichever account is active when it goes out
+  const ownerMain = vault.readAccounts()
+    .then((view) => wallet.cachedAddresses(view.activeAccountId || view.accounts?.[0]?.id))
+    .then((cached) => cached?.main || null, () => null);
   // a quantum address compounds into a fresh quantum address, picked once the review is up
   const intoItself = compound && !quantum;
   const s = {
@@ -500,7 +511,7 @@ export function showColdSend(opts) {
       if (pickChange) {
         releaseQuantumChange(s.reservedChange);
         s.reservedChange = null;
-        changeAddress = await freshQuantumChange(quantum.records, from);
+        changeAddress = await freshQuantumChange(changeRecords, from);
         if (closed) { releaseQuantumChange(changeAddress); return; }
         s.reservedChange = changeAddress;
       }
@@ -763,6 +774,9 @@ export function showColdSend(opts) {
     const spends = (s.unsigned.inputs || []).map((input) => `${input.prevTxId}:${input.prevIndex}`);
     try {
       const txid = String(await broadcastSigned({ engine: await getEngine(), unsigned: s.unsigned, decoded: s.decoded }) || "");
+      // never "Received" in the bell: its change, or a compound, lands on the account's own addresses
+      // before their inputs can be placed (audit 2026-12-05 C5, as kUSDT's sends do)
+      if (txid) ownerMain.then((main) => { if (main) bell.noteOwnTransaction(main, txid); });
       if (s.unsigned.isQuantumSource) {
         // The quantum address that took the change (or the compound) is used from now on, whatever
         // the history API says until it indexes the transaction; it stays reserved for this popup.
@@ -821,7 +835,7 @@ export function showColdSend(opts) {
     if (quantum && !s.reservedChange) {
       // Compounding reveals the key, so the merged coin must not stay here: it goes to an unused
       // quantum address of the account, reserved now and kept for the flow.
-      const fresh = await freshQuantumChange(quantum.records, from).catch(() => null);
+      const fresh = await freshQuantumChange(changeRecords, from).catch(() => null);
       if (closed) { releaseQuantumChange(fresh); return; }
       if (!fresh) { if (flow.current === "review") fail(new Error(QUANTUM_COMPOUND_NEEDS_FRESH_ADDRESS)); return; }
       s.reservedChange = fresh;

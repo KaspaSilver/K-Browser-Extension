@@ -86,6 +86,21 @@ export async function spendsOwnFunds(tx, own, { outputAddress = null } = {}) {
   return unknown ? null : false;
 }
 
+/** How long a transaction whose inputs can't be placed yet (spendsOwnFunds null: usual for one
+ *  seconds old) is left for a later look to decide (audit 2026-12-05 C5). */
+export const OWN_UNKNOWN_WAIT_MS = 10 * 60_000;
+
+/**
+ * spendsOwnFunds' answer as the bell acts on it (audit 2026-12-05 C5): true and false as they are;
+ * null - not known yet - stays null (nothing filed, the address's starting point stays, the next look
+ * decides) until the transaction is `wait` old (`ageMs`), then it counts as someone else's, as before:
+ * a payment is never held back for good. Your own change no longer rings while its inputs resolve.
+ */
+export function ownVerdict(own, ageMs, wait = OWN_UNKNOWN_WAIT_MS) {
+  if (own === true || own === false) return own;
+  return Number(ageMs) > wait ? false : null;
+}
+
 /**
  * An increase the address's newest history doesn't explain (its read failed, or none of the
  * transactions it returned pays the address), checked against the coins the address holds now
@@ -97,8 +112,9 @@ export async function spendsOwnFunds(tx, own, { outputAddress = null } = {}) {
  *   `coinTxIds` gives them: one at or below `floor` was already looked at (the handled list keeps
  *   only the newest 500, so it can't be what says "seen": audit 2026-12-01-3 N1) and so were all the
  *   older ones after it, which is where this stops; your own (`isOwn(tx, txid)` true: change, a move)
- *   is never news; anything else is a receipt `{ txid, amount, blockTime }` (`readTo(tx)` -> BigInt sompi paid to
- *   the address, null when unreadable);
+ *   is never news; one whose answer is null (not known yet, ownVerdict) is left for the next look
+ *   (`undecided`: not handled, not filed - audit 2026-12-05 C5); anything else is a receipt
+ *   `{ txid, amount, blockTime }` (`readTo(tx)` -> BigInt sompi paid to the address, null when unreadable);
  * - only a transaction that can't be read leaves the neutral row (`unread`), for what the receipts
  *   didn't cover (`filed`, audit N2).
  * `handled`: the txids already handled (a Set, lowercased). `handledNow`: what to add to it, read and
@@ -110,7 +126,7 @@ export async function unattributedCoinReceipts({
 } = {}) {
   const fresh = [...new Set([...coinTxIds].map((id) => String(id || "").trim().toLowerCase()).filter(Boolean))]
     .filter((id) => !handled.has(id));
-  const out = { nothingNew: fresh.length === 0, receipts: [], handledNow: [], unread: [], filed: 0n, abandoned: false };
+  const out = { nothingNew: fresh.length === 0, receipts: [], handledNow: [], unread: [], undecided: [], filed: 0n, abandoned: false };
   const floorMs = Number(floor) > 0 ? Number(floor) : 0;
   for (const [position, txid] of fresh.entries()) {
     if (position >= maxReads) { out.unread.push(txid); continue; }
@@ -118,13 +134,15 @@ export async function unattributedCoinReceipts({
     try { tx = await fetchTx(txid); } catch { tx = null; }
     if (switched()) { out.abandoned = true; return out; }
     if (!tx) { out.unread.push(txid); continue; }
-    out.handledNow.push(txid);
     const blockTime = txBlockTimeMs(tx);
-    if (floorMs > 0 && blockTime > 0 && blockTime <= floorMs) break;
+    if (floorMs > 0 && blockTime > 0 && blockTime <= floorMs) { out.handledNow.push(txid); break; }
     let own = false;
-    try { own = (await isOwn(tx, txid)) === true; } catch { own = false; }
+    try { own = await isOwn(tx, txid); } catch { own = false; }
     if (switched()) { out.abandoned = true; return out; }
-    if (own) continue;
+    // not known yet (audit 2026-12-05 C5): neither handled nor filed, the next look decides
+    if (own === null) { out.undecided.push(txid); continue; }
+    out.handledNow.push(txid);
+    if (own === true) continue;
     let amount = null;
     try { amount = readTo(tx); } catch { amount = null; }
     if (amount == null || amount <= 0n) continue;

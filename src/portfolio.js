@@ -618,6 +618,19 @@ function showActions() {
   if (!actionsUp()) $("#pf-actions")?.click();
 }
 
+/** Whether an address is one of this account's own (its chatting address and every revealed spending
+ *  address, both chains), from the addresses saved for it: change sent there isn't a sale (audit
+ *  2026-12-05 P1). */
+async function accountOwnAddress() {
+  try {
+    const cached = await wallet.cachedAddresses(store.accountId);
+    const own = new Set([cached?.main, ...Object.values(cached?.spending || {})].filter(Boolean).map((a) => String(a).toLowerCase()));
+    return (address) => own.has(String(address || "").toLowerCase());
+  } catch {
+    return () => false;
+  }
+}
+
 /** This account's Buy/Sell History, as saved. */
 async function accountSwapHistory() {
   try { return readSwapHistory((await wallet.cachedAddresses(store.accountId))?.main); } catch { return []; }
@@ -885,7 +898,7 @@ function showAddAddress() {
         s.progress = text;
         const el = panel.body.querySelector("#pf-addr-progress");
         if (el) el.textContent = text;
-      }, { swapHistory: await accountSwapHistory() });
+      }, { swapHistory: await accountSwapHistory(), isOwnAddress: await accountOwnAddress() });
       s.importing = false;
       panel.close();
       let message = `Imported ${result.imported} transaction${result.imported === 1 ? "" : "s"}`;
@@ -1160,9 +1173,10 @@ function openAddToPortfolio(candidate, { onAdded = null, onDone = null } = {}) {
       const row = await core.addTransaction({
         type: s.type, amountKas: a, fiatValue: total() ?? 0, timestamp: s.date, notes: trimmed ? s.notes : null,
         portfolioId: s.selected.id, sourceAddress: candidate.sourceAddress, sourceTxId: candidate.sourceTxId,
-        // a swap with no price yet (the lookup failed) goes in unpriced: its value fills in by its date
-        // (K e0ecf6ec), unless its note was changed
-        pricePending: candidate.isSwap && s.type !== "transfer" && pricePer() == null && s.notes === candidate.notes,
+        // no price yet (the lookup still spinning or failed) goes in unpriced, its value filled in by
+        // its date (K e0ecf6ec) - a transaction too, not only a swap: it was saved at 0 with no marker
+        // (audit 2026-12-05 P5). The marker goes after whatever note it has.
+        pricePending: s.type !== "transfer" && pricePer() == null,
       });
       // the portfolio went meanwhile (another window): nothing was added
       if (!row) { pfToast("That portfolio is gone. Pick another.", { error: true }); toChoose(); return; }

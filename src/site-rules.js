@@ -75,6 +75,20 @@ export function cooldownLeft(rejectedAt, now) {
   return rejectedAt == null ? 0 : Math.max(0, rejectedAt + REJECT_COOLDOWN_MS - now);
 }
 
+// The kinds a site not connected yet can ask for (Connect): each opens K with no click of yours.
+export const UNASKED_KINDS = Object.freeze(["connect", "ethConnect"]);
+
+/**
+ * Milliseconds before a `kind` request from a site may open K: the site's own cooldown after its
+ * last rejection, and for a Connect also the one after ANY site's last rejection - pages hopping
+ * subdomains (a.evil.com, b.evil.com...) are each a new origin, so a per-origin wait alone let
+ * them pop K up again at once (audit 2026-12-05 K4).
+ */
+export function openCooldownLeft({ kind, originRejectedAt, anyRejectedAt, now }) {
+  const own = cooldownLeft(originRejectedAt, now);
+  return UNASKED_KINDS.includes(kind) ? Math.max(own, cooldownLeft(anyRejectedAt, now)) : own;
+}
+
 // The approval window's Connect / Sign / Approve wait until the screen has been visible this long
 // (audit 2026-11-07; 1 s since audit 2026-11-30, the popup opens at a known spot): a window that opens under a click the site timed can't take it as a yes.
 export const APPROVE_ARM_MS = 1000;
@@ -126,4 +140,16 @@ export function openStateEvents(connections = {}, open) {
   return Object.entries(connections || {})
     .filter(([, entry]) => entry?.address)
     .map(([origin, entry]) => [origin, "accountsChanged", open ? [entry.address] : []]);
+}
+
+// --- signing for a site -----------------------------------------------------------------------
+
+export const SIGNER_CHANGED_MESSAGE = "This account's chatting address changed after this request was shown. Nothing was signed. Try again on the site.";
+
+/** Sign Message signs only when the key's address (`derived`, from the words now) is the one the
+ *  screen shows and the site's connection holds (audit 2026-12-05 K3). */
+export function signerMatches({ shown, derived, connected }) {
+  const lower = (value) => String(value || "").trim().toLowerCase();
+  const address = lower(shown);
+  return Boolean(address) && address === lower(derived) && address === lower(connected);
 }

@@ -9,7 +9,7 @@
 // tools/test-send-coins.mjs runs it in node.
 
 import { isRpcConnectionError } from "../shared/engine/rpc.js";
-import { MAX_SEND_INPUT_LIMIT, SEND_OUTCOME_UNKNOWN, SEND_FEE_CHANGED as ENGINE_FEE_CHANGED, outpointKeysFrom } from "../shared/engine/transactions.js";
+import { MAX_SEND_INPUT_LIMIT, SEND_OUTCOME_UNKNOWN, SEND_FEE_CHANGED as ENGINE_FEE_CHANGED, outpointKeysFrom, sendOutcomeUnknownError } from "../shared/engine/transactions.js";
 import { utxoAmountSompi } from "../shared/engine/amounts.js";
 
 // --- Coins a send just spent (iOS WalletService.recordSpend / unreservedUtxos) ------------------
@@ -208,26 +208,37 @@ export function checkFeeAgainstReview(summary, expectedFeeSompi, unit = "KAS") {
   if (fee > BigInt(expectedFeeSompi) + REVIEW_FEE_MARGIN_SOMPI) throw sendFeeChangedError(fee, unit);
 }
 
-/** `kaspa` with createTransaction / createTransactions noting the inputs they build. -> { kaspa, keys, keysOf }
+/** `kaspa` with createTransaction / createTransactions noting the inputs they build. -> { kaspa, keys, keysOf, failedTxid }
  *  `keysOf(txids)`: the inputs of those of the generator's transactions (a chained send's earlier
  *  ones). `expectedFeeSompi`: the fee the Review showed; a generator build that would pay more throws
- *  SEND_FEE_CHANGED before anything is signed (checkFeeAgainstReview). */
-export function recordBuiltInputs(kaspa, { expectedFeeSompi = null, unit = "KAS" } = {}) {
+ *  SEND_FEE_CHANGED before anything is signed (checkFeeAgainstReview). `everyBuild` (one send,
+ *  watchedSend): generator builds in a row add up instead of replacing each other (audit 2026-12-05
+ *  D7) - the engine rebuilds a send whose change moves to a fresh slot and may then discard that
+ *  rebuild and send the first build, so holding only the last build's coins would hold the wrong
+ *  ones. Holding a coin it didn't spend for a while is safe; missing one it did spend is not. A plain
+ *  createTransaction (a draft, or the transaction itself) still replaces what came before. */
+export function recordBuiltInputs(kaspa, { expectedFeeSompi = null, unit = "KAS", everyBuild = false } = {}) {
   let keys = [];
   let pendings = [];
+  // each generator build's transaction ids, in order, since the last plain createTransaction
+  let builds = [];
   const recording = Object.create(kaspa, {
     createTransaction: {
       value: (entries, ...rest) => {
         const tx = kaspa.createTransaction(entries, ...rest);
         keys = outpointKeysFrom(entries);
+        builds = [];
         return tx;
       },
     },
     createTransactions: {
       value: async (settings) => {
         const result = await kaspa.createTransactions(settings);
-        keys = pendingInputKeys(result?.transactions);
-        pendings = [...(result?.transactions || [])];
+        const built = [...(result?.transactions || [])];
+        const adding = everyBuild && builds.length > 0;
+        keys = adding ? [...new Set([...keys, ...pendingInputKeys(built)])] : pendingInputKeys(built);
+        pendings = adding ? [...pendings, ...built] : built;
+        builds = adding ? [...builds, built.map(idOf)] : [built.map(idOf)];
         checkFeeAgainstReview(result?.summary, expectedFeeSompi, unit);
         return result;
       },
@@ -238,6 +249,14 @@ export function recordBuiltInputs(kaspa, { expectedFeeSompi = null, unit = "KAS"
     kaspa: recording,
     keys: () => [...keys],
     keysOf: (txids) => pendingInputKeys(pendings.filter((pending) => (txids || []).includes(idOf(pending)))),
+    /** The id of the generator transaction a send stopped at (the first of its build not among
+     *  `submittedTxids`), or "" when that can't be told: no generator build, or several builds
+     *  whose first unsent transactions differ (which of them was sent isn't known here). */
+    failedTxid: (submittedTxids) => {
+      const sent = new Set((submittedTxids || []).map(String));
+      const firsts = new Set(builds.map((ids) => ids.find((id) => id && !sent.has(id))).filter(Boolean));
+      return firsts.size === 1 ? [...firsts][0] : "";
+    },
   };
 }
 
@@ -301,11 +320,36 @@ export function submittingAsLost(node, { orphanPool = true } = {}) {
   });
 }
 export function asConnectionLoss(error, isConnectionError = isRpcConnectionError) {
-  const message = String(error?.message || error || "");
-  if (isConnectionError(error) || isNodeRejection(error) || !SOCKET_FAILURE.test(message)) return error;
-  const lost = new Error(`Connection lost: ${message}`);
+  if (!isSocketFailure(error, isConnectionError)) return error;
+  const lost = new Error(`Connection lost: ${messageOf(error)}`);
   lost.cause = error;
   return lost;
+}
+const messageOf = (error) => String(error?.message || error || "");
+/** A dropped socket the engine's connection patterns miss ("WebSocket disconnected", "RPC: channel
+ *  receive error"), and not a node's answer: what asConnectionLoss rewords. */
+export function isSocketFailure(error, isConnectionError = isRpcConnectionError) {
+  return !isConnectionError(error) && !isNodeRejection(error) && SOCKET_FAILURE.test(messageOf(error));
+}
+
+// A normal send's generator transactions are submitted by the Kaspa module itself
+// (pending.submit(rpc) in shared/engine/transactions.js), which reads the node's client straight from
+// the wrapper and never calls submittingAsLost's submitTransaction: its dropped socket reaches the
+// engine as it came, which takes it for the node's refusal, frees the coins and rethrows it - "Failed"
+// with Try Again for a send the node may have taken (audit 2026-12-05 D1). The broadcast wrapper sees
+// the error as the node call ends, so watchedSend ends such a send as the engine ends any lost answer:
+// SEND_OUTCOME_UNKNOWN, "Not confirmed", nothing held (the coins lead the next pick). (Belongs in the
+// engine; until then, here.)
+/** `error` (what the engine threw) as SEND_OUTCOME_UNKNOWN, keeping what it says about the send. */
+export function unknownAfterLostSocket(error, txid = "") {
+  const unknown = sendOutcomeUnknownError(String(txid || ""));
+  unknown.cause = error;
+  if (error && typeof error === "object") {
+    for (const key of ["submittedTxids", "changeLanded", "sourceEmptied", "changeAddress"]) {
+      if (error[key] !== undefined) unknown[key] = error[key];
+    }
+  }
+  return unknown;
 }
 
 /** -> { withRpc, verdict(error), wentOut() }: `withRpc` for the engine, `verdict` for what it threw,
@@ -315,6 +359,10 @@ export function rejectionAwareRpc(withRpc, isRejection = isNodeRejection, { orph
   let rejection = null;
   let went = false;
   let tried = false;
+  // a broadcast's socket dropped inside the node call (audit 2026-12-05 D1): its transaction may
+  // have reached the node, until a node took one (the next of a chain starts afresh) or gave its
+  // verdict; it outlasts the engine's own resubmits of the same transaction (orphan)
+  let socketLost = false;
   const watched = (fn, options) => {
     if (!/broadcast$/i.test(String(options?.label || ""))) return withRpc(fn, options);
     rejection = null;
@@ -323,10 +371,12 @@ export function rejectionAwareRpc(withRpc, isRejection = isNodeRejection, { orph
       try {
         const result = await fn(submittingAsLost(node, { orphanPool }));
         rejection = null;
+        socketLost = false;
         went = true;
         return result;
       } catch (error) {
         if (error?.code !== SEND_OUTCOME_UNKNOWN && isRejection(error)) rejection = error;
+        if (isSocketFailure(error)) socketLost = true;
         throw error;
       }
     }, options);
@@ -338,6 +388,9 @@ export function rejectionAwareRpc(withRpc, isRejection = isNodeRejection, { orph
     wentOut: () => went,
     // whether any transaction was handed to a node at all, whatever came of it
     broadcastTried: () => tried,
+    // whether the engine's `error` hides a dropped socket after which the node may have the
+    // transaction: no node's verdict since, and not one already (D1)
+    lostSocketUnder: (error) => socketLost && !rejection && error?.code !== SEND_OUTCOME_UNKNOWN && !isRejection(error),
   };
 }
 
@@ -352,16 +405,21 @@ export function rejectionAwareRpc(withRpc, isRejection = isNodeRejection, { orph
  * showed (recordBuiltInputs). `orphanPool: false` (a Max or a Compound): none of its transactions is
  * resubmitted into a node's orphan pool (ORPHAN_POOL_REFUSED). `onUnknown(keys)`: the coins of a send
  * that ended "Not confirmed". What's thrown says `broadcastTried`: false when nothing reached a node.
+ * A broadcast whose socket dropped under the engine's own submit also ends "Not confirmed"
+ * (unknownAfterLostSocket, audit 2026-12-05 D1).
  */
 export async function watchedSend({ kaspa, withRpc, start, onSpent = async () => {}, holding = () => false, isRejection = isNodeRejection, onUnknown = async () => {}, expectedFeeSompi = null, unit = "KAS", orphanPool = true }) {
-  const built = recordBuiltInputs(kaspa, { expectedFeeSompi, unit });
+  const built = recordBuiltInputs(kaspa, { expectedFeeSompi, unit, everyBuild: true });
   const guard = rejectionAwareRpc(withRpc, isRejection, { orphanPool });
   const spent = async (keys) => { try { await onSpent(keys); } catch { /* the send's outcome stands */ } };
   let result;
   try {
     result = await start({ kaspa: built.kaspa, withRpc: guard.withRpc });
   } catch (error) {
-    const held = heldCoinsError(guard.verdict(error), { holding: holding() });
+    // a dropped socket the engine took for a refusal: "Not confirmed", never Try Again (D1)
+    const engineVerdict = guard.verdict(error);
+    const outcome = guard.lostSocketUnder(engineVerdict) ? unknownAfterLostSocket(engineVerdict, built.failedTxid(engineVerdict?.submittedTxids)) : engineVerdict;
+    const held = heldCoinsError(outcome, { holding: holding() });
     // a quantum-safe source's fee is checked by the engine: the same error, in the extension's words
     const verdict = held?.code === ENGINE_FEE_CHANGED ? sendFeeChangedError(held.feeSompi, unit) : held;
     if (verdict && typeof verdict === "object") verdict.broadcastTried = guard.broadcastTried();
@@ -376,4 +434,17 @@ export async function watchedSend({ kaspa, withRpc, start, onSpent = async () =>
   }
   await spent([...new Set([...built.keys(), ...outpointKeysFrom(result?.outpoints)])]);
   return result;
+}
+
+/** Whether a send that failed certainly spent nothing, so a change slot it claimed (a quantum-safe
+ *  send's change, a quantum Compound's destination) can go back to fresh (audit 2026-12-05 D6):
+ *  nothing reached a node (watchedSend's `broadcastTried` false, or an error from before watchedSend
+ *  ran, which carries no flag at all), or a node gave its verdict refusing it. Never after "Not
+ *  confirmed", nor once a chained send's earlier transactions went out; a thrown non-object says
+ *  nothing, so the slot stays claimed (watched, and listed once it holds Kaspa). */
+export function sendSpentNothing(error, isRejection = isNodeRejection) {
+  if (!error || typeof error !== "object") return false;
+  if (error.code === SEND_OUTCOME_UNKNOWN || error.submittedTxids?.length) return false;
+  if (error.broadcastTried === false || error.broadcastTried === undefined) return true;
+  return isRejection(error);
 }

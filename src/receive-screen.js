@@ -12,6 +12,7 @@ import { esc, render, $, app, ICONS, copyText, groupedKas, RECEIVE_NOTES, receiv
 import { choicePillsHtml } from "./send-steps.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
 import { RECEIVE_PAGES, RECEIVE_REVEAL_MS } from "./receive-waiting.js";
+import { noteFreshAddress } from "./bell.js";
 
 let openSeq = 0;
 
@@ -90,7 +91,8 @@ export function showReceive({ accountId, main, mainBalance = null, onClose }) {
     if (!picked) return false;
     let ok = false;
     try { ok = await wallet.revealReceive(picked); } catch { ok = false; }
-    if (ok) return true;
+    // handed out: a payment before the bell's first look at it still rings (audit 2026-12-05 C1)
+    if (ok) { noteFreshAddress(main, picked.address); return true; }
     // another window handed it out: a QR nobody should be paid on goes, and a new one is worked out
     if (here() && state.fresh === picked) { state.fresh = null; paint(); loadFresh(); }
     return false;

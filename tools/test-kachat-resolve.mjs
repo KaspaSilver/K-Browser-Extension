@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { resolveHeldChecked, confirmLiveOnChain, answersAreCurrent } from "../src/kachat-resolve.js";
 import { NameInfo, addressOf } from "../shared/engine/kachat-names/registry-state.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
-import { key as nameKey } from "../shared/engine/kachat-names/codec.js";
+import { key as nameKey, hex } from "../shared/engine/kachat-names/codec.js";
 
 let passed = 0;
 async function check(name, fn) { await fn(); passed += 1; console.log(`ok - ${name}`); }
@@ -95,11 +95,12 @@ const liveService = (seen, { live = true } = {}) => ({
 await check("a record read from the chain copy is checked live on the chain, at its own script and outpoint", async () => {
   const seen = [];
   const info = record("alice", genuine);
-  await confirmLiveOnChain(chainCopy({ name: "alice" }), info, liveService(seen), { scriptOf: (m, n) => `${m.name}:${n.name}` });
+  // the tracked name carries its owner (audit 2026-12-05 U1: the owner returned has to be its own)
+  await confirmLiveOnChain(chainCopy({ name: "alice", owner: hex(genuine) }), info, liveService(seen), { scriptOf: (m, n) => `${m.name}:${n.name}` });
   assert.deepEqual(seen, [{ script: "template:alice", outpoint: info.outpoint }]);
 });
 await check("a name the chain copy says is held but the chain has moved on fails the lookup", async () => {
-  await assert.rejects(confirmLiveOnChain(chainCopy({ name: "alice" }), record("alice", genuine), liveService([], { live: false }), { scriptOf: () => "s" }), /not on chain/);
+  await assert.rejects(confirmLiveOnChain(chainCopy({ name: "alice", owner: hex(genuine) }), record("alice", genuine), liveService([], { live: false }), { scriptOf: () => "s" }), /not on chain/);
   await assert.rejects(confirmLiveOnChain(chainCopy(null), record("alice", genuine), liveService([]), { scriptOf: () => "s" }), /not loaded/);
 });
 await check("an indexer's record still goes through the engine's check", async () => {

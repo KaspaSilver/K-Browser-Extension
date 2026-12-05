@@ -323,6 +323,9 @@ export function showValueScreen({ onBack }) {
   const paintStats = () => {
     const s = core.summaryFor();
     const mixed = Boolean(s.fiatCurrencyMismatch);
+    // rows still waiting for a price count as nothing paid: no P&L from that, but a note (audit
+    // 2026-12-05 P4)
+    const pending = s.pendingPriceCount || 0;
     const dash = core.MIXED_CURRENCY_DASH;
     const row = (label, value, cls = "") => `<div class="pf-stat-row"><span class="muted">${esc(label)}</span><span class="pf-stat-value ${cls}">${esc(value)}</span></div>`;
     const shown = s.totalPL == null ? 0 : core.displayed(s.totalPL);
@@ -332,11 +335,12 @@ export function showValueScreen({ onBack }) {
         ${row("Holdings", hidden() ? `${core.MASKED} KAS` : core.kas(s.holdingsKas))}
         ${row("Current Value", money(s.currentValue))}
         ${row("Total Invested", mixed ? dash : money(s.totalInvested))}
-        ${s.totalPL == null || mixed
+        ${s.totalPL == null || mixed || pending > 0
           ? row("Total P&L", "—")
           : row("Total P&L", hidden() ? percent : `${core.currency(s.totalPL)} (${percent})`, shown === 0 ? "" : shown > 0 ? "up" : "down")}
         ${s.averageBuyPrice != null ? row("Avg. Buy Price", mixed ? dash : core.price(s.averageBuyPrice)) : ""}
         ${mixed ? `<div class="pf-stat-row"><span class="muted pf-caption">${esc(core.MIXED_CURRENCY_NOTE)}</span></div>` : ""}
+        ${pending > 0 ? `<div class="pf-stat-row"><span class="muted pf-caption">${esc(core.pendingPriceNote(pending))}</span></div>` : ""}
       </div>`;
   };
 

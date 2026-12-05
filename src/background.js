@@ -20,7 +20,7 @@ import {
 } from "./trestly-site.js";
 import { parsePermit, permitCapUnits, smallUint, ETH_CHAIN_ID, PERMIT_TEXT } from "./ethereum.js";
 import {
-  rejected, maybeSent, approvalAnswer, claimDecision, sitePriorityFee, cooldownLeft,
+  rejected, maybeSent, approvalAnswer, claimDecision, sitePriorityFee, openCooldownLeft,
   connectionChangeEvents, networkSwitchEvents, openStateEvents,
 } from "./site-rules.js";
 
@@ -73,6 +73,9 @@ const invalid = (message) => ({ error: { code: -32602, message } });
 const approvals = new Map();
 /** origin -> when its last request was rejected (the cooldown, audit 2026-11-07). */
 const lastRejected = new Map();
+/** When any site's last request was rejected: a Connect, from a site not connected, waits it out
+ *  too (audit 2026-12-05 K4). */
+let lastRejectedAnySite = null;
 
 /** Answers the site once; later answers (a second click, the window closing) are dropped. */
 function settle(entry, answer) {
@@ -137,21 +140,44 @@ async function balanceOf(address) {
 // opening, then set back. A browser that can't open the popup itself (Firefox without a click,
 // Chromium before 127) gets the small window as before.
 const POPUP_PAGE = "popup.html";
-async function resetActionPopup() {
+async function resetActionPopupNow() {
   try { await ext.action?.setPopup?.({ popup: POPUP_PAGE }); } catch { /* as it was */ }
+}
+// The popup page is one setting for the whole browser: pointing it at a request, opening it and
+// setting it back take turns through one chain, and the next request waits until this one's page
+// is up (or POPUP_LOAD_MS), so two sites asking at once can't open B's request in A's popup
+// (audit 2026-12-05 K5).
+let popupChain = Promise.resolve();
+function resetActionPopup() {
+  popupChain = popupChain.then(resetActionPopupNow).catch(() => {});
+  return popupChain;
 }
 // a worker that restarted holds no requests: the popup is K's own again
 resetActionPopup();
-async function openInToolbarPopup(id, windowId) {
-  if (typeof ext.action?.openPopup !== "function" || typeof ext.action?.setPopup !== "function") return false;
-  try {
-    await ext.action.setPopup({ popup: `${POPUP_PAGE}?view=approve&id=${encodeURIComponent(id)}` });
-    await ext.action.openPopup(Number.isInteger(windowId) ? { windowId } : {});
-    return true;
-  } catch {
-    await resetActionPopup();
-    return false;
-  }
+/** Opens `entry`'s request in K's toolbar popup: true once it opened. `entry.popupLoaded()` (its
+ *  page connected, or it was answered) lets the next request have the popup. */
+function openInToolbarPopup(entry, windowId) {
+  if (typeof ext.action?.openPopup !== "function" || typeof ext.action?.setPopup !== "function") return Promise.resolve(false);
+  let opened;
+  const result = new Promise((resolve) => { opened = resolve; });
+  popupChain = popupChain.then(async () => {
+    try {
+      await ext.action.setPopup({ popup: `${POPUP_PAGE}?view=approve&id=${encodeURIComponent(entry.id)}` });
+      await ext.action.openPopup(Number.isInteger(windowId) ? { windowId } : {});
+    } catch {
+      await resetActionPopupNow();
+      opened(false);
+      return;
+    }
+    opened(true);
+    await new Promise((resolve) => {
+      if (entry.port || entry.done) { resolve(); return; }
+      entry.popupLoaded = resolve;
+      setTimeout(resolve, POPUP_LOAD_MS);
+    });
+    await resetActionPopupNow();
+  }).catch(() => opened(false));
+  return result;
 }
 // The page answering a request connects a port named for it (approve.js): the popup closing - a
 // click elsewhere closes it - is a rejection, or "may have been sent" once it was sending, as
@@ -163,7 +189,7 @@ ext.runtime.onConnect?.addListener((port) => {
   const entry = approvals.get(port.name.slice("approval:".length));
   if (!entry) { try { port.disconnect(); } catch { /* gone */ } return; }
   entry.port = port;
-  if (entry.inPopup) resetActionPopup();
+  entry.popupLoaded?.();
   port.onDisconnect.addListener(() => {
     if (entry.port === port) settle(entry, entry.sending ? maybeSent() : rejected());
   });
@@ -176,15 +202,19 @@ async function openApproval(origin, kind, params, windowId = null) {
   // a few at once across every site (audit 2026-11-30 #4): a page hopping subdomains can't stack up
   // windows, each a new origin
   if (approvals.size >= MAX_PENDING_APPROVALS) return { error: { code: -32002, message: "K is already waiting on other requests. Answer those first." } };
-  // just rejected: the site waits a moment before it can open another window (audit 2026-11-07)
-  if (cooldownLeft(lastRejected.get(origin), Date.now()) > 0) {
-    return { error: { code: 4001, message: "The last request from this site was just rejected in K. Wait a few seconds before asking again." } };
+  // just rejected: the site waits a moment before it can open another window (audit 2026-11-07);
+  // a Connect waits after any site's rejection too (audit 2026-12-05 K4)
+  if (openCooldownLeft({ kind, originRejectedAt: lastRejected.get(origin), anyRejectedAt: lastRejectedAnySite, now: Date.now() }) > 0) {
+    const own = openCooldownLeft({ kind: "", originRejectedAt: lastRejected.get(origin), now: Date.now() }) > 0;
+    return { error: { code: 4001, message: own
+      ? "The last request from this site was just rejected in K. Wait a few seconds before asking again."
+      : "A request was just rejected in K. Wait a few seconds before asking again." } };
   }
   const id = crypto.randomUUID();
   const entry = { id, origin, kind, params, createdAt: Date.now(), windowId: null, done: false, keepWindow: false };
   const answer = new Promise((resolve) => { entry.resolve = resolve; });
   approvals.set(id, entry);
-  entry.inPopup = await openInToolbarPopup(id, windowId);
+  entry.inPopup = await openInToolbarPopup(entry, windowId);
   if (entry.inPopup) {
     // a popup that closed before its page could say so: the request ends as rejected
     setTimeout(() => { if (!entry.port && !entry.done) settle(entry, rejected()); }, POPUP_LOAD_MS);
@@ -202,8 +232,11 @@ async function openApproval(origin, kind, params, windowId = null) {
   }
   const result = await answer;
   approvals.delete(id);
-  if (entry.inPopup) resetActionPopup();
-  if (result?.error?.code === 4001) lastRejected.set(origin, Date.now());
+  if (entry.inPopup) entry.popupLoaded?.();
+  if (result?.error?.code === 4001) {
+    lastRejected.set(origin, Date.now());
+    lastRejectedAnySite = Date.now();
+  }
   // a "Not confirmed" send stays on screen until the user closes it
   if (entry.windowId != null && !entry.keepWindow) ext.windows.remove(entry.windowId).catch(() => {});
   return result;
@@ -236,10 +269,12 @@ async function handleSiteRequest(method, params, origin, windowId = null) {
     case "getBalance":
       return open ? balanceOf(connection.address) : unauthorized();
     case "disconnect": {
-      if (connection) {
-        const all = await connections();
+      // on both networks, as Settings' Disconnect (audit 2026-12-05 K6)
+      for (const key of Object.keys(CONNECTION_KEYS)) {
+        const all = (await ext.storage.local.get(key))?.[key] || {};
+        if (!(origin in all)) continue;
         delete all[origin];
-        await ext.storage.local.set({ [await connectionsKey()]: all });
+        await ext.storage.local.set({ [key]: all });
       }
       return { result: true };
     }
@@ -472,6 +507,14 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // A recovery phrase or private key was copied: clear the clipboard in 30 s (audit EXT-003).
       if (!fromExtensionPage(sender) || !ext.offscreen?.createDocument) { sendResponse({ supported: false }); return false; }
       ext.alarms.create(CLIPBOARD_ALARM, { when: Date.now() + 30_000 });
+      // Chrome before 120 runs alarms a minute out at the soonest: a timer here clears it at
+      // 30 s as the toast says, the alarm stays for a worker that slept (audit 2026-12-05 K7)
+      clearTimeout(clipboardTimer);
+      clipboardTimer = setTimeout(() => {
+        clipboardTimer = null;
+        Promise.resolve(ext.alarms.clear(CLIPBOARD_ALARM)).catch(() => {});
+        clearClipboard();
+      }, 30_000);
       sendResponse({ supported: true });
       return false;
     }
@@ -567,6 +610,8 @@ ext.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) lockNow();
   if (alarm.name === CLIPBOARD_ALARM) clearClipboard();
 });
+
+let clipboardTimer = null;
 
 /** Empties the clipboard from an offscreen page - it needs no focus and outlives the popup. It
  *  writes an empty string without reading first, so a copy made in the 30 s is cleared too. */

@@ -99,7 +99,7 @@ check("the screens show \"—\" with the note for mixed totals; rows and the edi
   assert.match(home, /fiatValue: v\.total \?\? 0, fiatCurrency: editCurrency,/);
   assert.match(home, /core\.currencySymbol\(editCurrency\)/);
   assert.match(screens, /row\("Total Invested", mixed \? dash : money\(s\.totalInvested\)\)/);
-  assert.match(screens, /s\.totalPL == null \|\| mixed\n\s+\? row\("Total P&L", "—"\)/);
+  assert.match(screens, /s\.totalPL == null \|\| mixed \|\| pending > 0\n\s+\? row\("Total P&L", "—"\)/);
   assert.match(screens, /row\("Avg\. Buy Price", mixed \? dash : core\.price\(s\.averageBuyPrice\)\)/);
   assert.match(screens, /row\("Current Value", money\(s\.currentValue\)\)/, "Current Value still shows");
   assert.match(core, /fiatCurrency: portfolioFiatCurrency\(fiatCurrency\) \|\| rowCurrencyOf\(previous, store\.currency\)/, "an edit keeps the row's currency");
@@ -143,7 +143,7 @@ check("the CSV names its currency and each row carries its own; an import reads 
   assert.match(core, /const fileCurrency = csvHeaderCurrency\(headerFields, isAppCurrency\) \|\| store\.currency;/);
   assert.match(core, /if \(f\.length > 7 && String\(f\[7\]\)\.trim\(\)\.toLowerCase\(\) === fiatCurrency\) \{/, "a fee folds in only in the row's own currency");
   assert.match(core, /nameColumn !== 8 && currencyColumn !== 8/);
-  assert.match(core, /const row = \{ type, amountSompi, fiatValue: total, fiatCurrency, timestamp, notes, portfolioId: portfolio\.id \};/);
+  assert.match(core, /const row = \{ type, amountSompi, fiatValue: total, fiatCurrency, timestamp, notes: kept, portfolioId: portfolio\.id \};/);
 });
 
 check("row ids are UUIDs (others get a stable one) and escaped", () => {

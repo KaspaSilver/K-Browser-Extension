@@ -63,7 +63,7 @@ import { kachatRegistry } from "./kachat-names.js";
 import { kachatLabel } from "./kachat-label.js";
 import { followAccount } from "./approve.js";
 import { carryAccountData } from "./account-data.js";
-import { shownActiveAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
+import { shownAccount, shownActiveAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import { sompiFromUserText } from "./amounts.js";
 import { showAddToPortfolio } from "./portfolio.js";
 import { openActionPanel } from "./action-panel.js";
@@ -73,7 +73,7 @@ import { bindSwipeToHide } from "./swipe-hide.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { spendingIndexTitle } from "../shared/engine/quantum.js";
 import { kusdt, kusdtAccount, kusdtListedIndices } from "./kusdt.js";
-import { isReceiveSwitchOn, setReceiveSwitch } from "./bell.js";
+import { isReceiveSwitchOn, setReceiveSwitch, noteFreshAddress } from "./bell.js";
 import { KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE } from "../shared/ui/kusdt-wallet.js";
 
 /** §11 (K-Desktop, KaPay iOS 3d126db): an address Manage kUSDT lists stays on Manage Addresses.
@@ -298,7 +298,7 @@ function historyHtml(state) {
           ${tx.time ? `<span class="tiny muted">${esc(txDate(tx.time))}</span>` : ""}
         </span>
         <span class="ios-tx-right">
-          ${direction ? `<span class="ios-tx-amount ${cls}">${direction === "out" ? "-" : "+"}${esc(groupedKas8(amountSompi))} KAS</span>` : ""}
+          ${direction ? `<span class="ios-tx-amount ${cls}">${direction === "out" ? (moved ? "" : "-") : "+"}${esc(groupedKas8(amountSompi))} KAS</span>` : ""}
           ${tx.feeSompi != null ? `<span class="tiny muted">${esc(feeText(tx.feeSompi))}</span>` : ""}
         </span>
         <span class="accent">${SF.upRightSquare}</span>
@@ -704,7 +704,10 @@ export function showManageAddress(opts) {
 
 // --- Spending addresses: iOS ManageAddressesView -----------------------------------------------
 
-let listSnapshot = null; // paints instantly next time (iOS kachat_spending_entries_cache)
+// paints instantly next time (iOS kachat_spending_entries_cache) - the list carries its accountId, and
+// is only painted for that account (audit 2026-12-05 C4: never another account's rows to rename or hide)
+let listSnapshot = null;
+const snapshotFor = (accountId) => (listSnapshot && accountId && listSnapshot.accountId === accountId ? listSnapshot : null);
 const domainOwners = new Map(); // address -> holds a .kachat name
 
 function displayLabel(row) { return row.label; }
@@ -742,7 +745,9 @@ function totalBalanceCardHtml({ totals, loading = false, fiatText = "" }) {
 
 export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   // the chatting address leads the list (iOS 6333dd3): { address, balance }
-  const state = { list: listSnapshot, loading: !listSnapshot, used: new Map(), busy: null, discovery: null, summary: "", error: "", chatting: null, allTotal: null };
+  const snapshot = snapshotFor(shownAccount().id);
+  if (!snapshot) listSnapshot = null;
+  const state = { list: snapshot, loading: !snapshot, used: new Map(), busy: null, discovery: null, summary: "", error: "", chatting: null, allTotal: null };
   const back = () => { paint(); load(); };
   const here = () => app.dataset.screen === "manage-list";
   let actionsSheet = null;
@@ -1018,15 +1023,19 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     if (state.busy) return;
     state.busy = quantum ? "generate-quantum" : "generate-regular";
     paint();
+    let index = null;
     try {
-      const index = quantum ? await wallet.generateSpendingAddress() : await wallet.generateRegularSpendingAddress();
+      index = quantum ? await wallet.generateSpendingAddress() : await wallet.generateRegularSpendingAddress();
       // numbered on its own chain (iOS e001786): a quantum-safe slot is #0, #1, ...
       toast(`Address #${wallet.isQuantumIndex(index) ? index - wallet.QUANTUM_INDEX_BASE : index} is ready.`);
     } catch (error) {
       toast(error.message);
     }
     state.busy = null;
-    load();
+    await load();
+    // handed out now: a payment before the bell's first look at it still rings (audit 2026-12-05 C1)
+    const made = index != null && (state.list?.rows || []).find((r) => r.index === index);
+    if (made && state.list.accountId === shownAccount().id) noteFreshAddress(state.chatting?.address || null, made.address);
   }
 
   async function discover() {

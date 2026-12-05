@@ -21,6 +21,7 @@ import { chattingSigner, namesNodeMethods, cachedAddresses, privateKeyHex, known
 import { ext } from "./browser.js";
 import { readAccounts } from "./vault.js";
 import { logInfo } from "./log.js";
+import { labelResolvingTo } from "./kachat-resolve.js";
 
 const localStorageAdapter = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
@@ -196,6 +197,11 @@ async function bind() {
   return runtime;
 }
 
+/** The chatting address the runtime is bound to now (lowercase), or null - without binding again:
+ *  what a sheet notes when the person confirms, so a switch before signing is caught (audit
+ *  2026-12-05 U4). */
+export function kachatBoundAddress() { return boundAddress; }
+
 /** Drops the bound key (wallet locked, account removed). The registry and its cache stay. */
 export function forgetKachatSigner() {
   walletState.keys.clear();
@@ -208,13 +214,25 @@ export function forgetKachatSigner() {
   boundAddress = null;
 }
 
-/** An address's .kachat label (primary name while active, else its oldest active name), or null. */
+// address -> { label, at }: a label checked to resolve back, kept a minute (audit 2026-12-05 U2)
+const checkedLabels = new Map();
+const CHECKED_LABEL_MS = 60_000;
+
+/** An address's .kachat label (primary name while active, else its oldest active name), or null.
+ *  Only a label that resolves back to this address, its record live on the chain: the registry's
+ *  identity() alone is an indexer's word (audit 2026-12-05 U2). */
 export async function kachatLabelOf(address) {
   const reg = kachatRegistry();
   if (!reg || !address) return null;
+  const key = String(address).trim().toLowerCase();
+  const hit = checkedLabels.get(key);
+  if (hit && Date.now() - hit.at < CHECKED_LABEL_MS) return hit.label;
   try {
     await reg.refreshIfStale({ maxAge: 300 });
-    return (await reg.identity(address))?.label || null;
+    const label = (await reg.identity(key))?.label || null;
+    const checked = label ? await labelResolvingTo(reg, label, key, kachatService()) : null;
+    checkedLabels.set(key, { label: checked, at: Date.now() });
+    return checked;
   } catch {
     return null;
   }

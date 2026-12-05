@@ -158,7 +158,8 @@ await check("a trade: the connected account must be the open one; the key only a
   assert.match(screen, /if \(view\.activeAccountId !== connection\.accountId\) \{/);
   assert.match(screen, /if \(kusdtAccount\(\) !== connection\.main\) \{/);
   assert.match(screen, /const target = \{ label: connection\.addressLabel, address: connection\.address, spendingIndex: connection\.spendingIndex \};/);
-  assert.match(screen, /beforeKey: async \(\) => \{\n\s+if \(!\(await ctx\.claim\(\)\)\) \{ claimTookOver = true; return false; \}\n\s+\/\/ from here, closing the window tells the site "it may have gone through"\n\s+ctx\.markSending\(true\);/);
+  // the wallet password first (audit 2026-12-05 K1), then the claim
+  assert.match(screen, /beforeKey: async \(\) => \{[\s\S]*?if \(!\(await confirmSpend\(\{[\s\S]*?\}\)\) \|\| !onScreen\(\)\) return false;[\s\S]*?if \(!\(await ctx\.claim\(\)\)\) \{ claimTookOver = true; return false; \}\n\s+\/\/ from here, closing the window tells the site "it may have gone through"\n\s+ctx\.markSending\(true\);/);
   assert.match(screen, /<button id="ok" \$\{armed && !blocked \? "" : "disabled"\}>Approve<\/button>/, "armed late, never while blocked");
   assert.match(screen, /ctx\.armWhenSeen\(\(\) => \{ armed = true; paint\(\); \}, \(\) => \{ armed = false; paint\(\); \}\);/);
   assert.match(screen, /if \(error\?\.code === TRESTLY_CODE\.rejected\) \{ ctx\.reject\(\); return; \}/);
@@ -211,12 +212,14 @@ await check("the approval's warnings, and Approve off while Trestly says it woul
 });
 
 await check("approvals open in K's toolbar popup over the site's window, a window only where the popup can't be opened (owner 2026-11-30)", () => {
-  assert.match(background, /await ext\.action\.setPopup\(\{ popup: `\$\{POPUP_PAGE\}\?view=approve&id=\$\{encodeURIComponent\(id\)\}` \}\);\n\s+await ext\.action\.openPopup\(Number\.isInteger\(windowId\) \? \{ windowId \} : \{\}\);/);
-  assert.match(background, /entry\.inPopup = await openInToolbarPopup\(id, windowId\);\n\s+if \(entry\.inPopup\) \{/);
+  assert.match(background, /await ext\.action\.setPopup\(\{ popup: `\$\{POPUP_PAGE\}\?view=approve&id=\$\{encodeURIComponent\(entry\.id\)\}` \}\);\n\s+await ext\.action\.openPopup\(Number\.isInteger\(windowId\) \? \{ windowId \} : \{\}\);/);
+  assert.match(background, /entry\.inPopup = await openInToolbarPopup\(entry, windowId\);\n\s+if \(entry\.inPopup\) \{/);
   assert.match(background, /\} else \{\n\s+try \{\n\s+const win = await ext\.windows\.create\(\{/, "the window only as the fallback");
   // the popup is K's own again: once the request's page is up, when it's answered, and on a restart
-  assert.match(background, /entry\.port = port;\n\s+if \(entry\.inPopup\) resetActionPopup\(\);/);
-  assert.match(background, /approvals\.delete\(id\);\n\s+if \(entry\.inPopup\) resetActionPopup\(\);/);
+  // (through the popup chain, audit 2026-12-05 K5: the page up lets the next request have it)
+  assert.match(background, /entry\.port = port;\n\s+entry\.popupLoaded\?\.\(\);/);
+  assert.match(background, /approvals\.delete\(id\);\n\s+if \(entry\.inPopup\) entry\.popupLoaded\?\.\(\);/);
+  assert.match(background, /opened\(true\);\n[\s\S]*?setTimeout\(resolve, POPUP_LOAD_MS\);\n\s+\}\);\n\s+await resetActionPopupNow\(\);/);
   assert.match(background, /\/\/ a worker that restarted holds no requests: the popup is K's own again\nresetActionPopup\(\);/);
   // the site's own window, from the browser's record of the sender
   assert.match(background, /handleTrestlyRequest\(method, message\.params \?\? null, origin, sender\?\.tab\?\.windowId \?\? null\)/);

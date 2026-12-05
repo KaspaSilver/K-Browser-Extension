@@ -9,7 +9,7 @@
 import { validOnActiveNetwork } from "./address-rules.js";
 import { kachatLabel } from "./kachat-label.js";
 import { kachatRegistry, kachatService, kachatLaunched } from "./kachat-names.js";
-import { resolveHeldChecked, confirmLiveOnChain } from "./kachat-resolve.js";
+import { resolveHeldChecked, confirmLiveOnChain, sourceKindOf } from "./kachat-resolve.js";
 import { Status } from "../shared/engine/kachat-names/registry-state.js";
 import { normalize as kachatNormalize, isValid as kachatIsValid } from "../shared/engine/kachat-names/codec.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
@@ -139,12 +139,13 @@ export async function requesterName(address) {
   const name = kachatLabel(label);
   try {
     const owner = KachatNamesRegistry.keyOf(String(address).toLowerCase());
+    const sourceKind = sourceKindOf(registry);
     const found = await registry.lookup(label);
     const info = found?.kind === "registered" ? found.info : null;
     const ok = info && owner && info.name === kachatNormalize(label) && info.owner === owner
       && info.status(registry.graceMs, BigInt(Date.now())) !== Status.lapsed;
     if (!ok) return { name, verified: false };
-    await confirmLiveOnChain(registry, info, kachatService());
+    await confirmLiveOnChain(registry, info, kachatService(), { sourceKind });
     return { name, verified: true };
   } catch {
     return { name, verified: false };

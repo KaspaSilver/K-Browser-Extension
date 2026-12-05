@@ -21,7 +21,7 @@ import { app, esc, render, $, toast, ICONS, navHeader, showSheet, showAlert, isT
 import { bindActionPanel } from "./action-panel.js";
 import { getLocal, setLocal, removeLocal, ext } from "./browser.js";
 import { openPanel } from "./kachat-ui.js";
-import { isValidKaspaAddress, networkOfAddress, NETWORK, reencodeAddress } from "./net.js";
+import { networkOfAddress, NETWORK, reencodeAddress } from "./net.js";
 import { addressShapeOk, lowercasedKaspaAddress } from "./address-rules.js";
 import { scanQr } from "./camera.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage } from "./names.js";
@@ -681,9 +681,11 @@ async function importText(text) {
   // and says so (EXT-017): how many were the other network's, or that every one was
   // A nameless entry is a real entry (note, photo) and merges like any other: a newer one with an
   // empty name clears an older entry's name (NEXTCLOUD_SYNC.md, iOS 160f0e6, XP-031)
-  const addressed = file.entries.filter((e) => e && isValidKaspaAddress(normalize(e.address)));
+  // the same rule as save (audit 2026-12-05 C8): all capitals read lowercased, mixed case refused
+  const asSaved = (e) => lowercasedKaspaAddress(e.address);
+  const addressed = file.entries.filter((e) => e && addressShapeOk(asSaved(e)));
   if (!addressed.length) throw new Error("That contacts export has no contacts.");
-  const valid = addressed.filter((e) => !invalidReason(normalize(e.address)));
+  const valid = addressed.filter((e) => !invalidReason(asSaved(e)));
   if (!valid.length) {
     throw new Error(NETWORK === "testnet"
       ? "Every address in that file is a Mainnet address. K is on Testnet."
@@ -693,7 +695,7 @@ async function importText(text) {
   let added = 0;
   let updated = 0;
   for (const incoming of valid) {
-    const address = normalize(incoming.address);
+    const address = asSaved(incoming);
     const updatedAt = fromIso(incoming.updatedAt);
     const photo = typeof incoming.photo === "string" && incoming.photo ? `data:image/jpeg;base64,${incoming.photo}` : null;
     const existing = entries.find((e) => e.address === address);

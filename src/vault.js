@@ -166,11 +166,17 @@ export async function lock() {
   await removeSession(SESSION_KEY);
 }
 
-/** The decrypted vault. Callers that only need names and ids should use `readAccounts`. */
-async function readPayload() {
+/** The decrypted vault. Callers that only need names and ids should use `readAccounts`. `locked`:
+ *  the caller already holds the vault lock (Web Locks are not reentrant). */
+async function readPayload({ locked = false } = {}) {
   const vault = await readVault();
   if (!vault) throw new Error("No wallet has been set up yet.");
-  return migratePassphrases(await open(vault, await sessionKeyBytes(vault)));
+  const payload = await open(vault, await sessionKeyBytes(vault));
+  if (locked || !needsPassphraseMigration(payload)) return migratePassphrases(payload);
+  // The one-time migration writes the vault: inside the vault lock, read again there (and the
+  // salt checked again by sessionKeyBytes / writePayload), so it can't land after a password
+  // change and put the old-password seal back (audit 2026-12-05 K8).
+  return withVaultLock(() => readPayload({ locked: true }));
 }
 
 // BIP39 derives the seed from the NFKD form of the passphrase, as iOS does; the Kaspa WASM uses the
@@ -179,7 +185,9 @@ async function readPayload() {
 // kept in NFKD form: an account stored before is switched once to the standard (iPhone) addresses
 // - the owner's call - and the addresses cached for it are dropped so they are derived again.
 const nfkd = (text) => String(text || "").normalize("NFKD");
+const needsPassphraseMigration = (payload) => payload.accounts.some((a) => a.passphrase && a.passphrase !== nfkd(a.passphrase));
 
+// Writes the vault: only with the vault lock held (unlock, or readPayload's own lock).
 async function migratePassphrases(payload) {
   const changed = payload.accounts.filter((a) => a.passphrase && a.passphrase !== nfkd(a.passphrase));
   if (!changed.length) return payload;
@@ -291,8 +299,8 @@ export async function accountSecretsById(id) {
 export async function renameAccount(id, name) {
   return withVaultLock(async () => {
     const clean = String(name || "").trim();
-    if (!clean) return readAccounts();
-    const payload = await readPayload();
+    if (!clean) return publicView(await readPayload({ locked: true }));
+    const payload = await readPayload({ locked: true });
     const account = payload.accounts.find((a) => a.id === id);
     if (account) account.name = clean.slice(0, 40);
     await writePayload(payload);
@@ -306,7 +314,7 @@ export async function renameAccount(id, name) {
  */
 export async function addAccount(account) {
   return withVaultLock(async () => {
-    const payload = await readPayload();
+    const payload = await readPayload({ locked: true });
     const next = normalizeAccount(account);
     const duplicate = payload.accounts.find((a) =>
       a.mnemonic === next.mnemonic && (a.passphrase || "") === next.passphrase
@@ -323,7 +331,7 @@ export async function addAccount(account) {
 /** Moves an account's chatting (identity) address to another index of its family. */
 export async function setIdentityIndex(id, index) {
   return withVaultLock(async () => {
-    const payload = await readPayload();
+    const payload = await readPayload({ locked: true });
     const account = payload.accounts.find((a) => a.id === id);
     if (!account) throw new Error("That account is no longer in the wallet.");
     const next = Math.max(0, Math.floor(Number(index) || 0));
@@ -341,7 +349,7 @@ export async function setIdentityIndex(id, index) {
 
 export async function switchAccount(id) {
   return withVaultLock(async () => {
-    const payload = await readPayload();
+    const payload = await readPayload({ locked: true });
     if (!payload.accounts.some((a) => a.id === id)) throw new Error("That account is no longer in the wallet.");
     payload.activeAccountId = id;
     await writePayload(payload);
@@ -355,7 +363,7 @@ export async function switchAccount(id) {
  */
 export async function removeAccount(id) {
   return withVaultLock(async () => {
-    const payload = await readPayload();
+    const payload = await readPayload({ locked: true });
     if (payload.accounts.length <= 1) throw new Error("This is the only account. Use Reset Wallet to remove everything.");
     payload.accounts = payload.accounts.filter((a) => a.id !== id);
     if (payload.activeAccountId === id) payload.activeAccountId = payload.accounts[0].id;
@@ -380,7 +388,7 @@ export async function changePassword(currentPassword, nextPassword) {
   }
   if (!(await verifyPassword(currentPassword))) throw new Error("The current password is wrong.");
   await withVaultLock(async () => {
-    const payload = await readPayload();
+    const payload = await readPayload({ locked: true });
     const kdf = newKdf();
     const keyBytes = await deriveKeyBytes(nextPassword, fromBase64(kdf.salt), kdf.iterations);
     await writeVault(await seal(payload, keyBytes, kdf));

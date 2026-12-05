@@ -150,7 +150,8 @@ check("the kpub QR: the receive screens' look, \"Watch This Account\", never the
 });
 
 check("a background read never replaces what an action writes with: the key comes with the list, one write at a time, each read fresh", () => {
-  assert.match(cold, /async function readStore\(\) \{\n\s+const key = await storageKey\(\);[\s\S]*return \{ key, accounts \};/);
+  // the wallet account's epoch is taken first (audit 2026-12-05 C10)
+  assert.match(cold, /async function readStore\(\) \{\n(?:\s+const epoch = walletEpoch;\n)?\s+const key = await storageKey\(\);[\s\S]*return \{ key, accounts \};/);
   assert.doesNotMatch(cold, /store\.key|const \{ key \} = store/);
   const change = between("function changeAccounts(change)", "async function getAccount(id)");
   assert.match(change, /const run = writing\.then\(async \(\) => \{\n\s+const \{ key, accounts \} = await readStore\(\);/);

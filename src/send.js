@@ -86,6 +86,8 @@ const short = (a) => `${a.slice(0, 14)}...${a.slice(-6)}`;
  *                                    address, amount and From were settled on the order, so it opens
  *                                    on the Review, with no Back (K iOS bbb15042 isSwapDeposit)
  * @param {string} [opts.recipientName] what the recipient is called on the Review (ChangeNOW)
+ * @param {Function} [opts.beforeSend] async, right before the swipe sends: a reason (string) refuses
+ *                                    the send, null lets it go
  */
 export function showSend(opts) {
   const state = {
@@ -763,7 +765,12 @@ export function showSend(opts) {
         if (state.request || state.sending) return false;
         const next = applyKeypadKey(key, amountField.display, amountField.fiat ? 2 : 8);
         if (next === amountField.display) return false;
-        // A key press stops treating the amount as Max (iOS onKeyTyped).
+        // A key press stops treating the amount as Max (iOS onKeyTyped), and a Max still being
+        // worked out must not land over the typed amount (audit 2026-12-05 D2, as applyRequestLink)
+        maxSeq += 1;
+        state.fillingMax = false;
+        state.maxPin = null;
+        state.maxCapped = false;
         state.maxMode = false;
         state.error = "";
         state.amountText = amountField.onInput(next, price());
@@ -950,6 +957,10 @@ export function showSend(opts) {
     // accounts meanwhile) is refused before anything is built
     const fromAddress = opts.fromAddress;
     try {
+      // a last word from the screen that opened this send (a Swap deposit another window may have
+      // paid meanwhile, audit 2026-12-05 S2): its reason refuses the send, nothing built
+      const refused = opts.beforeSend ? await opts.beforeSend() : null;
+      if (refused) throw new Error(String(refused));
       let result;
       if (opts.compound) {
         // the coins picked in Coin Control (KaPay iOS 2da5f4b); else past 80 coins, the largest 80

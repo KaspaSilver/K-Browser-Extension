@@ -25,10 +25,11 @@ import {
   PRICE_PENDING_NOTE, isPricePending, importedNote, settledNote, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH,
   displayedFiat, percentFixed, bitcoinText, moneyText, priceText, compactMoneyText, portfolioFiatCurrency, rowCurrencyOf, stampFiatCurrency, rowIdOf, newUuid,
   computeSummary, computeRealizedPL, computeFeeSummary, csvExportText, csvHeaderCurrency, CSV_CURRENCY_COLUMN, isAppCurrency,
+  isRowPricePending, txIdFromNote, pendingPriceNote, uniqueAcrossPortfolios,
 } from "./portfolio-currency.js";
 
 export { yearToDateDays, CHART_PAIRS, utcDayKey };
-export { PRICE_PENDING_NOTE, isPricePending, importedNote, settledNote, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH, computeSummary, computeRealizedPL, percentFixed };
+export { PRICE_PENDING_NOTE, isPricePending, importedNote, settledNote, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH, computeSummary, computeRealizedPL, percentFixed, pendingPriceNote };
 
 export const MAX_PORTFOLIOS = 5;
 export const MASKED = "••••••";
@@ -722,20 +723,19 @@ export function primeFromCache() {
 }
 
 let spotRetry = null;
-let spotFetching = null;
+// one fetch in flight per currency: a shared one handed the old currency's figure to a refresh in
+// the new one after a switch (audit 2026-12-05 P2)
+const spotFetching = new Map();
 /** The spot price, market stats, the selected range (forced), the 7-day series and the pair. */
 export async function refreshPrice({ force = true } = {}) {
   const epoch = market.epoch;
   const cur = store.currency;
-  if (!spotFetching) {
-    spotFetching = (async () => {
-      const result = await fetchKasPrice({ currency: cur, force: true });
-      return result;
-    })().finally(() => { spotFetching = null; });
+  if (!spotFetching.has(cur)) {
+    spotFetching.set(cur, fetchKasPrice({ currency: cur, force: true }).finally(() => { spotFetching.delete(cur); }));
   }
   const before = market.price?.fetchedAt || 0;
-  const result = await spotFetching;
-  if (epoch !== market.epoch) return;
+  const result = await spotFetching.get(cur);
+  if (epoch !== market.epoch || cur !== store.currency) return;
   if (result && result.fetchedAt > before) {
     market.price = result;
     clearTimeout(spotRetry?.timer);
@@ -970,7 +970,9 @@ export function ensureAltSeries({ force = false } = {}) {
         points = dividePoints(kasUsd, pair.points);
         latest = spotUsd?.price && pair.latest > 0 ? spotUsd.price / pair.latest : null;
       }
-      if (epoch !== market.epoch) return;
+      // another pair picked meanwhile: these figures are the old one's, not the label's now
+      // (audit 2026-12-05 P7)
+      if (epoch !== market.epoch || unitKey(alternateUnit() || {}) !== unitKey(unit)) return;
       if (points.length) market.altCache[key] = points;
       if (latest != null) { market.altPrice = latest; market.altPriceAt = Date.now(); }
       // Every retry spent and still no spot price (CoinGecko rate limiting): the series' own
@@ -986,6 +988,12 @@ export function ensureAltSeries({ force = false } = {}) {
 
 export function summaryFor(portfolioId = store.data.activeId) {
   return computeSummary(scopedTransactions(portfolioId), market.price?.price ?? null, store.currency);
+}
+
+/** What every portfolio holds together, at the price now: a row from an address that two portfolios
+ *  imported counted once (audit 2026-12-05 P12: adding each portfolio's value counted it twice). */
+export function allPortfoliosValue() {
+  return computeSummary(uniqueAcrossPortfolios(store.data.portfolios), market.price?.price ?? null, store.currency).currentValue;
 }
 
 export function todayChangeFor(portfolioId) {
@@ -1114,7 +1122,7 @@ function resolveImportPortfolio(name) {
 }
 
 /**
- * Imports a CSV; a row with an exactly equal timestamp in its portfolio is replaced in place
+ * Imports a CSV; a row of the same second, type and amount in its portfolio is replaced in place
  * (keeping its id), so a corrected or re-exported file updates the ledger instead of piling up
  * copies. Which portfolio (iOS 59593af): a row's Portfolio column names it (resolveImportPortfolio);
  * a row without one goes into the active portfolio. The portfolio imported into becomes the active
@@ -1150,11 +1158,12 @@ export async function importCsv(text) {
     return targetByName.get(key);
   };
   const targets = [];
-  // the rows each portfolio had before this import, matched on the second, each once (KaPay iOS 1652437)
+  // the rows each portfolio had before this import, matched on the second, type and amount, each once
+  // (KaPay iOS 1652437, audit 2026-12-05 P11)
   const matchers = new Map();
-  const matchIn = (portfolio, timestamp) => {
+  const matchIn = (portfolio, timestamp, row) => {
     if (!matchers.has(portfolio.id)) matchers.set(portfolio.id, csvRowMatcher(portfolio.transactions));
-    return matchers.get(portfolio.id)(portfolio.id, timestamp);
+    return matchers.get(portfolio.id)(portfolio.id, timestamp, row);
   };
   let count = 0;
   for (const f of records) {
@@ -1186,8 +1195,15 @@ export async function importCsv(text) {
     if (amountSompi == null) continue;
     const portfolio = target(f);
     if (!targets.includes(portfolio)) targets.push(portfolio);
-    const existing = matchIn(portfolio, timestamp);
-    const row = { type, amountSompi, fiatValue: total, fiatCurrency, timestamp, notes, portfolioId: portfolio.id };
+    const existing = matchIn(portfolio, timestamp, { type, amountSompi });
+    // a row with a value isn't waiting for one: the marker goes, or the backfill would price over
+    // what was entered (audit 2026-12-05 P9)
+    const kept = total > 0 && isPricePending(notes) ? settledNote(notes) : notes;
+    const row = { type, amountSompi, fiatValue: total, fiatCurrency, timestamp, notes: kept, portfolioId: portfolio.id };
+    // the transaction ID the note starts with is the row's source again, so a later Add Kaspa Address
+    // recognises it (audit 2026-12-05 P6: a restored export imported everything a second time)
+    const noteTxId = txIdFromNote(kept);
+    if (noteTxId) row.sourceTxId = noteTxId;
     if (existing >= 0) {
       // the row keeps its own time to the millisecond, and the address and transaction it came from
       // (how a re-import of the address recognises it)
@@ -1257,8 +1273,12 @@ async function fetchHistoryResumable(address, onProgress) {
   return { transactions: all.slice(0, IMPORT_MAX_TRANSACTIONS), complete: all.length < IMPORT_MAX_TRANSACTIONS };
 }
 
-/** direction(for:) - sell = smallest output to someone else; buy = everything paid to us. */
-function directionFor(tx, address) {
+/** direction(for:) - sell = what went to someone else (the smallest output when several did); buy =
+ *  everything paid to us. `isOwnAddress(to)`: one of this account's own addresses - change sent there
+ *  (a quantum fresh change slot, a send that empties the source) isn't someone else, and a send only
+ *  to your own addresses is a move, not a sell (audit 2026-12-05 P1: the change was recorded as the
+ *  sale). */
+function directionFor(tx, address, isOwnAddress = () => false) {
   const weAreSender = (tx.inputs || []).some((input) => input.previous_outpoint_address === address);
   let toUs = 0n; let toOthers = 0n; let recipient = null;
   for (const output of tx.outputs || []) {
@@ -1269,6 +1289,7 @@ function directionFor(tx, address) {
     try { amount = BigInt(output.amount || 0); } catch { return null; }
     if (amount < 0n) return null;
     if (to === address) toUs += amount;
+    else if (isOwnAddress(to)) continue;
     else { toOthers += amount; if (recipient === null || amount < recipient) recipient = amount; }
   }
   if (weAreSender && toOthers > 0n) return { isOutgoing: true, amountSompi: recipient };
@@ -1293,16 +1314,20 @@ export class ImportError extends Error {
  *  `swapHistory`: the account's orders (swap-history.js). A swap the portfolio holds already, added
  *  from Buy/Sell History under its swap key, isn't imported again under its Kaspa transaction (K iOS
  *  46bde0ad, audit 2026-12-01-3 W2). */
-export async function importAddress(addressInput, onProgress = () => {}, { swapHistory = [] } = {}) {
-  const address = String(addressInput || "").trim();
+export async function importAddress(addressInput, onProgress = () => {}, { swapHistory = [], isOwnAddress = null } = {}) {
+  // an address from a QR can be in capitals: the panel takes it, so does this (audit 2026-12-05 P8)
+  const address = String(addressInput || "").trim().toLowerCase();
   if (!/^kaspa(test)?:[a-z0-9]{50,90}$/.test(address)) throw new ImportError("invalidAddress");
+  const ownAddress = typeof isOwnAddress === "function" ? (to) => { try { return Boolean(isOwnAddress(to)); } catch { return false; } } : () => false;
   const startedIn = activePortfolio()?.id;
   if (!startedIn) throw new ImportError("noActivePortfolio");
   const accountId = store.accountId;
   // only what this portfolio holds: another one holding them doesn't keep them out of here (K iOS
   // 7d1617b9, audit 2026-12-04 M20: a second portfolio imported nothing, or only fees)
   const existing = new Set();
-  for (const t of scopedTransactions(startedIn)) if (t.sourceAddress === address && t.sourceTxId) existing.add(t.sourceTxId);
+  // a row restored from a CSV has its transaction ID back but not the address: it's here already
+  // (audit 2026-12-05 P6)
+  for (const t of scopedTransactions(startedIn)) if (t.sourceTxId && (t.sourceAddress === address || !t.sourceAddress)) existing.add(t.sourceTxId);
   const held = new Set(scopedTransactions(startedIn).map((t) => t.sourceTxId).filter(Boolean));
   for (const txId of kaspaTxIdsHeldAsSwaps(held, swapHistory)) existing.add(txId);
   // Fees dedupe per portfolio: the same fee may be counted once in each portfolio.
@@ -1323,7 +1348,7 @@ export async function importAddress(addressInput, onProgress = () => {}, { swapH
       if (fee != null) { existingFees.add(txId); feeCandidates.push({ txId, sompi: fee, timestamp: time, day: utcDayKey(time) }); }
     }
     if (!txId || existing.has(txId) || !dated) continue;
-    const direction = directionFor(tx, address);
+    const direction = directionFor(tx, address, ownAddress);
     if (!direction || direction.amountSompi > IMPOSSIBLE_SOMPI) continue;
     existing.add(txId);
     candidates.push({ txId, ...direction, timestamp: time, day: utcDayKey(time) });
@@ -1384,29 +1409,49 @@ function feeSompiOf(tx, address) {
   return spent > paidOut && spent - paidOut <= IMPOSSIBLE_SOMPI ? spent - paidOut : null;
 }
 
+// Days a whole run of passes couldn't price, in a currency (`${currency}:${day}`): older than the
+// keyless CoinGecko API reaches (~365 days). Skipped for the rest of this page's life, so each
+// Portfolio visit doesn't start the four passes over for them and use up the rate limit (audit
+// 2026-12-05 P3). Their rows keep the marker; a new page tries them again.
+const givenUpDays = new Set();
+const givenUp = (t, cur = store.currency) => givenUpDays.has(`${cur}:${utcDayKey(t.timestamp)}`);
+
+/** Rows waiting on their price, but for the given-up days; a value typed in over the marker is kept,
+ *  never overwritten (audit 2026-12-05 P9). */
 function pendingRows() {
   const rows = [];
-  for (const p of store.data.portfolios) for (const t of p.transactions) if (isPricePending(t.notes)) rows.push(t);
+  for (const p of store.data.portfolios) for (const t of p.transactions) if (isRowPricePending(t) && !givenUp(t)) rows.push(t);
   return rows;
 }
 
 // Any row still waiting on its price - from an address import or a CSV re-import of one (which
 // carries the marker but no on-chain source) - and any fee not priced yet. Only the date is needed.
-const pendingFees = () => store.fees.filter((f) => f.fiatValue == null);
+const pendingFees = () => store.fees.filter((f) => f.fiatValue == null && !givenUp(f));
 const hasPending = () => pendingRows().length > 0 || pendingFees().length > 0;
 
 let backfillRunning = null;
-/** Passes at 0 s, 30 s, 2 min and 5 min while rows are pending (restarted on wallet load). */
+/** Passes at 0 s, 30 s, 2 min and 5 min while rows are pending (restarted on wallet load); none for
+ *  rows whose days have been given up. */
 export function startPriceBackfillIfNeeded() {
   if (backfillRunning || !store.loaded || !hasPending()) return;
   const accountId = store.accountId;
   const token = {};
   backfillRunning = token;
   (async () => {
-    for (const delay of [0, 30_000, 120_000, 300_000]) {
+    const delays = [0, 30_000, 120_000, 300_000];
+    let firstDays = null; // the days the first pass tried, in its currency
+    let passes = 0;
+    for (const delay of delays) {
       if (delay) await sleep(delay);
       if (backfillRunning !== token || store.accountId !== accountId || !hasPending()) break;
-      await backfillPass(accountId, token);
+      const tried = await backfillPass(accountId, token);
+      if (!firstDays) firstDays = tried;
+      passes += 1;
+    }
+    // every pass ran: a day the first one tried that is still unpriced is given up for now
+    if (passes === delays.length && backfillRunning === token && store.accountId === accountId && firstDays?.currency === store.currency) {
+      const still = new Set([...pendingRows(), ...pendingFees()].map((t) => utcDayKey(t.timestamp)));
+      for (const day of firstDays.days) if (still.has(day)) givenUpDays.add(`${firstDays.currency}:${day}`);
     }
     if (backfillRunning === token) backfillRunning = null;
   })();
@@ -1415,16 +1460,17 @@ export function startPriceBackfillIfNeeded() {
 async function backfillPass(accountId, token) {
   const cur = store.currency;
   const days = [...new Set([...pendingRows(), ...pendingFees()].map((t) => utcDayKey(t.timestamp)))];
-  if (!days.length) return;
+  const tried = { currency: cur, days };
+  if (!days.length) return tried;
   const prices = await resolveDailyPrices(days, cur).catch(() => ({}));
   const missing = days.filter((d) => prices[d] === undefined).sort().reverse().slice(0, 30);
   for (const day of missing) {
-    if (backfillRunning !== token || store.accountId !== accountId) return;
+    if (backfillRunning !== token || store.accountId !== accountId) return tried;
     const value = await resolveDailyPriceSingle(day, cur).catch(() => null);
     if (value != null) prices[day] = value;
     await sleep(PRICE_REQUEST_SPACING_MS);
   }
-  if (store.accountId !== accountId || store.currency !== cur) return;
+  if (store.accountId !== accountId || store.currency !== cur) return tried;
   let changed = false;
   for (const tx of pendingRows()) {
     const dayPrice = prices[utcDayKey(tx.timestamp)];
@@ -1445,6 +1491,7 @@ async function backfillPass(accountId, token) {
   }
   if (feesChanged) await saveFees();
   if (changed || feesChanged) emit("data");
+  return tried;
 }
 
 /** CoinGecko's /coins/kaspa/history for one UTC day (AddToPortfolioSheet's price lookup). */
