@@ -48,12 +48,13 @@
 // only from an ID on its KAPAY_EXTENSION_IDS list (KaChat-Desktop Build 261). Until this ID is
 // listed, or when the server has no key, Swap says "Swap is not available right now".
 
-import { esc, toast, showAlert, ICONS } from "./ui.js";
+import { esc, toast, ICONS } from "./ui.js";
 import { stepQuestionHtml, stepNoteHtml, choicePillsHtml, mountOwnAddressList, blockDagAnimation } from "./send-steps.js";
 import { sompiFromUserText } from "./amounts.js";
 import { groupAmountInputsIn } from "./grouped-amount.js";
 import { kusdtCoinIconHtml } from "./kusdt-icons.js";
 import { openPanel } from "./kachat-ui.js";
+import { askInPanel } from "./action-panel.js";
 import { ext } from "./browser.js";
 import * as wallet from "./wallet.js";
 import * as vault from "./vault.js";
@@ -2213,9 +2214,10 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     if (t.closest("[data-swap-select-delete]")) {
       const ids = new Set([...state.selected].filter((id) => state.history.some((x) => x.id === id)));
       if (!ids.size) return;
-      showAlert({
-        title: deleteSwapsTitle(ids.size), message: DELETE_SWAPS_MESSAGE, confirmLabel: "Delete", cancelLabel: "Cancel",
-        onConfirm: () => { changeHistory((list) => list.filter((x) => !ids.has(x.id))); endSelect(); paint(); },
+      // in the panel in the middle (K iOS 4b37172c; an alert before)
+      askInPanel({
+        title: deleteSwapsTitle(ids.size), note: DELETE_SWAPS_MESSAGE,
+        choices: [{ title: "Delete", icon: ICONS.trash, tint: "danger", action: () => { changeHistory((list) => list.filter((x) => !ids.has(x.id))); endSelect(); paint(); } }],
       });
       return;
     }

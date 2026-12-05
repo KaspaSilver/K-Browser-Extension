@@ -23,3 +23,12 @@
 .action-row.tint-orange .action-row-icon { color: #ff9f0a; background: rgba(255, 159, 10, .18); }
 .action-row.tint-danger { color: var(--danger); }
 .action-row.tint-danger .action-row-icon { color: var(--danger); background: rgba(255, 107, 107, .18); }
+/* A question in the middle (askInPanel, K iOS 4b37172c panelQuestion): its title and note over the
+   choices, Cancel last under a line. */
+.action-layer.at-middle { display: flex; align-items: center; justify-content: center; padding: 20px; }
+.action-layer.at-middle .action-panel { position: relative; width: min(300px, 100%); max-height: calc(100vh - 40px); transform-origin: center; }
+.action-panel-head { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 4px; text-align: center; }
+.action-panel-title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.action-panel-note { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-line; }
+.action-row.starts-group { margin-top: 5px; position: relative; }
+.action-row.starts-group::before { content: ""; position: absolute; left: 8px; right: 8px; top: -4px; height: .5px; background: rgba(142, 142, 147, .35); }

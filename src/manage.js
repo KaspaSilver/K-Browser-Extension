@@ -66,7 +66,7 @@ import { carryAccountData } from "./account-data.js";
 import { shownAccount, shownActiveAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import { sompiFromUserText } from "./amounts.js";
 import { showAddToPortfolio } from "./portfolio.js";
-import { openActionPanel } from "./action-panel.js";
+import { openActionPanel, askInPanel } from "./action-panel.js";
 import { loadOwnAddresses, ownAddressLabel } from "./own-addresses.js";
 import { ownHistoryAmount } from "../shared/engine/history-amounts.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
@@ -350,24 +350,30 @@ function outgoingBreakdown(tx, address) {
   return { toOthers, change, changeTotal: change.reduce((sum, c) => sum + c.sompi, 0n) };
 }
 
-// iOS TransactionActionsSheet: Open in Explorer, and Add to Portfolio when the transaction has
-// a direction (a buy or a sell of KAS for this address) - not Moved, which is neither.
-function showTransactionSheet(tx, sourceAddress, onDone) {
+/** What a transaction's panel says over its choices (K iOS 4b37172c TransactionActionsPanel.note):
+ *  "Sent 5 KAS on <date>" and its ID, or its ID alone. */
+export function transactionPanelNote(tx) {
   const summary = tx.direction ? `${tx.direction === "out" ? "Sent" : "Received"} ${portfolioKas(tx.amountSompi)}${tx.time ? ` on ${txDate(tx.time)}` : ""}` : "";
-  showSheet({
+  return summary ? `${summary}\n${tx.txid}` : String(tx.txid);
+}
+
+// iOS transactionActionsPanel (K 4b37172c; the half sheet TransactionActionsSheet before): Open in
+// Explorer, and Add to Portfolio when the transaction has a direction (a buy or a sell of KAS for this
+// address) - not Moved, which is neither - in the panel in the middle, Cancel last.
+function showTransactionSheet(tx, sourceAddress, onDone) {
+  askInPanel({
     title: "Transaction",
-    headerHtml: `${summary ? `<div class="muted small">${esc(summary)}</div>` : ""}<div class="mono tiny muted">${esc(middle(tx.txid, 16))}</div>`,
-    cancel: false,
-    rows: [{
-      label: "Open in Explorer",
-      subtitle: "Opens this transaction on the block explorer.",
+    note: transactionPanelNote(tx),
+    choices: [{
+      title: "Open in Explorer",
+      hint: "Opens this transaction on the block explorer.",
       icon: SF.safari,
-      onClick: () => window.open(wallet.explorerTxUrl(tx.txid), "_blank", "noopener"),
+      action: () => window.open(wallet.explorerTxUrl(tx.txid), "_blank", "noopener"),
     }, ...(tx.direction && !tx.moved ? [{
-      label: "Add to Portfolio",
-      subtitle: "Records it as a buy or a sell in a portfolio of your choosing.",
+      title: "Add to Portfolio",
+      hint: "Records it as a buy or a sell in a portfolio of your choosing.",
       icon: SF.chartPieFill,
-      onClick: () => showAddToPortfolio({ txid: tx.txid, direction: tx.direction, amountSompi: tx.amountSompi, time: tx.time, sourceAddress, onDone }),
+      action: () => showAddToPortfolio({ txid: tx.txid, direction: tx.direction, amountSompi: tx.amountSompi, time: tx.time, sourceAddress, onDone }),
     }] : [])],
   });
 }

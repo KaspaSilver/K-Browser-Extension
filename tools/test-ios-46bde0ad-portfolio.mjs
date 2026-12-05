@@ -60,10 +60,14 @@ const type = async (el, value) => { el.value = value; el.dispatchEvent(makeEvent
 await check("a wallet that never had a list gets Portfolio 1; its last one can be deleted, and none is seeded again", async () => {
   await portfolio.showPortfolio();
   assert.deepEqual(core.portfolios().map((p) => p.name), ["Portfolio 1"]);
+  // the gear's choices in the panel beside it, Delete asking in the middle (K iOS 4b37172c)
   await click(app.querySelector("[data-gear]"));
-  assert.equal(panel().querySelector("#pf-reorder"), null, "nothing to reorder");
-  await click(panel().querySelector("#pf-delete"));
-  await click(panel().querySelector("#pf-confirm-delete"));
+  assert.deepEqual(choices().map(clean), ["Rename", "Delete 'Portfolio 1'"], "nothing to reorder");
+  await click(choices()[1]);
+  assert.deepEqual(choices().map(clean), ["Delete Portfolio", "Cancel"]);
+  assert.match(clean(page.document.querySelector(".action-panel-head")), /Delete 'Portfolio 1'\?.*'Portfolio 1' and its transactions will be deleted\. This can't be undone\./);
+  await click(choices()[0]);
+  await settle(3);
   assert.deepEqual((await saved()).portfolios, []);
   assert.equal(core.activePortfolio(), null);
   // loaded again as another account and back: the empty list is read, not seeded

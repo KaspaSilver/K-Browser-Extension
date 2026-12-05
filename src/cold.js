@@ -35,7 +35,7 @@ import * as vault from "./vault.js";
 import * as dock from "./dock.js";
 import { getLocal, setLocal, removeLocal } from "./browser.js";
 import {
-  app, esc, render, $, toast, copyText, copySecret, ICONS, navHeader, showQr, showSheet, showAlert, groupedKas8, RECEIVE_NOTES, balanceCardHtml, pageCycleHtml,
+  app, esc, render, $, toast, copyText, copySecret, ICONS, navHeader, showQr, showAlert, groupedKas8, RECEIVE_NOTES, balanceCardHtml, pageCycleHtml,
 } from "./ui.js";
 import { scanQr } from "./camera.js";
 import { addressNamesTab, showLiveNameDetail } from "./kachat-live.js";
@@ -43,11 +43,12 @@ import { addressDomainsTab } from "./address-domains.js";
 import { kachatRegistry } from "./kachat-names.js";
 import { showAddToPortfolio } from "./portfolio.js";
 import { showColdSend } from "./cold-send.js";
+import { askInPanel } from "./action-panel.js";
 import {
   unreadableBalanceHtml, addressOptionsButtonHtml, showAddressActions, showMenuPanel, showPublicKey, fiatTextFor, quantumShieldHtml,
-  managedAddressCardHtml, quantumTagHtml, showFirstHistory, historyAfterRead,
+  managedAddressCardHtml, quantumTagHtml, showFirstHistory, historyAfterRead, transactionPanelNote,
 } from "./manage.js";
-import { SF, txDate, feeText, portfolioKas, middle, shortAddress, fieldSheet, xOnlyKeyFromAddress } from "./cold-common.js";
+import { SF, txDate, feeText, middle, shortAddress, fieldSheet, xOnlyKeyFromAddress } from "./cold-common.js";
 // Rename in place and swipe left to hide, as Manage Addresses has both (K iOS b49a021d)
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
@@ -1648,22 +1649,20 @@ function showAddress({ accountId, entry, account = null, entries = null, onBack 
     onDone: () => { paint(); reload(); },
   });
 
-  // iOS TransactionActionsSheet.
+  // iOS transactionActionsPanel (K 4b37172c), in the middle with Cancel last.
   const transactionSheet = (tx) => {
-    const summary = tx.direction ? `${tx.direction === "out" ? "Sent" : "Received"} ${portfolioKas(tx.amountSompi)}${tx.time ? ` on ${txDate(tx.time)}` : ""}` : "";
-    showSheet({
+    askInPanel({
       title: "Transaction",
-      headerHtml: `${summary ? `<div class="muted small">${esc(summary)}</div>` : ""}<div class="mono tiny muted">${esc(middle(tx.txid, 16))}</div>`,
-      cancel: false,
-      rows: [
+      note: transactionPanelNote(tx),
+      choices: [
         {
-          label: "Open in Explorer", subtitle: "Opens this transaction on the block explorer.", icon: SF.safari,
-          onClick: () => window.open(wallet.explorerTxUrl(tx.txid), "_blank", "noopener"),
+          title: "Open in Explorer", hint: "Opens this transaction on the block explorer.", icon: SF.safari,
+          action: () => window.open(wallet.explorerTxUrl(tx.txid), "_blank", "noopener"),
         },
         // not Moved, which is neither a buy nor a sell (K iOS 7d1617b9, audit 2026-12-04 M16)
         ...(tx.direction && !tx.moved ? [{
-          label: "Add to Portfolio", subtitle: "Records it as a buy or a sell in a portfolio of your choosing.", icon: SF.pieFill,
-          onClick: () => showAddToPortfolio({
+          title: "Add to Portfolio", hint: "Records it as a buy or a sell in a portfolio of your choosing.", icon: SF.pieFill,
+          action: () => showAddToPortfolio({
             txid: tx.txid, direction: tx.direction, amountSompi: tx.amountSompi, time: tx.time, sourceAddress: address,
             onDone: () => { if (!here()) paint(); },
           }),

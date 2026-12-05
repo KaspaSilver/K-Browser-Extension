@@ -106,10 +106,11 @@ check("the sheet: Clear All top left (asks first), Done top right, Delete on a s
   assert.match(show, /bindSwipeToHide\(wrap, \{ onHide: \(\) => removeEntry\(id\) \}\)/);
   assert.match(show, /if \(swipe\.wasSwiped\(\)\) return;/);
   assert.match(show, /addEventListener\("contextmenu"/);
-  assert.match(show, /label: "Delete", subtitle: "Removes it from this list on this device\."/);
+  assert.match(show, /title: "Delete", hint: "Removes it from this list on this device\.", icon: TRASH, tint: "danger"/);
   assert.match(show, /class="swipe-hide bell-delete"/);
   assert.match(bell, /title: "Clear All Notifications\?",/);
-  assert.match(bell, /label: "Clear All", subtitle: "They're removed from this list on this device\. New notifications still come in\.", icon: TRASH, danger: true/);
+  // asked in the panel in the middle (K iOS 4b37172c)
+  assert.match(bell, /askInPanel\(\{\n\s+title: "Clear All Notifications\?",\n\s+note: "They're removed from this list on this device\. New notifications still come in\.",\n\s+choices: \[\{ title: "Clear All", icon: TRASH, tint: "danger", action: onConfirm \}\],/);
   assert.doesNotMatch(bell, /bell-actions/, "no Clear All in the list's body any more");
   assert.match(css, /\.swipe-hide\.bell-delete \{ border-radius: 0; background: #ff3b30; \}/);
 });

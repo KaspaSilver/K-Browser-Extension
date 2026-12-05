@@ -23,7 +23,8 @@ import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import { heldCoinsError } from "./send-coins.js";
 import { kachatNames, kachatProfiles, kachatRegistry, kachatLaunched, prepareSigner, prepareOfferSigners, kachatLabelOf, kachatBoundAddress } from "./kachat-names.js";
-import { SYMBOLS, openPanel, showTileSheet } from "./kachat-ui.js";
+import { SYMBOLS, openPanel } from "./kachat-ui.js";
+import { openActionPanel } from "./action-panel.js";
 import { Operation, Stage, isOpen, needsDriving, KachatNamesActions, FeeTier, FeeChoice, TxStage } from "../shared/engine/kachat-names/actions.js";
 import { FEE_TIERS, feeControlsHtml, recipientCardHtml, recipientStatusHtml, recipientLookup, bindAddressBookButton } from "./send-pieces.js";
 import {
@@ -2489,7 +2490,7 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
     const status = statusOf(info);
     if (canActAsOwner()) {
       // Expired (in grace) and renewable: the one thing that matters now stays on the page; every
-      // owner action lives in the Manage Name sheet of tiles (iOS f61b978). A name past grace shows
+      // owner action lives in the Manage Name panel (iOS f61b978, 4b37172c). A name past grace shows
       // as free to claim (iOS eea52b2).
       const p = params();
       const first = status !== Status.active && p && info.renewOpen(p) ? action("kl-renew", "Renew", SYMBOLS.renew, { prominent: true }) : "";
@@ -2503,8 +2504,8 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
     return `<div class="${buy ? "km-actions" : "kl-one"}">${buy ? action("kl-buy", "Buy Now", SYMBOLS.cart, { prominent: true }) : ""}${status === Status.active ? action("kl-offer", "Make an Offer", SYMBOLS.hand) : ""}</div>`;
   };
 
-  /** The owner's actions as tiles (iOS manageItems): Extend while the paid period holds less than
-   *  2 years, Renew once its window is open (otherwise the sheet says when it opens), list or
+  /** The owner's actions (iOS manageItems): Extend while the paid period holds less than
+   *  2 years, Renew once its window is open (otherwise the panel says when it opens), list or
    *  change the price, delist, transfer, Set as Primary (the chatting address only), release. */
   const openManage = () => {
     const info = state.info;
@@ -2533,7 +2534,14 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
     if (isChatting()) tiles.push({ title: "Set as Primary", subtitle: "Shows you by this name across KaChat.", icon: SYMBOLS.primary, disabled: status !== Status.active, onClick: setPrimary });
     tiles.push({ title: "Release Name", subtitle: "Gives the name up and returns its deposit.", icon: SYMBOLS.trash, tint: "danger", onClick: release });
     const note = p && !info.renewOpen(p) ? `Renewal opens on ${day(info.renewOpens(p))}` : "";
-    showTileSheet({ title: info.display, note, tiles });
+    // in the panel, growing out of the button (K iOS 4b37172c KachatManageNameButton; a half sheet of
+    // tiles before), when renewal opens over the choices while it hasn't; one that can't be used now is
+    // left out, as a panel has no greyed-out row
+    openActionPanel($("#kl-manage"), {
+      label: "Manage Name", below: "auto",
+      question: note ? { title: info.display, note } : null,
+      items: () => tiles.filter((t) => !t.disabled).map((t) => ({ title: t.title, hint: t.subtitle, icon: t.icon, tint: t.tint || null, action: t.onClick })),
+    });
   };
 
   const ownerCard = () => {

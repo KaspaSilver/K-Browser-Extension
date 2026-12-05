@@ -17,8 +17,8 @@
 // The Send screens' recipient card shows the saved name of an address and opens the book to pick
 // one (iOS SendKaspaComponents).
 
-import { app, esc, render, $, toast, ICONS, navHeader, showSheet, showAlert, isTab, onRender } from "./ui.js";
-import { bindActionPanel } from "./action-panel.js";
+import { app, esc, render, $, toast, ICONS, navHeader, showAlert, isTab, onRender } from "./ui.js";
+import { bindActionPanel, askInPanel } from "./action-panel.js";
 import { getLocal, setLocal, removeLocal, ext } from "./browser.js";
 import { openPanel } from "./kachat-ui.js";
 import { networkOfAddress, NETWORK, reencodeAddress } from "./net.js";
@@ -361,9 +361,9 @@ function showDetail(address) {
   };
   $("#ab-send").onclick = () => openSend?.(entry.address, () => showDetail(entry.address));
   $("#ab-edit").onclick = () => openEditor({ existing: entry, onSaved: (e) => showDetail(e.address), onRemoved: showAddressBook });
-  $("#ab-delete").onclick = () => showSheet({
+  $("#ab-delete").onclick = () => askInPanel({
     title: `Delete ${entryName(entry)} from your contacts?`,
-    rows: [{ label: "Delete", icon: TRASH, danger: true, onClick: async () => { await remove(entry.address); showAddressBook(); } }],
+    choices: [{ title: "Delete", icon: TRASH, tint: "danger", action: async () => { await remove(entry.address); showAddressBook(); } }],
   });
 }
 

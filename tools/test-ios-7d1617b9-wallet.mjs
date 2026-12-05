@@ -86,8 +86,8 @@ check("Add Kaspa Address: a second portfolio imports it too, the whole history, 
 });
 
 check("Moved (all of it to your own addresses) isn't offered to Portfolio (M16)", () => {
-  assert.match(read("src/manage.js"), /\}, \.\.\.\(tx\.direction && !tx\.moved \? \[\{\n\s+label: "Add to Portfolio",/);
-  assert.match(read("src/cold.js"), /\.\.\.\(tx\.direction && !tx\.moved \? \[\{\n\s+label: "Add to Portfolio"/);
+  assert.match(read("src/manage.js"), /\}, \.\.\.\(tx\.direction && !tx\.moved \? \[\{\n\s+title: "Add to Portfolio",/);
+  assert.match(read("src/cold.js"), /\.\.\.\(tx\.direction && !tx\.moved \? \[\{\n\s+title: "Add to Portfolio"/);
 });
 
 check("the charts: the currency beside the number opens Compare Against; the gear and its sheet are gone", () => {
@@ -112,11 +112,11 @@ check("address menus and New Address open in the panel beside them (K iOS e36493
   assert.match(read("src/cold.js"), /showMenuPanel\(\$\("#new-address"\), \{\n\s+label: "New Address",/);
   const panel = read("src/action-panel.js");
   assert.match(panel, /export function openActionPanel\(button, config\) \{/);
-  assert.match(panel, /if \(below === "auto"\) \{ const r = button\.getBoundingClientRect\(\); below = r\.top \+ r\.height \/ 2 < window\.innerHeight \/ 2; \}/);
+  assert.match(panel, /if \(!middle && below === "auto"\) \{ const r = button\.getBoundingClientRect\(\); below = r\.top \+ r\.height \/ 2 < window\.innerHeight \/ 2; \}/);
 });
 
-check("Receive hands out last time's address only when it's known to be unused (K iOS 1756bbed)", () => {
-  assert.match(read("src/wallet.js"), /if \(\(await addressUsedOrFunded\(address\)\) === false\) \{\n\s+if \(!\(await stillActive\(\)\)\) return null;\n\s+if \(reveal\) await revealWaitingSlot/);
+check("Receive keeps last time's address unless it's known used (K iOS f5def5c8 undid 1756bbed's known-unused-only)", () => {
+  assert.match(read("src/wallet.js"), /if \(address && \(await addressUsedOrFunded\(address\)\) !== true\) \{\n\s+if \(!\(await stillActive\(\)\)\) return null;\n\s+if \(reveal\) await revealWaitingSlot/);
 });
 
 check("pay links K hands out are on share.kdigitalfreedom.app; kachat.app ones still open; a memo stays on one line", () => {

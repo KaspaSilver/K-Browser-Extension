@@ -52,7 +52,7 @@ import {
   showsFundButton, FUND_BUTTON_TEXT, FUND_RECEIVE_OPTION, knownWalletTotal,
 } from "./receive-waiting.js";
 import { showReceive } from "./receive-screen.js";
-import { bindActionPanel } from "./action-panel.js";
+import { bindActionPanel, askInPanel } from "./action-panel.js";
 import { HOME_ICONS, assetsWorthText, assetsRowHtml, squareHtml, transactPillHtml } from "./wallet-home.js";
 import { savedHistoryCount } from "./swap-history.js";
 import { walletPriceCardHtml, bindWalletPriceCard, portfoliosWorthText } from "./portfolio-price-card.js";
@@ -510,17 +510,13 @@ function openFundChattingAddress(s) {
   watch.observe(document.body, { childList: true });
 }
 
-/** Settings' last row (iOS 040f91a): a half sheet with the consequence beside the action. */
+/** Settings' last row (iOS 040f91a): the question in the panel in the middle, with what it does
+ *  (K iOS 4b37172c; a half sheet before). */
 function confirmLogOut() {
-  showSheet({
+  askInPanel({
     title: "Log Out",
-    rows: [{
-      label: "Log Out",
-      subtitle: "Signs out of this account. Wallet data stays in this browser.",
-      icon: ICONS.logout,
-      danger: true,
-      onClick: logOut,
-    }],
+    note: "Signs out of this account. Wallet data stays in this browser.",
+    choices: [{ title: "Log Out", icon: ICONS.logout, tint: "danger", action: logOut }],
   });
 }
 

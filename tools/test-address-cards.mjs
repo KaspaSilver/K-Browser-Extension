@@ -94,10 +94,12 @@ check("Manage kUSDT: the same card, no quantum tag, no Rename on the Chatting Ad
   assert.doesNotMatch(row, /tagHtml/);
   assert.match(row, /\.\.\.\(chatting \? \[\] : \[\{ action: "rename", icon: "rename", title: "Rename" \}\]\),/);
   assert.match(kusdt, /const hasMenu = \(h\) => h\.spendingIndex != null \|\| h\.coinCount > 1;/, "the Chatting Address's ⋮ only for Combine Coins");
-  const menu = kusdt.slice(kusdt.indexOf("const rowMenu = (id) => {"), kusdt.indexOf("const rename = (h) =>"));
-  assert.match(menu, /label: "Send to Chatting Address"/);
-  assert.match(menu, /label: "Combine Coins"/);
-  assert.match(menu, /label: "Hide Address"/);
+  const menu = kusdt.slice(kusdt.indexOf("const rowMenu = (id, anchor) => {"), kusdt.indexOf("const rename = (h) =>"));
+  assert.match(menu, /title: "Send to Chatting Address"/);
+  assert.match(menu, /title: "Combine Coins"/);
+  assert.match(menu, /title: "Hide Address"/);
+  // in the panel beside the ⋮ (K iOS 4b37172c)
+  assert.match(menu, /openActionPanel\(anchor, \{ label: labelOf\(h\), align: "end", below: "auto", items: \(\) => items \}\);/);
   assert.doesNotMatch(menu, /Rename Address|Copy Address|Show QR Code/);
   assert.match(kusdt, /id="kusdt-visibility"/);
   assert.match(kusdt, /\$\("#kusdt-new"\)\.onclick = generate;/, "the + adds a fresh regular address");

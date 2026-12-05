@@ -45,6 +45,7 @@ globalThis.fetch = async (url) => {
 const stubs = {
   "./ui.js": "export const esc = String; export const showSheet = () => {};",
   "./kachat-ui.js": "export const SYMBOLS = {}; export const openPanel = () => {};",
+  "./action-panel.js": "export const askInPanel = () => {};",
   "./net.js": 'export const NETWORK = "mainnet"; export const KAS_UNIT = "KAS"; export const reencodeAddress = (a) => a;',
   "./log.js": "export const logWarn = (...a) => { globalThis.__bellTest.warned = a.map(String).join(' '); };",
   "./swipe-hide.js": "export const bindSwipeToHide = () => ({});",
@@ -345,7 +346,7 @@ await check("Manage kUSDT: swipe left to hide, never the Chatting Address; Open 
   assert.match(manage, /bindSwipeToHide\(wrap, \{ onHide: \(\) => hideHolding\(id\) \}\)/);
   assert.match(manage, /if \(!h \|\| h\.spendingIndex == null\) return;/);
   assert.match(manage, /if \(swipes\.get\(card\.dataset\.open\)\?\.wasSwiped\(\)\) return;/);
-  assert.match(manage, /onClick: \(\) => hideHolding\(id\),/, "the ⋮'s Hide Address is the same");
+  assert.match(manage, /action: \(\) => hideHolding\(id\),/, "the ⋮'s Hide Address is the same");
   const pills = between(manage, '<div class="kusdt-pills">', "</div>");
   assert.match(pills, /id="kusdt-about">Bridged by /);
   assert.match(pills, /id="kusdt-open-trestly">.*Open Trestly/);

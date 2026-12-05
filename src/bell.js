@@ -28,7 +28,8 @@
 // where it stands, so importing a wallet never fills the bell with old payments - except an address
 // just handed out or made (noteFreshAddress, audit 2026-12-05 C1), which starts from 0.
 
-import { esc, showSheet } from "./ui.js";
+import { esc } from "./ui.js";
+import { askInPanel } from "./action-panel.js";
 import { SYMBOLS, openPanel } from "./kachat-ui.js";
 import { NETWORK, KAS_UNIT, reencodeAddress } from "./net.js";
 import * as wallet from "./wallet.js";
@@ -37,7 +38,7 @@ import { logWarn } from "./log.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
 import { checkedSompiSum } from "../shared/engine/amounts.js";
 import {
-  parseRemovedIds, rememberRemovedIds, rowsToClear, parseMutedAddresses, withAddressSwitch, CATCH_UP_TX_COUNT,
+  parseRemovedIds, rememberRemovedIds, rowsToClear, parseMutedAddresses, withAddressSwitch, CATCH_UP_TX_COUNT, CATCH_UP_DEEPER_COUNT,
 } from "./bell-removed.js";
 import { clockAhead, listsInBell, ownVerdict, spendsOwnFunds, stableNotificationHash, txBlockTimeMs, unattributedCoinReceipts } from "./bell-receipts.js";
 
@@ -304,11 +305,13 @@ function relative(ms) {
 
 const TRASH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/><path d="M9 7V4h6v3"/></svg>';
 
-/** Clear All's question (K iOS a0271930 confirmationDialog, K-Desktop's words: "on this device"). */
+/** Clear All's question (K iOS a0271930 confirmationDialog, K-Desktop's words: "on this device"), in
+ *  the panel (K iOS 4b37172c). */
 function confirmClearAll(onConfirm) {
-  showSheet({
+  askInPanel({
     title: "Clear All Notifications?",
-    rows: [{ label: "Clear All", subtitle: "They're removed from this list on this device. New notifications still come in.", icon: TRASH, danger: true, onClick: onConfirm }],
+    note: "They're removed from this list on this device. New notifications still come in.",
+    choices: [{ title: "Clear All", icon: TRASH, tint: "danger", action: onConfirm }],
   });
 }
 
@@ -373,9 +376,9 @@ export function showBell({ openWallet, openName }) {
         if (event.pointerType === "touch" || event.pointerType === "pen") return;
         const entry = entries.find((e) => e.id === id);
         if (!entry) return;
-        showSheet({
+        askInPanel({
           title: entry.title,
-          rows: [{ label: "Delete", subtitle: "Removes it from this list on this device.", icon: TRASH, danger: true, onClick: () => removeEntry(id) }],
+          choices: [{ title: "Delete", hint: "Removes it from this list on this device.", icon: TRASH, tint: "danger", action: () => removeEntry(id) }],
         });
       });
     }
@@ -469,7 +472,8 @@ const sompiTo = (tx, address) => checkedSompiSum((tx.outputs || [])
  *
  * An address whose notifications are off (its own switch, or `quiet` on every list it is on) files
  * nothing (K iOS 46bde0ad listsInBell); its transactions are still marked handled. A look reads the
- * address's 3 newest transactions (CATCH_UP_TX_COUNT, K 01f71184 audit B6), and a transaction whose
+ * address's 3 newest transactions (CATCH_UP_TX_COUNT, K 01f71184 audit B6; up to 10 when all 3 are
+ * new, K iOS f5def5c8), and a transaction whose
  * sum to this address can't be real (past u64, K 01f71184 R6) is skipped.
  */
 export async function checkReceipts(addresses, { force = false, account = null } = {}) {
@@ -522,10 +526,13 @@ export async function checkReceipts(addresses, { force = false, account = null }
       // first look at this address: only record where it stands
       if (!before) continue;
       const prev = BigInt(before.sompi || "0");
-      if (balance <= prev) continue;
-      const delta = balance - prev;
-      const label = labels.get(address) || "Your address";
       const chatting = chattingSet.has(address);
+      // A drop is looked at too, but for the chatting address (every message moves it): a receive
+      // followed by sends that took more than it brought left the balance lower, and was never filed
+      // (K iOS f5def5c8, from K Android's audit). Only what came since the last look counts.
+      if (balance === prev || (balance < prev && chatting)) continue;
+      const delta = balance > prev ? balance - prev : 0n;
+      const label = labels.get(address) || "Your address";
       const listed = listsInBell({ switchOn: !muted.has(address), alertsOff: !alertsOn.has(address) });
       const fileReceived = (txId, sompi, blockTime) => {
         if (!listed) return;
@@ -548,8 +555,16 @@ export async function checkReceipts(addresses, { force = false, account = null }
         const at = txBlockTimeMs(tx);
         return ownVerdict(answer, at > 0 ? Date.now() - ahead - at : Date.now() - Number(before.at || 0));
       };
-      const txs = await wallet.recentTransactions(address, CATCH_UP_TX_COUNT);
+      let txs = await wallet.recentTransactions(address, CATCH_UP_TX_COUNT);
       if (switched()) return;
+      // Three all newer than the last look may not be all that's new: a receive followed by three
+      // sends whose change came back here was never seen, and the change "explained" the rise (K iOS
+      // f5def5c8, from K Android's audit). Another address looks deeper, up to ten.
+      if (!chatting && txs?.length >= CATCH_UP_TX_COUNT && txs.every((tx) => (Number(tx.block_time) || Infinity) >= since)) {
+        const deeper = await wallet.recentTransactions(address, CATCH_UP_DEEPER_COUNT);
+        if (switched()) return;
+        if (deeper?.length > txs.length) txs = deeper;
+      }
       syncHandled();
       // what someone else's payments explain of the rise (audit 2026-12-05 C3): your own change, a
       // move between your addresses or a transaction noted as yours never does

@@ -17,12 +17,13 @@ import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import { ext, getLocal, setLocal, removeLocal } from "./browser.js";
 import {
-  app, esc, render, $, toast, noteActivity, resetActivityPing, ICONS, navHeader, showSheet, passwordGate,
+  app, esc, render, $, toast, noteActivity, resetActivityPing, ICONS, navHeader, passwordGate,
 } from "./ui.js";
 import { isBip39Word, bip39Matches } from "../shared/ui/bip39-english.js";
 import { removeConnectionsFor } from "./approve.js";
 import { backupStatus } from "./account-backup.js";
 import { showDeleteAccountSheet } from "./delete-account.js";
+import { openActionPanel } from "./action-panel.js";
 import { nextDefaultAccountName } from "../shared/ui/account-backup-status.js";
 import { forgetWallet as forgetAddressBook } from "./address-book.js";
 import { forgetAccount as forgetBell } from "./bell.js";
@@ -147,12 +148,12 @@ export async function showWelcome() {
   }
   for (const button of app.querySelectorAll("[data-edit]")) {
     const account = saved.find((a) => a.id === button.dataset.edit);
-    button.onclick = () => showSheet({
-      title: account.name,
-      subtitle: shortAddr(account.address),
-      rows: [
-        { label: "Rename", subtitle: "Gives this account a name of your own.", icon: ICONS.pencil, onClick: () => showRenameAccount(account) },
-        { label: "Delete", subtitle: "Removes this account and its local data from this browser.", icon: ICONS.trash, danger: true, onClick: () => confirmRemoveAccount(account) },
+    // the account's pencil: Rename and Delete in the panel beside it (K iOS 4b37172c; a half sheet before)
+    button.onclick = () => openActionPanel(button, {
+      label: account.name, align: "end", below: "auto",
+      items: () => [
+        { title: "Rename", hint: "Gives this account a name of your own.", icon: ICONS.pencil, action: () => showRenameAccount(account) },
+        { title: "Delete", hint: "Removes this account and its local data from this browser.", icon: ICONS.trash, tint: "danger", action: () => confirmRemoveAccount(account) },
       ],
     });
   }

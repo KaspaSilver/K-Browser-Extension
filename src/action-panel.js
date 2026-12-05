@@ -9,7 +9,13 @@
 //     K iOS 7e0a520b); `tint`: "orange" or "danger". `below`: it opens under the button, for one near
 //     the top of the screen; "auto" picks the side with more room.
 //   openActionPanel(button, config)    the same, opened now (a ⋮ in a list, K iOS e36493c5: an
-//     address's menu and New Address open in the panel beside them)
+//     address's menu and New Address open in the panel beside them). `question: { title, note }`:
+//     over the choices (Manage Name's "Renewal opens on ..."); `onClose`: called when it goes, before
+//     a picked choice runs. Returns { close, isOpen }.
+//   askInPanel({ title, note, choices })   a question with nothing to grow from (a confirmation, a
+//     transaction row), in the middle (K iOS 4b37172c panelQuestion, owner 2026-12-05: no menu, choice
+//     or confirmation is a half sheet). Cancel last; a click outside and Escape are Cancel.
+//     `startsGroup`: a line over that choice.
 
 import { esc, onRender } from "./ui.js";
 import "./action-panel.css";
@@ -24,22 +30,27 @@ export function closeActionPanel() { open?.close(); }
 // a screen drawn under it (lock, an account switch, a choice's own screen): it goes
 onRender(() => closeActionPanel());
 
-function openPanel(button, { label = "Actions", items, align = "center", below = false }) {
-  if (below === "auto") { const r = button.getBoundingClientRect(); below = r.top + r.height / 2 < window.innerHeight / 2; }
+function openPanel(button, { label = "Actions", items, align = "center", below = false, question = null, middle = false, onClose = null }) {
+  if (!middle && below === "auto") { const r = button.getBoundingClientRect(); below = r.top + r.height / 2 < window.innerHeight / 2; }
   closeActionPanel();
   const rows = items();
   const layer = document.createElement("div");
-  layer.className = "action-layer";
-  layer.innerHTML = `<div class="action-panel" role="menu" aria-label="${esc(label)}">
-    ${rows.map((row, i) => `<button type="button" class="action-row${row.tint ? ` tint-${row.tint}` : ""}" role="${row.checked == null ? "menuitem" : "menuitemradio"}" data-i="${i}" ${row.checked == null ? "" : `aria-checked="${Boolean(row.checked)}"`} ${row.disabled ? "disabled" : ""}><span class="action-row-icon">${row.icon}</span>${row.hint
+  layer.className = `action-layer${middle ? " at-middle" : ""}`;
+  const head = question?.title || question?.note
+    ? `<div class="action-panel-head">${question.title ? `<div class="action-panel-title">${esc(question.title)}</div>` : ""}${question.note ? `<div class="action-panel-note">${esc(question.note)}</div>` : ""}</div>`
+    : "";
+  layer.innerHTML = `<div class="action-panel" role="${middle ? "dialog" : "menu"}" aria-label="${esc(question?.title || label)}">
+    ${head}${rows.map((row, i) => `<button type="button" class="action-row${row.tint ? ` tint-${row.tint}` : ""}${row.startsGroup ? " starts-group" : ""}" role="${row.checked == null ? "menuitem" : "menuitemradio"}" data-i="${i}" ${row.checked == null ? "" : `aria-checked="${Boolean(row.checked)}"`} ${row.disabled ? "disabled" : ""}><span class="action-row-icon">${row.icon}</span>${row.hint
       ? `<span class="action-row-copy"><span>${esc(row.title)}</span><small>${esc(row.hint)}</small></span>`
       : `<span class="action-row-copy"><span>${esc(row.title)}</span></span>`}${row.checked ? '<span class="action-row-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>' : ""}</button>`).join("")}
   </div>`;
   document.body.appendChild(layer);
   const panel = layer.firstElementChild;
-  const at = button.getBoundingClientRect();
-  if (below) { panel.style.top = `${at.bottom + 8}px`; panel.classList.add("below"); } else panel.style.bottom = `${Math.max(8, window.innerHeight - at.top + 10)}px`;
-  if (align === "end") panel.style.right = `${Math.max(12, window.innerWidth - at.right)}px`;
+  const at = button?.getBoundingClientRect();
+  if (middle) { /* placed by its layer: in the middle */ }
+  else if (below) { panel.style.top = `${at.bottom + 8}px`; panel.classList.add("below"); } else panel.style.bottom = `${Math.max(8, window.innerHeight - at.top + 10)}px`;
+  if (middle) { /* nothing to line up with */ }
+  else if (align === "end") panel.style.right = `${Math.max(12, window.innerWidth - at.right)}px`;
   else {
     panel.style.left = `${at.left + at.width / 2}px`;
     panel.classList.add("centered");
@@ -48,20 +59,23 @@ function openPanel(button, { label = "Actions", items, align = "center", below =
     const centre = Math.min(Math.max(at.left + at.width / 2, 12 + half), window.innerWidth - 12 - half);
     panel.style.left = `${centre}px`;
   }
-  button.setAttribute("aria-expanded", "true");
+  button?.setAttribute("aria-expanded", "true");
+  const before = middle ? document.activeElement : null;
 
   const close = () => {
     if (open?.layer !== layer) return;
     open = null;
     layer.remove();
     document.removeEventListener("keydown", onKey, true);
-    button.setAttribute("aria-expanded", "false");
+    button?.setAttribute("aria-expanded", "false");
+    if (before?.isConnected) before.focus?.({ preventScroll: true });
+    onClose?.();
   };
   const pick = (row) => { close(); row?.action?.(); };
   const onKey = (event) => {
     const list = [...panel.querySelectorAll(".action-row:not(:disabled)")];
     const now = list.indexOf(document.activeElement);
-    if (event.key === "Escape") { close(); button.focus(); }
+    if (event.key === "Escape") { close(); button?.focus(); }
     else if (event.key === "ArrowDown") list[(now + 1) % list.length]?.focus();
     else if (event.key === "ArrowUp") list[(now <= 0 ? list.length : now) - 1]?.focus();
     else return;
@@ -80,15 +94,31 @@ function openPanel(button, { label = "Actions", items, align = "center", below =
     close,
     hover: (x, y) => { const row = rowAt(x, y); for (const el of panel.querySelectorAll(".action-row")) el.classList.toggle("over", el === row); },
     /** Let go at x, y: the choice there, or nothing when it's still on the button. */
-    release: (x, y) => { const row = rowAt(x, y); if (row) pick(rows[Number(row.dataset.i)]); else if (!button.getRootNode().elementsFromPoint(x, y).includes(button)) close(); },
+    release: (x, y) => { const row = rowAt(x, y); if (row) pick(rows[Number(row.dataset.i)]); else if (!button?.getRootNode().elementsFromPoint(x, y).includes(button)) close(); },
   };
+  if (middle) panel.querySelector(".action-row:not(:disabled)")?.focus({ preventScroll: true });
+  return { close, isOpen: () => layer.isConnected };
 }
 
 /** Opens the panel beside `button` now (from a click handler that already found its row). */
 export function openActionPanel(button, config) {
-  if (!button) return;
-  if (open) { closeActionPanel(); return; }
-  openPanel(button, config);
+  if (!button) return null;
+  // a tap on its own button while it shows closes it (one taken away with its page doesn't count)
+  if (open?.layer?.isConnected) { closeActionPanel(); return null; }
+  return openPanel(button, config);
+}
+
+const CANCEL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+/** Cancel, the last choice of a question: a line over it, and it does nothing. */
+export const cancelChoice = (hint = "") => ({ title: "Cancel", hint, icon: CANCEL_ICON, startsGroup: true });
+
+/** A question in the middle of the screen, in the panel (see the top). `choices`: rows as above
+ *  (`action` runs once the panel has closed); `cancel`: false when the choices end the question
+ *  themselves (Move to Portfolio's lone OK). Returns { close, isOpen }. */
+export function askInPanel({ title = "", note = "", choices, cancel = true }) {
+  closeActionPanel();
+  const items = cancel ? [...choices, cancelChoice()] : choices;
+  return openPanel(null, { label: title || "Question", items: () => items, question: { title, note }, middle: true });
 }
 
 export function bindActionPanel(button, config) {

@@ -193,8 +193,6 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-reorder-row.dragging { z-index: 2; transition: none; box-shadow: 0 6px 16px rgba(0, 0, 0, .45); }
 .pf-reorder-name { flex: 1; }
 .pf-handle { display: inline-flex; padding: 4px; cursor: grab; touch-action: none; }
-.pf-move-card { margin: 10px 0 4px; border-radius: 16px; background: rgba(58, 58, 60, .6); border: .8px solid var(--pf-glass-edge); overflow: hidden; text-align: left; }
-.pf-move-empty { font-size: 15px; text-align: center; margin: 10px 8px 4px; }
 
 /* --- Toast (iOS Toast) / "Added to" capsule ------------------------------------------------- */
 .pf-toast {

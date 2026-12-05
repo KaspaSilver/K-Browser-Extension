@@ -2076,11 +2076,13 @@ export async function freshReceive({ reveal = true } = {}) {
     const label = labelFor(await spendingState(account.id), index);
     return { accountId: account.id, address, index, label, revealed: reveal };
   };
-  // Rule 1: the pointer from last time, while it is still untouched - known unused only: an answer
-  // the busy API couldn't give isn't a no (K iOS 1756bbed, K-Desktop 08d6602)
+  // Rule 1: the pointer from last time, while it is still untouched - kept unless it's known used:
+  // an answer the busy API couldn't give moved it on, under a camera pointed at it, and the one
+  // copied was later handed out again (K iOS f5def5c8, audit 2026-12-05 M2; 1756bbed's "known unused
+  // only" undone)
   if (state.receiveIndex != null && !isQuantumIndex(state.receiveIndex)) {
     const address = await addressAt(state.receiveIndex);
-    if ((await addressUsedOrFunded(address)) === false) {
+    if (address && (await addressUsedOrFunded(address)) !== true) {
       if (!(await stillActive())) return null;
       if (reveal) await revealWaitingSlot(account.id, state.receiveIndex);
       return answer(state.receiveIndex, address);

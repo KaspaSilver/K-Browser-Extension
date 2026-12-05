@@ -436,15 +436,19 @@ await check("Buy/Sell History: Select, Select All, Delete after a question; a fi
   assert.equal($("[data-swap-select-delete]").disabled, true);
   await click('[data-swap-select="b"]');
   await click("[data-swap-select-delete]");
-  const alert = () => page.document.querySelector(".alert-backdrop");
-  assert.match(alert().textContent, /Delete this swap\?/);
+  // asked in the panel in the middle (K iOS 4b37172c): Delete, then Cancel
+  const asked = () => page.document.querySelector(".action-layer.at-middle");
+  const answer = (title) => [...asked().querySelectorAll(".action-row")].find((row) => row.textContent.trim() === title);
+  assert.match(asked().textContent, /Delete this swap\?.*This only removes it from your local history/s);
   assert.equal(history().length, 3, "not before it's confirmed");
-  alert().querySelector("[data-cancel]").click();
+  answer("Cancel").click();
+  await settle();
+  assert.equal(asked(), null);
   await click("[data-swap-select-all]");
   await click('[data-swap-select="a"]');
   await click("[data-swap-select-delete]");
-  assert.match(alert().textContent, /Delete 2 Swaps\?/);
-  alert().querySelector("form").onsubmit(makeEvent("submit"));
+  assert.match(asked().textContent, /Delete 2 Swaps\?/);
+  answer("Delete").click();
   await settle();
   assert.deepEqual(history().map((h) => h.id), ["a"]);
   assert.equal(bar()[0], "Select", "done selecting");

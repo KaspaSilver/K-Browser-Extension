@@ -16,7 +16,7 @@
 // Left out on purpose (iOS-only services): Nextcloud import / export, and the home-screen widget.
 
 import "./portfolio.css";
-import { app, esc, render, $, showSheet, showAlert, isTab, onRender, ICONS } from "./ui.js";
+import { app, esc, render, $, showAlert, isTab, onRender, ICONS } from "./ui.js";
 import * as wallet from "./wallet.js";
 import * as dock from "./dock.js";
 import { ext } from "./browser.js";
@@ -26,7 +26,7 @@ import * as core from "./portfolio-core.js";
 import { SF, openPanel, pfToast, bindPullToRefresh, changeBadge, fitText } from "./portfolio-ui.js";
 import { showValueScreen } from "./portfolio-screens.js";
 import { trendCardHtml } from "./trend-card.js";
-import { bindActionPanel } from "./action-panel.js";
+import { bindActionPanel, openActionPanel, askInPanel } from "./action-panel.js";
 import { readSwapHistory } from "./swap-history.js";
 import { portfolioKeysForKaspaTxId } from "./portfolio-swap-keys.js";
 import { swapPortfolioCandidate, SWAP_PORTFOLIO_TEXT } from "./swap-portfolio.js";
@@ -282,7 +282,7 @@ function bindHome() {
     card.onclick = (event) => { if (!event.target.closest("[data-gear]")) select(); };
     card.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); } };
   }
-  for (const gear of app.querySelectorAll("[data-gear]")) gear.onclick = (event) => { event.stopPropagation(); showPortfolioActions(gear.dataset.gear); };
+  for (const gear of app.querySelectorAll("[data-gear]")) gear.onclick = (event) => { event.stopPropagation(); showPortfolioActions(gear.dataset.gear, gear); };
   $("#pf-add-portfolio")?.addEventListener("click", () => showNewPortfolio());
 
   const back = () => showPortfolio();
@@ -454,7 +454,42 @@ function showNewPortfolio({ first = false, onCreated = null } = {}) {
   if (first) input.select();
 }
 
-function showPortfolioActions(portfolioId) {
+/** A portfolio card's gear: Rename, Reorder Portfolios and Delete in the panel beside it (K iOS
+ *  4b37172c PortfolioPickerHeader; a sheet of rows before). The card stays lifted while it's up, and
+ *  while Rename or Reorder is open; Delete asks in the middle. */
+function showPortfolioActions(portfolioId, gear) {
+  const portfolio = core.portfolioById(portfolioId);
+  if (!portfolio) return;
+  const lift = (on) => {
+    view.menuCardId = on ? portfolioId : null;
+    if (!on) app.querySelector(".pf-pcard.menu")?.classList.remove("menu");
+    else app.querySelector(`[data-card="${CSS.escape(portfolioId)}"]`)?.classList.add("menu");
+  };
+  // nothing to reorder with one; the last one can still be deleted (K iOS 5213b7a2)
+  const sole = () => core.portfolios().length <= 1;
+  lift(true);
+  const opened = openActionPanel(gear, {
+    label: portfolio.name, below: "auto",
+    onClose: () => lift(false),
+    items: () => [
+      { title: "Rename", icon: SF.pencil(18), action: () => showPortfolioEditor(portfolioId, "rename") },
+      ...(sole() ? [] : [{ title: "Reorder Portfolios", icon: SF.arrowsUpDown(18), action: () => showPortfolioEditor(portfolioId, "reorder") }]),
+      { title: `Delete '${portfolio.name}'`, icon: SF.trash(18), tint: "danger", action: () => askInPanel({
+        title: `Delete '${portfolio.name}'?`,
+        note: `'${portfolio.name}' and its transactions will be deleted. This can't be undone.`,
+        choices: [{ title: "Delete Portfolio", icon: SF.trash(18), tint: "danger", action: async () => {
+          view.selecting = false;
+          view.selected.clear();
+          await core.deletePortfolio(portfolioId);
+        } }],
+      }) },
+    ],
+  });
+  if (!opened) lift(false);
+}
+
+/** The gear's Rename or Reorder Portfolios, in a sheet of its own; the card stays lifted meanwhile. */
+function showPortfolioEditor(portfolioId, page) {
   const portfolio = core.portfolioById(portfolioId);
   if (!portfolio) return;
   view.menuCardId = portfolioId;
@@ -467,23 +502,7 @@ function showPortfolioActions(portfolioId) {
       app.querySelector(".pf-pcard.menu")?.classList.remove("menu");
     },
   });
-  // nothing to reorder with one; the last one can still be deleted (K iOS 5213b7a2)
-  const sole = () => core.portfolios().length <= 1;
-  const toMenu = () => {
-    panel.setBar({ title: portfolio.name, leading: { label: "Cancel", onClick: () => panel.close() }, trailing: null });
-    panel.setBody(`
-      <div class="form-section">
-        <div class="form-card">
-          <button class="form-row pf-form-button" id="pf-rename">${SF.pencil(18)}<span>Rename</span></button>
-          ${sole() ? "" : `<button class="form-row pf-form-button" id="pf-reorder">${SF.arrowsUpDown(18)}<span>Reorder Portfolios</span></button>`}
-          <button class="form-row pf-form-button pf-destructive-row" id="pf-delete">${SF.trash(18)}<span>Delete '${esc(portfolio.name)}'</span></button>
-        </div>
-      </div>`);
-    panel.body.querySelector("#pf-rename").onclick = toRename;
-    panel.body.querySelector("#pf-reorder")?.addEventListener("click", toReorder);
-    panel.body.querySelector("#pf-delete").onclick = toDelete;
-  };
-  const back = { label: "Back", onClick: () => toMenu() };
+  const cancel = { label: "Cancel", onClick: () => panel.close() };
   const toRename = () => {
     const save = async () => {
       const value = input.value.trim();
@@ -491,7 +510,7 @@ function showPortfolioActions(portfolioId) {
       panel.close();
       await core.renamePortfolio(portfolioId, value);
     };
-    panel.setBar({ title: "Rename", leading: back, trailing: { label: "Save", strong: true, onClick: save } });
+    panel.setBar({ title: "Rename", leading: cancel, trailing: { label: "Save", strong: true, onClick: save } });
     panel.setBody(`
       <div class="form-section">
         <div class="form-card"><div class="form-row"><input class="plain-input" id="pf-rename-input" placeholder="Portfolio Name" maxlength="40" value="${esc(portfolio.name)}" autocomplete="off" /></div></div>
@@ -507,7 +526,7 @@ function showPortfolioActions(portfolioId) {
     draft = core.portfolios().map((p) => p.id);
     panel.setBar({
       title: "Reorder",
-      leading: back,
+      leading: cancel,
       trailing: { label: "Done", strong: true, onClick: async () => { panel.close(); await core.reorderPortfolios(draft); } },
     });
     const paintList = () => {
@@ -533,21 +552,7 @@ function showPortfolioActions(portfolioId) {
     };
     paintList();
   };
-  const toDelete = () => {
-    panel.setBar({ title: "Delete Portfolio", leading: back, trailing: null });
-    panel.setBody(`
-      <div class="form-section">
-        <div class="form-card"><button class="form-row pf-form-button pf-destructive-row" id="pf-confirm-delete">${SF.trash(18)}<span>Delete '${esc(portfolio.name)}'</span></button></div>
-        <div class="form-footer">'${esc(portfolio.name)}' and its transactions will be deleted. This can't be undone.</div>
-      </div>`);
-    panel.body.querySelector("#pf-confirm-delete").onclick = async () => {
-      panel.close();
-      view.selecting = false;
-      view.selected.clear();
-      await core.deletePortfolio(portfolioId);
-    };
-  };
-  toMenu();
+  if (page === "reorder") toReorder(); else toRename();
 }
 
 /** Drag handles on an always-editing list (iOS List .editMode active). */
@@ -636,29 +641,38 @@ async function accountSwapHistory() {
   try { return readSwapHistory((await wallet.cachedAddresses(store.accountId))?.main); } catch { return []; }
 }
 
+const OK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+
+/** Hold a transaction: move it to another portfolio, in the panel in the middle (K iOS 4b37172c; a
+ *  half sheet before). A portfolio that already holds the same on-chain transaction is offered but
+ *  does nothing, and says so under its name; with no other portfolio, the panel only says so. */
 function showMoveSheet(id) {
   const tx = core.findTransaction(id);
   if (!tx) { gestureDone(); return; }
   const others = core.portfolios().filter((p) => p.id !== tx.portfolioId);
   const holding = core.portfolioIdsContaining(tx.sourceTxId || "");
-  const sheet = showSheet({
-    title: "Move to Portfolio",
-    cancel: false,
-    headerHtml: `
-      <div class="pf-move-card"><div class="pf-row static">${rowInnerHtml(tx)}</div></div>
-      ${others.length ? "" : '<p class="muted pf-move-empty">Create another portfolio first, then you can move transactions into it.</p>'}`,
-    rows: others.map((p) => ({
-      label: p.name,
-      subtitle: holding.has(p.id) ? "Already has this transaction." : "Move this transaction here.",
-      icon: SF.folder(18),
-      disabled: holding.has(p.id),
-      onClick: async () => {
-        await core.moveTransaction(id, p.id);
-        pfToast(`Moved to ${p.name}.`);
-      },
-    })),
-  });
-  sheet.element.classList.add("pf-sheet");
+  if (!others.length) {
+    askInPanel({
+      title: "Move to Portfolio",
+      note: "Create another portfolio first, then you can move transactions into it.",
+      cancel: false,
+      choices: [{ title: "OK", icon: OK_ICON }],
+    });
+  } else {
+    askInPanel({
+      title: "Move to Portfolio",
+      choices: others.map((p) => ({
+        title: p.name,
+        hint: holding.has(p.id) ? "Already has this transaction." : "Move this transaction here.",
+        icon: SF.folder(18),
+        disabled: holding.has(p.id),
+        action: async () => {
+          await core.moveTransaction(id, p.id);
+          pfToast(`Moved to ${p.name}.`);
+        },
+      })),
+    });
+  }
   gestureDone();
 }
 

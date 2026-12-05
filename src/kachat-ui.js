@@ -82,38 +82,3 @@ export function openPanel({ title, leading = null, trailing = null, body, onMoun
   };
 }
 
-/**
- * A half sheet of square tiles, three to a row - an icon over a short title (iOS ActionSheetTiles
- * / ActionSheetRow; the row's subtitle is the tile's tooltip, iOS's VoiceOver hint).
- *   tiles: [{ title, subtitle, icon, tint: "danger"|null, disabled, onClick }]
- * Picking a tile closes the sheet first, then runs it.
- */
-export function showTileSheet({ title, note = "", tiles }) {
-  document.querySelector(".tile-sheet-backdrop")?.remove();
-  const backdrop = document.createElement("div");
-  backdrop.className = "sheet-backdrop tile-sheet-backdrop";
-  backdrop.innerHTML = `
-    <div class="sheet tile-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-      <div class="sheet-grabber"></div>
-      <div class="tile-sheet-head"><div class="strong">${esc(title)}</div>${note ? `<div class="muted tiny">${esc(note)}</div>` : ""}</div>
-      <div class="tiles">
-        ${tiles.map((t, i) => `
-          <button class="tile ${t.tint === "danger" ? "tile-danger" : ""}" data-tile="${i}" title="${esc(t.subtitle || "")}" aria-label="${esc(t.title)}" ${t.disabled ? "disabled" : ""}>
-            <span class="tile-icon">${t.icon}</span>
-            <span class="tile-title">${esc(t.title)}</span>
-          </button>`).join("")}
-      </div>
-    </div>`;
-  const close = () => { backdrop.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = (event) => { if (event.key === "Escape") close(); };
-  document.addEventListener("keydown", onKey);
-  backdrop.addEventListener("click", (event) => {
-    if (event.target === backdrop) return close();
-    const tile = event.target.closest("[data-tile]");
-    if (!tile || tile.disabled) return;
-    close();
-    tiles[Number(tile.dataset.tile)]?.onClick?.();
-  });
-  document.body.appendChild(backdrop);
-  return { close };
-}

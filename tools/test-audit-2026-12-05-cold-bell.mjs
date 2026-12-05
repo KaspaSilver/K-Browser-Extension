@@ -45,6 +45,7 @@ globalThis.fetch = async (url) => {
 const stubs = {
   "./ui.js": "export const esc = String; export const showSheet = () => {};",
   "./kachat-ui.js": "export const SYMBOLS = {}; export const openPanel = () => {};",
+  "./action-panel.js": "export const askInPanel = () => {};",
   "./net.js": 'export const NETWORK = "mainnet"; export const KAS_UNIT = "KAS"; export const reencodeAddress = (a) => a;',
   "./log.js": "export const logWarn = () => {};",
   "./swipe-hide.js": "export const bindSwipeToHide = () => ({});",

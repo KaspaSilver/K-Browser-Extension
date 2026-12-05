@@ -69,3 +69,5 @@ export function withAddressSwitch(muted, address, on) {
 /** How many of an address's newest transactions a receipt look reads (K iOS 01f71184 audit B6,
  *  K-Desktop 14489c5 CATCH_UP_TX_COUNT: 3, not 10). */
 export const CATCH_UP_TX_COUNT = 3;
+/** ...and up to this many when all of those are newer than the last look (K iOS f5def5c8). */
+export const CATCH_UP_DEEPER_COUNT = 10;
