@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as engine from "../shared/engine/transactions.js";
+import { isRpcConnectionError } from "../shared/engine/rpc.js";
 import * as quantum from "../shared/engine/quantum.js";
 import { checkedUtxoAnswer } from "../shared/engine/amounts.js";
 import { calculateMass, calculateFee, MIN_RELAY_FEE_PER_GRAM } from "../shared/ui/kspt.js";
@@ -44,19 +45,27 @@ const socketDropped = () => new Error("WebSocket disconnected");
 const channelError = () => new Error("RPC: channel receive error");
 const rejected = () => new Error("transaction rejected: fee is below the minimum");
 const timedOut = () => new Error("RPC request timed out");
+// a socket wording the engine's own patterns still miss (since K-Desktop abafd48 it reads
+// "disconnect" and "channel … error" as a lost answer itself): the extension's fallback still matters
+const peerClosed = () => new Error("RPC client is closed by the peer");
 
 // --- D1: which errors are a dropped socket ----------------------------------------------------------------
 
 await check("D1: a dropped socket the engine's patterns miss is a socket failure; a node's answer or a known connection error isn't", () => {
-  for (const error of [socketDropped(), channelError(), "WebSocket disconnected", new Error("rpc client is closed by the peer")]) {
+  // the engine reads these as a lost answer itself now (K-Desktop abafd48): nothing for the fallback to do
+  for (const error of [socketDropped(), channelError()]) {
+    assert.equal(isRpcConnectionError(error), true, error.message);
+    assert.equal(isSocketFailure(error), false, error.message);
+  }
+  for (const error of [peerClosed(), "RPC client is closed by the peer"]) {
     assert.equal(isSocketFailure(error), true, String(error?.message || error));
   }
-  for (const error of [rejected(), timedOut(), new Error("WebSocket is not connected"), new Error("Connection lost: WebSocket disconnected"),
+  for (const error of [rejected(), timedOut(), new Error("WebSocket is not connected"), new Error("Connection lost: RPC client is closed by the peer"),
     new Error("RPC Server (remote error) -> Rejected transaction ab: websocket peer said no"), new Error("Insufficient funds")]) {
     assert.equal(isSocketFailure(error), false, error.message);
   }
   // the proxied submit's rewording is unchanged
-  assert.match(asConnectionLoss(socketDropped()).message, /^Connection lost: WebSocket disconnected$/);
+  assert.match(asConnectionLoss(peerClosed()).message, /^Connection lost: RPC client is closed by the peer$/);
   assert.equal(asConnectionLoss(rejected()).message, rejected().message);
 });
 
@@ -76,8 +85,8 @@ await check("D1: the broadcast wrapper tells a socket lost under the engine's su
   const label = { label: "Transaction broadcast" };
   // the dropped socket, then nothing else: the outcome is lost
   let guard = rejectionAwareRpc(async (fn) => fn({}));
-  await guard.withRpc(async () => { throw socketDropped(); }, label).catch(() => {});
-  assert.equal(guard.lostSocketUnder(socketDropped()), true);
+  await guard.withRpc(async () => { throw peerClosed(); }, label).catch(() => {});
+  assert.equal(guard.lostSocketUnder(peerClosed()), true);
   // an orphan answer after it (the engine's resubmit) still says nothing about the first submit
   await guard.withRpc(async () => { throw new Error("transaction is an orphan where orphan is disallowed"); }, label).catch(() => {});
   assert.equal(guard.lostSocketUnder(new Error("transaction is an orphan where orphan is disallowed")), true);
@@ -86,15 +95,15 @@ await check("D1: the broadcast wrapper tells a socket lost under the engine's su
   assert.equal(guard.lostSocketUnder(rejected()), false);
   // an unknown outcome is one already
   guard = rejectionAwareRpc(async (fn) => fn({}));
-  await guard.withRpc(async () => { throw socketDropped(); }, label).catch(() => {});
+  await guard.withRpc(async () => { throw peerClosed(); }, label).catch(() => {});
   assert.equal(guard.lostSocketUnder(Object.assign(new Error("x"), { code: SEND_OUTCOME_UNKNOWN })), false);
   // a broadcast a node took starts the next afresh (a chain's next transaction)
   await guard.withRpc(async () => "ok", label);
-  assert.equal(guard.lostSocketUnder(socketDropped()), false);
+  assert.equal(guard.lostSocketUnder(peerClosed()), false);
   // a socket that dropped on a lookup or a UTXO fetch (no broadcast) is nothing of the kind
   guard = rejectionAwareRpc(async (fn) => fn({}));
-  await guard.withRpc(async () => { throw socketDropped(); }, { label: "Send UTXO fetch" }).catch(() => {});
-  assert.equal(guard.lostSocketUnder(socketDropped()), false);
+  await guard.withRpc(async () => { throw peerClosed(); }, { label: "Send UTXO fetch" }).catch(() => {});
+  assert.equal(guard.lostSocketUnder(peerClosed()), false);
   assert.equal(guard.broadcastTried(), false);
 });
 
@@ -153,7 +162,7 @@ await check("D1: a normal send whose socket drops under the module's own submit 
   assert.equal(error.message, SEND_OUTCOME_UNKNOWN_MESSAGE);
   assert.equal(error.txid, String(node.submitted[0].id));
   assert.equal(error.broadcastTried, true);
-  assert.match(String(error.cause?.message), /WebSocket disconnected/);
+  // the engine's own lost answer now (K-Desktop abafd48), or the extension's fallback: either way "Not confirmed"
   // nothing held (a resend builds on the same coins), and they lead the next pick
   assert.deepEqual(spent, []);
   const inputs = [...node.submitted[0].inputs].map((i) => `${i.previousOutpoint.transactionId}:${i.previousOutpoint.index}`);
@@ -167,6 +176,22 @@ await check("D1: a normal send whose socket drops under the module's own submit 
   }).catch((e) => e);
   assert.notEqual(before.code, SEND_OUTCOME_UNKNOWN);
   assert.equal(before.broadcastTried, false);
+});
+
+await check("D1: a socket wording the engine still misses, under the module's own submit, is 'Not confirmed' too (the fallback)", async () => {
+  const list = [coin(11, 1e8), coin(12, 2e8), coin(13, 3e8)];
+  const node = pretendNode(list, () => { throw peerClosed(); });
+  let unknown = null;
+  const error = await watchedSend({
+    kaspa, withRpc: walletWithRpc(node), onUnknown: (keys) => { unknown = keys; },
+    start: (e) => engine.sendKaspa({ ...e, rpc: node, privateKey: KEY, sourceAddress: SOURCE, destinationAddress: DEST, amountKas: "1.5", escalateOrphan: false }),
+  }).catch((e) => e);
+  // wallet.js's withRpc reconnects once on a closed socket, so the same transaction may go twice
+  assert.ok(node.submitted.length >= 1, "it did reach the node");
+  assert.equal(new Set(node.submitted.map((t) => String(t.id))).size, 1, "only ever the one transaction");
+  assert.equal(error.code, SEND_OUTCOME_UNKNOWN);
+  assert.match(String(error.cause?.message), /RPC client is closed by the peer/, "the extension's fallback made it");
+  assert.ok(unknown?.length, "its coins lead the next pick");
 });
 
 await check("D1: a node's verdict stays a plain failure, and a send the node took is sent", async () => {
