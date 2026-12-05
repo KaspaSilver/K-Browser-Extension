@@ -15,7 +15,7 @@ import { settings } from "./ui.js";
 import {
   fetchKasPrice, peekKasPrice, fetchKasPriceHistory, peekKasPriceHistory, fetchKasMarketStats,
   baseDaysFor, cutPoints, yearToDateDays, CHART_PAIRS, fetchMarketPairHistory, dividePoints,
-  resolveDailyPrices, resolveDailyPriceSingle, peekDailyPrices, utcDayKey, PRICE_REQUEST_SPACING_MS,
+  resolveDailyPrices, resolveDailyPriceSingle, peekDailyPrices, utcDayKey, PRICE_REQUEST_SPACING_MS, isBeyondPriceHistory,
 } from "../shared/engine/prices.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
 import { transactionBelongsInHistory } from "../shared/engine/sync.js";
@@ -1414,7 +1414,12 @@ function feeSompiOf(tx, address) {
 // Portfolio visit doesn't start the four passes over for them and use up the rate limit (audit
 // 2026-12-05 P3). Their rows keep the marker; a new page tries them again.
 const givenUpDays = new Set();
-const givenUp = (t, cur = store.currency) => givenUpDays.has(`${cur}:${utcDayKey(t.timestamp)}`);
+// a day past what the keyless API keeps (K-Desktop 8b1b75c isBeyondPriceHistory) isn't even tried,
+// unless a price for it is cached already
+const givenUp = (t, cur = store.currency) => {
+  const day = utcDayKey(t.timestamp);
+  return givenUpDays.has(`${cur}:${day}`) || (isBeyondPriceHistory(day) && peekDailyPrices([day], cur)[day] === undefined);
+};
 
 /** Rows waiting on their price, but for the given-up days; a value typed in over the marker is kept,
  *  never overwritten (audit 2026-12-05 P9). */

@@ -33,7 +33,7 @@ import {
 import { paramsExpiresSoonMs, paramsRegisterCost, pinnedRegisterPrices, pinnedRenewPrices } from "../shared/engine/kachat-names/manifest.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
 import { Status, Profile, SocialKind, SocialPlatform, SocialSource } from "../shared/engine/kachat-names/registry-state.js";
-import { normalize, unhex, unhex32, p2pkScript, bytesEqual, yearMs, tier, Failure } from "../shared/engine/kachat-names/codec.js";
+import { normalize, unhex32, p2pkScript, bytesEqual, yearMs, tier, Failure } from "../shared/engine/kachat-names/codec.js";
 import { isRegistryUpgrading, registryUpgradingMessage } from "../shared/engine/kachat-names/service.js";
 import { answersAreCurrent, mayAutoWithdraw } from "./kachat-resolve.js";
 import { scanQr } from "./camera.js";
@@ -784,25 +784,11 @@ function registrationCardHtml(r) {
 
 /** A failed claim whose commit was never seen on the chain, nor anything sent after it (a register,
  *  reclaim or cancel needs a commit that landed): none of the person's KAS left with it, so it can
- *  be removed (audit 2026-12-05 U3). `commitStillHeld` checks the network again before it goes. */
+ *  be removed (audit 2026-12-05 U3). The engine's removeUnlandedClaim (K-Desktop 8b1b75c) asks the
+ *  network again and removes it only once a node says for certain no send of it is anywhere. */
 export function commitNeverLanded(r) {
   return r?.stage === Stage.failed && r.commitDaa == null && !r.registerTxId && !r.registerTxIds?.length
     && !r.reclaimTxId && !r.cancelTxId;
-}
-
-/** Throws (a sentence to show) unless the node holds no output at `r`'s commit script and no mempool
- *  holds any send of the commit: a commit that lands after its record (and salt) is gone could
- *  never be cancelled (audit 2026-12-05 U3). */
-async function commitStillHeld(rt, r) {
-  let live;
-  try { live = await rt.service.liveUtxos(unhex(r.commitScript)); } catch { live = null; }
-  if (live == null) throw new Error("The network can't be checked right now. Try again in a moment.");
-  if (live.length) throw new Error("The commit is on the chain now. Cancel Commit gets its KAS back.");
-  // the engine's own check (actions.js _commitStillPending); it has no public one yet
-  if (typeof rt.actions._inMempool !== "function") throw new Error("The network can't be checked right now. Try again in a moment.");
-  for (const tx of (r.commitTxIds?.length ? r.commitTxIds : [r.commitTxId])) {
-    if (await rt.actions._inMempool(tx)) throw new Error("The commit is still waiting for a block. Try again in a few minutes.");
-  }
 }
 
 /** The finished registration (or cancelled commit) as the done sheet shows it, or null. */
@@ -971,9 +957,10 @@ function bindRegistrationCards(container) {
         const rt = await runtime();
         // the record as it is now: the driver may have seen the commit since this card was drawn
         const r = rt.actions.pending.find((x) => x.id === id);
-        if (r && commitNeverLanded(r)) {
-          await commitStillHeld(rt, r);
-          rt.actions.dismiss(id);
+        // only when a node says for certain the commit isn't on chain or in its mempool: a commit
+        // still on its way is never forgotten with its salt
+        if (r && commitNeverLanded(r) && !(await rt.actions.removeUnlandedClaim(id))) {
+          throw new Error("K couldn't confirm the commit never reached the chain. Try again in a few minutes.");
         }
       } catch (error) { cardErrors.set(id, errorText(error)); }
       cardWorking.delete(id);
@@ -1725,7 +1712,8 @@ function openTxSheet({
       // ...at exactly the rate it was built at, never a bigger network fee (iOS 7e2b6cd, IOS-061)
       const maxNetworkFee = typeof plan.networkFee === "bigint" ? plan.networkFee : null;
       const actions = (await runtimeFor(payer)).actions;
-      const id = await actions.perform(op, { maxPrice, fee, exactFeerate: state.planFeerate ?? null, maxNetworkFee });
+      // the engine refuses too if another account is signed in by the time it signs (K-Desktop 8b1b75c)
+      const id = await actions.perform(op, { maxPrice, fee, exactFeerate: state.planFeerate ?? null, maxNetworkFee, wallet: payer });
       state.txId = id;
       state.sending = false;
       try { onDone(id); } catch { /* the screen still shows it */ }
@@ -2001,7 +1989,7 @@ function openClaimSheet(target) {
       if (!answersAreCurrent(rt.registry)) throw new Error("The registry can't be checked right now. Try again in a moment.");
       // the refresh can take seconds: the account is checked again just before the commit is signed
       await runtimeFor(payer);
-      commitTxId = await rt.actions.startRegistration({ name: target.name, years: BigInt(q.years), maxPrice: q.price, feeTier: tier });
+      commitTxId = await rt.actions.startRegistration({ name: target.name, years: BigInt(q.years), maxPrice: q.price, feeTier: tier, wallet: payer });
     } catch (error) {
       fail(errorText(error));
       return;

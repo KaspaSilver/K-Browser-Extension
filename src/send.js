@@ -142,8 +142,12 @@ export function showSend(opts) {
   const coinsHeld = () => wallet.heldCoinCount(opts.fromAddress) > 0;
   const tierMultiplier = () => FEE_TIERS.find((t) => t.id === state.tier)?.multiplier || 1;
   const totalFeeKas = () => {
-    if (state.customFeeKas != null) return state.customFeeKas;
-    return state.base ? state.base.policyKas * tierMultiplier() : null;
+    // a quantum-safe source's change too small to stand is paid once as part of the fee, whatever
+    // the speed: a faster one only raises it when the network's fee times the speed is more
+    // (K-Desktop 8b1b75c sendKaspaTotalFeeKas; audit 2026-12-05 D5: Fast asked amount + 2 x the rest)
+    const least = state.base ? state.base.policyKas + (Number(state.base.foldedKas) || 0) : null;
+    if (state.customFeeKas != null) return least == null ? state.customFeeKas : Math.max(state.customFeeKas, least);
+    return state.base ? Math.max(state.base.policyKas * tierMultiplier(), least) : null;
   };
   const kasNumberToSompi = (kas) => wallet.kasToSompi(kas.toFixed(8));
   const totalFeeSompi = () => { const fee = totalFeeKas(); return fee == null ? null : kasNumberToSompi(fee); };
@@ -162,7 +166,7 @@ export function showSend(opts) {
    *  what the send said it now costs, else the estimate at this speed. */
   const shownFeeSompi = () => (state.maxMode && state.maxPin && !opts.compound ? state.maxPin.feeSompi : risenFeeSompi() ?? totalFeeSompi());
   /** The Normal fee for these coins: the network minimum the fee editor holds to. */
-  const normalFeeSompi = () => (state.base ? kasNumberToSompi(state.base.policyKas) : null);
+  const normalFeeSompi = () => (state.base ? kasNumberToSompi(state.base.policyKas + (Number(state.base.foldedKas) || 0)) : null);
   const amountSompi = () => wallet.kasToSompi(state.amountText);
   const selectedOutpoints = () => (state.selected ? [...state.selected] : null);
   const price = () => state.price?.price || 0;

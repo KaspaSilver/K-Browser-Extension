@@ -32,6 +32,22 @@ check("S2: a Swap deposit's send asks the saved order again right before it send
   assert.match(swaps, /beforeSend: async \(\) => \{\n\s+const saved = readSwapHistory\(main\)\.find\(\(x\) => x\.id === id\);\n\s+return !saved \|\| saved\.kasSendTxId \|\| saved\.kasSendUnconfirmed \?/);
 });
 
+check("D5: a quantum-safe send's folded change is paid once, whatever the speed (K-Desktop 8b1b75c)", () => {
+  const send = read("src/send.js");
+  assert.match(send, /const least = state\.base \? state\.base\.policyKas \+ \(Number\(state\.base\.foldedKas\) \|\| 0\) : null;/);
+  assert.match(send, /return state\.base \? Math\.max\(state\.base\.policyKas \* tierMultiplier\(\), least\) : null;/);
+  assert.match(read("src/wallet.js"), /foldedKas: Number\(detail\.foldedChangeKas\) \|\| 0 \};/);
+  // the rule, worked through: Normal 0.0002 with 0.0013 folded pays 0.0015 at Normal and at Fast (2x)
+  const total = (policy, folded, mult) => Math.max(policy * mult, policy + folded);
+  assert.equal(total(0.0002, 0.0013, 1).toFixed(8), "0.00150000");
+  assert.equal(total(0.0002, 0.0013, 2).toFixed(8), "0.00150000");
+  assert.equal(total(0.0002, 0, 5).toFixed(8), "0.00100000", "nothing folded: the speed as before");
+});
+
+check("P3: a day past the keyless price history isn't even tried by the backfill", () => {
+  assert.match(read("src/portfolio-core.js"), /return givenUpDays\.has\(`\$\{cur\}:\$\{day\}`\) \|\| \(isBeyondPriceHistory\(day\) && peekDailyPrices\(\[day\], cur\)\[day\] === undefined\);/);
+});
+
 if (failures.length) {
   console.error(`\n${failures.length} failed:\n${failures.join("\n\n")}`);
   process.exit(1);

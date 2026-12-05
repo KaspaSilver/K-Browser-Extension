@@ -151,14 +151,13 @@ await check("U3: Remove is offered only for a failed claim whose commit never la
   const card = between(live, "else if (r.stage === Stage.failed) {", "</div>`;");
   assert.match(card, /commitNeverLanded\(r\)\s*\? `<button[^`]*data-reg-remove=/);
 });
-await check("U3: Remove checks the network again, then drops the record through the engine", () => {
-  const held = between(live, "async function commitStillHeld(rt, r) {", "\n}\n");
-  assert.match(held, /rt\.service\.liveUtxos\(unhex\(r\.commitScript\)\)/);
-  assert.match(held, /if \(live\.length\) throw/);
-  assert.match(held, /rt\.actions\._inMempool\(tx\)/);
+await check("U3: Remove goes through the engine's removeUnlandedClaim, which asks the network for certain first", () => {
   const bind = between(live, 'container.querySelectorAll("[data-reg-remove]")', "\n  }\n");
-  assert.match(bind, /if \(r && commitNeverLanded\(r\)\) \{\s*await commitStillHeld\(rt, r\);\s*rt\.actions\.dismiss\(id\);/);
-  assert.doesNotMatch(bind, /localStorage/);
+  assert.match(bind, /if \(r && commitNeverLanded\(r\) && !\(await rt\.actions\.removeUnlandedClaim\(id\)\)\) \{\s*throw new Error\(/);
+  assert.doesNotMatch(bind, /localStorage|actions\.dismiss|_inMempool/);
+  // the engine's own rule (K-Desktop 8b1b75c): failed only, the commit gone, every send of it a definite "not in the mempool"
+  const engine = read("shared/engine/kachat-names/actions.js");
+  assert.match(engine, /async removeUnlandedClaim\(p\) \{[\s\S]*if \(found\.kind !== "gone"\) return false;[\s\S]*if \(\(await this\._inMempoolAnswer\(tx\)\) !== false\) return false;/);
 });
 
 // --- U4 ------------------------------------------------------------------------------------
@@ -169,10 +168,10 @@ await check("U4: the account confirmed is the one that signs", () => {
   assert.match(helper, /if \(!payer \|\| rt\?\.engine\?\.address !== payer\) throw new Error\(ACCOUNT_CHANGED\)/);
   const claim = between(live, "  async function start() {", "\n  }\n");
   assert.ok(claim.indexOf("const payer = kachatBoundAddress();") < claim.indexOf("confirmPassword()"));
-  assert.match(claim, /await rt\.registry\.refresh\(\);[\s\S]*await runtimeFor\(payer\);\s*commitTxId = await rt\.actions\.startRegistration/);
+  assert.match(claim, /await rt\.registry\.refresh\(\);[\s\S]*await runtimeFor\(payer\);\s*commitTxId = await rt\.actions\.startRegistration\(\{[^}]*wallet: payer \}\)/);
   const send = between(live, "  async function confirm() {", "\n  }\n");
   assert.ok(send.indexOf("const payer = kachatBoundAddress();") < send.indexOf("confirmPassword()"));
-  assert.match(send, /const actions = \(await runtimeFor\(payer\)\)\.actions;\s*const id = await actions\.perform\(/);
+  assert.match(send, /const actions = \(await runtimeFor\(payer\)\)\.actions;\s*(\/\/[^\n]*\n\s*)*const id = await actions\.perform\([^)]*wallet: payer \}\)/);
   const profile = between(live, "  async function save() {", "\n  }\n");
   assert.match(profile, /await runtimeFor\(payer, kachatProfiles\)\)\.actions\.saveProfile/);
 });

@@ -871,7 +871,9 @@ export async function estimateFee({ address, source = null, destination = null, 
   // nothing left to estimate with because the last send holds it: say so, not "no coins"
   if (!detail && heldCoinCount(address)) throw new Error(HELD_COINS_MESSAGE);
   if (!detail) return null;
-  return { policyKas: Number(detail.policyFeeKas), sdkBaseKas: Number(detail.sdkFeeKas), coinsLeftBehind: Number(detail.coinsLeftBehind) || 0 };
+  // `foldedKas`: a quantum-safe source's change too small to stand, paid once as part of the fee
+  // whatever the speed (K-Desktop 8b1b75c, audit 2026-12-05 D5)
+  return { policyKas: Number(detail.policyFeeKas), sdkBaseKas: Number(detail.sdkFeeKas), coinsLeftBehind: Number(detail.coinsLeftBehind) || 0, foldedKas: Number(detail.foldedChangeKas) || 0 };
 }
 
 /** Where a send from `source` puts its change (spending-replace.js), as send() decides it. */
