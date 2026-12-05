@@ -22,20 +22,20 @@ import { transactionBelongsInHistory } from "../shared/engine/sync.js";
 import { csvTextBack, csvRowMatcher } from "./csv-text.js";
 import { kaspaTxIdsHeldAsSwaps } from "./portfolio-swap-keys.js";
 import {
-  PRICE_PENDING_NOTE, isPricePending, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH,
+  PRICE_PENDING_NOTE, isPricePending, importedNote, settledNote, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH,
   displayedFiat, percentFixed, bitcoinText, moneyText, priceText, compactMoneyText, portfolioFiatCurrency, rowCurrencyOf, stampFiatCurrency, rowIdOf, newUuid,
   computeSummary, computeRealizedPL, computeFeeSummary, csvExportText, csvHeaderCurrency, CSV_CURRENCY_COLUMN, isAppCurrency,
 } from "./portfolio-currency.js";
 
 export { yearToDateDays, CHART_PAIRS, utcDayKey };
-export { PRICE_PENDING_NOTE, isPricePending, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH, computeSummary, computeRealizedPL, percentFixed };
+export { PRICE_PENDING_NOTE, isPricePending, importedNote, settledNote, MIXED_CURRENCY_NOTE, MIXED_CURRENCY_DASH, computeSummary, computeRealizedPL, percentFixed };
 
 export const MAX_PORTFOLIOS = 5;
 export const MASKED = "••••••";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const HIDDEN_KEY = "kachat.portfolio.valuesHidden";   // iOS kachat_portfolio_values_hidden
-const PAIR_KEY = "kachat.portfolio.chartPair";        // iOS kachat_chart_pair (absent = bitcoin, "" = none)
+const PAIR_KEY = "kachat.portfolio.chartPair";        // iOS kachat_chart_pair: the pair last picked (bitcoin to start with)
 // Per network, as iOS keys portfolios by the network's address (net.js netKey).
 const storeKey = (accountId) => netKey(`kachat.portfolios.${accountId}`);
 /** The fee records, beside the ledger (iOS kachat_portfolio_fees_<wallet>). */
@@ -127,12 +127,14 @@ export async function loadStore() {
   const hidden = await getLocal(HIDDEN_KEY);
   store.valuesHidden = hidden === true;
   const pair = await getLocal(PAIR_KEY);
-  store.chartPair = pair === undefined || pair === null ? "bitcoin" : (CHART_PAIRS[pair] ? pair : null);
+  // always one: "none" was the gear's, which went (K iOS 7e0a520b)
+  store.chartPair = CHART_PAIRS[pair] ? pair : "bitcoin";
   if (!store.data.portfolios.length && !hasSavedList) {
     store.data.portfolios.push(newPortfolio(SEED_NAME, 0));
     await save();
   }
   if (!store.data.portfolios.some((p) => p.id === store.data.activeId)) store.data.activeId = store.data.portfolios[0]?.id ?? null;
+  if (hasSavedList) await fillTransactionIdNotesOnce(accountId);
   store.loaded = true;
   if (currencyChanged) onCurrencyChanged();
   if (accountChanged) {
@@ -140,6 +142,24 @@ export async function loadStore() {
     startPriceBackfillIfNeeded();
   }
   return { accountChanged, currencyChanged };
+}
+
+/** Entries imported from an address before their note held the transaction ID get it, once per
+ *  account (K iOS bbb15042 fillTransactionIdNotesOnce, K-Desktop c40ee43): only where the note is
+ *  empty, or still the price marker. */
+const txidNotesKey = (accountId) => netKey(`kachat.portfolioTxidNotes.${accountId}`);
+async function fillTransactionIdNotesOnce(accountId) {
+  if (await getLocal(txidNotesKey(accountId))) return;
+  let changed = false;
+  for (const p of store.data.portfolios) {
+    for (const tx of p.transactions) {
+      if (!tx.sourceAddress || !/^[0-9a-f]{64}$/i.test(String(tx.sourceTxId || "")) || settledNote(tx.notes)) continue;
+      tx.notes = importedNote(tx.sourceTxId, isPricePending(tx.notes));
+      changed = true;
+    }
+  }
+  if (changed) await save();
+  await setLocal(txidNotesKey(accountId), true);
 }
 
 /** The name a first portfolio starts with. */
@@ -312,7 +332,7 @@ export async function addTransaction({
   const tx = {
     id: uuid(), type: normalType(type), amountSompi, fiatValue: pricePending ? 0 : Number(fiatValue) || 0,
     fiatCurrency: (!pricePending && portfolioFiatCurrency(fiatCurrency)) || store.currency,
-    timestamp: Number(timestamp) || Date.now(), notes: pricePending ? PRICE_PENDING_NOTE : notes || null, portfolioId: portfolio.id,
+    timestamp: Number(timestamp) || Date.now(), notes: importedNote(notes, pricePending), portfolioId: portfolio.id,
   };
   if (sourceAddress) tx.sourceAddress = sourceAddress;
   if (sourceTxId) tx.sourceTxId = sourceTxId;
@@ -339,7 +359,8 @@ export async function updateTransaction(id, { type, amountKas, fiatValue, fiatCu
       id, type: normalType(type), amountSompi, fiatValue: Number(fiatValue) || 0,
       // typed in the row's own currency (K e0ecf6ec PortfolioTransactionEditor.currency)
       fiatCurrency: portfolioFiatCurrency(fiatCurrency) || rowCurrencyOf(previous, store.currency),
-      timestamp: Number(timestamp) || Date.now(), notes: notes || null, portfolioId: p.id,
+      // priced now: the marker goes, the transaction ID before it stays (K iOS bbb15042)
+      timestamp: Number(timestamp) || Date.now(), notes: (Number(fiatValue) > 0 && isPricePending(notes) ? settledNote(notes) : notes) || null, portfolioId: p.id,
     };
     if (previous.sourceAddress) p.transactions[index].sourceAddress = previous.sourceAddress;
     if (previous.sourceTxId) p.transactions[index].sourceTxId = previous.sourceTxId;
@@ -426,8 +447,12 @@ export function feeKas(value) {
 export function rangeChange(points) {
   if (!points || points.length < 2) return null;
   const first = points[0][1];
-  const amount = points[points.length - 1][1] - first;
-  return { amount, percent: first === 0 ? 0 : (amount / first) * 100 };
+  const last = points[points.length - 1][1];
+  // from nothing there is no percentage: "0.00%" with an up arrow said nothing had changed (K iOS
+  // 345a03c3, audit 2026-12-03 L19; K-Desktop 48c3a4f)
+  if (!Number.isFinite(first) || !Number.isFinite(last) || !(first > 0)) return null;
+  const amount = last - first;
+  return { amount, percent: (amount / first) * 100 };
 }
 
 /** The last point vs the last point at least 24h before it; null without such a point. */
@@ -436,9 +461,10 @@ export function todayChangeOf(points) {
   const [latestTs, latest] = points[points.length - 1];
   let base = null;
   for (const point of points) { if (point[0] <= latestTs - 86_400_000) base = point; else break; }
-  if (!base) return null;
+  // from nothing there is no percentage (L19)
+  if (!base || !(base[1] > 0)) return null;
   const amount = latest - base[1];
-  return { amount, percent: base[1] === 0 ? 0 : (amount / base[1]) * 100 };
+  return { amount, percent: (amount / base[1]) * 100 };
 }
 
 /** Caps a series at 288 points: 144 buckets keeping each one's min and max, plus the true ends. */
@@ -863,10 +889,10 @@ export function setRangeDays(days) {
 
 // --- chart pair flip --------------------------------------------------------------------------
 
-/** What a flip shows: bitcoin (USD when the app counts in bitcoin), or VOO / gold / silver. */
+/** What a flip shows: the pair last picked in Compare Against - bitcoin (USD when the app counts in
+ *  bitcoin), or VOO / gold / silver. */
 export function alternateUnit() {
-  const pair = store.chartPair;
-  if (!pair) return null;
+  const pair = CHART_PAIRS[store.chartPair] ? store.chartPair : "bitcoin";
   if (pair === "bitcoin") return { kind: "currency", code: store.currency === "btc" ? "usd" : "btc" };
   return { kind: "pair", pair };
 }
@@ -894,11 +920,20 @@ export function flipChart() {
   emit("pair");
 }
 
-export async function setChartPair(pair) {
-  store.chartPair = pair && CHART_PAIRS[pair] ? pair : null;
-  await setLocal(PAIR_KEY, store.chartPair || "");
-  market.flipped = false;
-  market.altPrice = null;
+/** Picked in Compare Against (K iOS 7e0a520b PortfolioViewModel.showChart(in:)): the chart in that
+ *  pair, remembered for the number's flip, or null for the app's own currency. */
+export async function showChartIn(pair) {
+  if (!pair || !CHART_PAIRS[pair]) {
+    if (market.flipped) { market.flipped = false; emit("pair"); }
+    return;
+  }
+  if (pair !== store.chartPair) {
+    store.chartPair = pair;
+    market.altPrice = null;
+    await setLocal(PAIR_KEY, pair);
+  }
+  market.flipped = true;
+  ensureAltSeries();
   emit("pair");
 }
 
@@ -961,6 +996,8 @@ export function todayChangeFor(portfolioId) {
  *  at least two points remain. */
 function activeValueHistory(prices) {
   const txs = scopedTransactions();
+  // none with nothing bought yet: not a flat line of zeros (K iOS 345a03c3, K-Desktop 48c3a4f)
+  if (!txs.length) return [];
   const points = valueHistory(txs, prices);
   if (market.rangeDays !== 0 || !txs.length) return points;
   const first = txs.reduce((earliest, t) => Math.min(earliest, t.timestamp), Infinity) - 86_400_000;
@@ -1185,13 +1222,18 @@ function restBase() {
   return String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
 }
 
-/** Up to 500 transactions, 50 a page; a failing page retries the same offset (0/1/3/8 s), then
- *  the import goes ahead with what it has, marked incomplete. */
+/** The whole history, up to 10,000 transactions, 200 a page (K iOS 7d1617b9, audit 2026-12-04 L18:
+ *  it stopped at the newest 500 and called that all of it); a failing page retries the same offset
+ *  (0/1/3/8 s), then the import goes ahead with what it has, marked incomplete. */
+const IMPORT_MAX_TRANSACTIONS = 10_000;
+const IMPORT_PAGE_SIZE = 200;
+/** More Kaspa than there is: a server's nonsense, not a ledger row (audit 2026-12-04 L19). */
+const IMPOSSIBLE_SOMPI = 3_000_000_000_000_000_000n;
 async function fetchHistoryResumable(address, onProgress) {
   const all = [];
   let offset = 0;
-  while (all.length < 500) {
-    const url = `${restBase()}/addresses/${encodeURIComponent(address)}/full-transactions?limit=50&offset=${offset}&resolve_previous_outpoints=light`;
+  while (all.length < IMPORT_MAX_TRANSACTIONS) {
+    const url = `${restBase()}/addresses/${encodeURIComponent(address)}/full-transactions?limit=${IMPORT_PAGE_SIZE}&offset=${offset}&resolve_previous_outpoints=light`;
     let page = null;
     for (const delay of [0, 1000, 3000, 8000]) {
       if (delay) await sleep(delay);
@@ -1208,10 +1250,11 @@ async function fetchHistoryResumable(address, onProgress) {
     // page's full count still decides whether there is another page)
     all.push(...page.filter(transactionBelongsInHistory));
     onProgress(`Fetching transactions… (${all.length})`);
-    if (page.length < 50) break;
-    offset += 50;
+    if (page.length < IMPORT_PAGE_SIZE) break;
+    offset += IMPORT_PAGE_SIZE;
   }
-  return { transactions: all.slice(0, 500), complete: true };
+  // more history than this: what's here goes in, and it isn't called all of it
+  return { transactions: all.slice(0, IMPORT_MAX_TRANSACTIONS), complete: all.length < IMPORT_MAX_TRANSACTIONS };
 }
 
 /** direction(for:) - sell = smallest output to someone else; buy = everything paid to us. */
@@ -1221,7 +1264,10 @@ function directionFor(tx, address) {
   for (const output of tx.outputs || []) {
     const to = output.script_public_key_address;
     if (!to) continue;
-    const amount = BigInt(output.amount || 0);
+    // an amount a server sent that isn't one: not this ledger's row, and no crash (audit 2026-12-04 L19)
+    let amount;
+    try { amount = BigInt(output.amount || 0); } catch { return null; }
+    if (amount < 0n) return null;
     if (to === address) toUs += amount;
     else { toOthers += amount; if (recipient === null || amount < recipient) recipient = amount; }
   }
@@ -1253,8 +1299,10 @@ export async function importAddress(addressInput, onProgress = () => {}, { swapH
   const startedIn = activePortfolio()?.id;
   if (!startedIn) throw new ImportError("noActivePortfolio");
   const accountId = store.accountId;
+  // only what this portfolio holds: another one holding them doesn't keep them out of here (K iOS
+  // 7d1617b9, audit 2026-12-04 M20: a second portfolio imported nothing, or only fees)
   const existing = new Set();
-  for (const p of store.data.portfolios) for (const t of p.transactions) if (t.sourceAddress === address && t.sourceTxId) existing.add(t.sourceTxId);
+  for (const t of scopedTransactions(startedIn)) if (t.sourceAddress === address && t.sourceTxId) existing.add(t.sourceTxId);
   const held = new Set(scopedTransactions(startedIn).map((t) => t.sourceTxId).filter(Boolean));
   for (const txId of kaspaTxIdsHeldAsSwaps(held, swapHistory)) existing.add(txId);
   // Fees dedupe per portfolio: the same fee may be counted once in each portfolio.
@@ -1276,7 +1324,7 @@ export async function importAddress(addressInput, onProgress = () => {}, { swapH
     }
     if (!txId || existing.has(txId) || !dated) continue;
     const direction = directionFor(tx, address);
-    if (!direction) continue;
+    if (!direction || direction.amountSompi > IMPOSSIBLE_SOMPI) continue;
     existing.add(txId);
     candidates.push({ txId, ...direction, timestamp: time, day: utcDayKey(time) });
   }
@@ -1301,7 +1349,7 @@ export async function importAddress(addressInput, onProgress = () => {}, { swapH
     portfolio.transactions.push({
       id: uuid(), type: c.isOutgoing ? "sell" : "buy", amountSompi: c.amountSompi.toString(),
       fiatValue: amountKas * (priced ? dayPrice : 0), fiatCurrency: cur, timestamp: c.timestamp,
-      notes: priced ? null : PRICE_PENDING_NOTE, portfolioId: portfolio.id,
+      notes: importedNote(c.txId, !priced), portfolioId: portfolio.id,
       sourceAddress: address, sourceTxId: c.txId,
     });
   }
@@ -1329,10 +1377,11 @@ function feeSompiOf(tx, address) {
   let spent = 0n;
   for (const input of inputs) {
     if (input.previous_outpoint_amount == null) return null;
-    spent += BigInt(input.previous_outpoint_amount);
+    try { spent += BigInt(input.previous_outpoint_amount); } catch { return null; }
   }
-  const paidOut = (tx.outputs || []).reduce((sum, o) => sum + BigInt(o.amount || 0), 0n);
-  return spent > paidOut ? spent - paidOut : null;
+  let paidOut = 0n;
+  for (const o of tx.outputs || []) { try { paidOut += BigInt(o.amount || 0); } catch { return null; } }
+  return spent > paidOut && spent - paidOut <= IMPOSSIBLE_SOMPI ? spent - paidOut : null;
 }
 
 function pendingRows() {
@@ -1382,7 +1431,7 @@ async function backfillPass(accountId, token) {
     if (!Number.isFinite(dayPrice)) continue;
     tx.fiatValue = amountKasOf(tx) * dayPrice;
     tx.fiatCurrency = cur; // priced in the app's currency (K e0ecf6ec)
-    tx.notes = null;
+    tx.notes = settledNote(tx.notes);
     changed = true;
   }
   if (changed) await save();

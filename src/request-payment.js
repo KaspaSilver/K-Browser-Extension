@@ -302,8 +302,8 @@ export function showRequestPayment(opts = {}) {
   };
 
   /** Show Request As QR (KaPay iOS 0e05064 PaymentRequestQRSheet): the same signed request Copy and
-   *  Share give out, as its kachat.app link (K iOS: KaPay's kapay:// scheme is retired) - an iPhone's
-   *  camera opens K on Send with everything filled in. */
+   *  Share give out, as its share.kdigitalfreedom.app link (K iOS 7d1617b9; kachat.app before; KaPay's
+   *  kapay:// scheme is retired) - an iPhone's camera opens K on Send with everything filled in. */
   const showQr = async () => {
     if (state.working) return;
     state.working = true;

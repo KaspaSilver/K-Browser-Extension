@@ -44,7 +44,7 @@ import { kachatRegistry } from "./kachat-names.js";
 import { showAddToPortfolio } from "./portfolio.js";
 import { showColdSend } from "./cold-send.js";
 import {
-  unreadableBalanceHtml, addressOptionsButtonHtml, showAddressActions, showPublicKey, fiatTextFor, quantumShieldHtml,
+  unreadableBalanceHtml, addressOptionsButtonHtml, showAddressActions, showMenuPanel, showPublicKey, fiatTextFor, quantumShieldHtml,
   managedAddressCardHtml, quantumTagHtml, showFirstHistory, historyAfterRead,
 } from "./manage.js";
 import { SF, txDate, feeText, portfolioKas, middle, shortAddress, fieldSheet, xOnlyKeyFromAddress } from "./cold-common.js";
@@ -1157,10 +1157,8 @@ function showAccount({ accountId, onBack }) {
   };
 
   // A quantum card's ⋮ (K iOS b49a021d moreSheet): what isn't on the card itself.
-  const quantumActions = (entry) => showSheet({
-    title: displayLabel(entry),
-    headerHtml: `<div class="mono tiny muted">${esc(shortAddress(entry.address))}</div>`,
-    cancel: false,
+  const quantumActions = (entry, anchor) => showMenuPanel(anchor, {
+    label: displayLabel(entry),
     rows: [
       { label: "Hide Address", subtitle: "Removes it from this list. Re-enable it in Address Visibility.", icon: SF.eyeSlash, tint: "orange", onClick: () => hideAddress(entry) },
       // A wrong number (or a change address given as a receive one) makes the unit refuse the
@@ -1274,9 +1272,8 @@ function showAccount({ accountId, onBack }) {
   // scanned, one at a time (K iOS 961fc05a).
   const openNewAddress = () => {
     if (state.busy || state.discovery) return;
-    showSheet({
-      title: "New Address",
-      cancel: false,
+    showMenuPanel($("#new-address"), {
+      label: "New Address",
       rows: [
         { label: "Regular Address", subtitle: "Reveals the next unused address in this account.", icon: SF.plusCircle, onClick: generate },
         { label: "Quantum-Protected Address", subtitle: "Scan a KCC-3 address from KasSigner's address screen.", icon: SF.shield, onClick: addQuantum },
@@ -1413,7 +1410,8 @@ function showAccount({ accountId, onBack }) {
         if (swipes.get(card.dataset.open)?.wasSwiped()) return;
         const entry = byIndex(card.dataset.open);
         if (!entry) return;
-        if (event.target.closest("[data-menu]")) { quantumActions(entry); return; }
+        const menu = event.target.closest("[data-menu]");
+        if (menu) { quantumActions(entry, menu); return; }
         if (event.target.closest("[data-hide]")) { hideAddress(entry); return; }
         const button = event.target.closest("[data-card-action]");
         if (button) { if (!button.disabled) cardAction(entry, button.dataset.cardAction); return; }
@@ -1634,7 +1632,8 @@ function showAddress({ accountId, entry, account = null, entries = null, onBack 
           label: "Open in Explorer", subtitle: "Opens this transaction on the block explorer.", icon: SF.safari,
           onClick: () => window.open(wallet.explorerTxUrl(tx.txid), "_blank", "noopener"),
         },
-        ...(tx.direction ? [{
+        // not Moved, which is neither a buy nor a sell (K iOS 7d1617b9, audit 2026-12-04 M16)
+        ...(tx.direction && !tx.moved ? [{
           label: "Add to Portfolio", subtitle: "Records it as a buy or a sell in a portfolio of your choosing.", icon: SF.pieFill,
           onClick: () => showAddToPortfolio({
             txid: tx.txid, direction: tx.direction, amountSompi: tx.amountSompi, time: tx.time, sourceAddress: address,
@@ -1758,7 +1757,8 @@ function showAddress({ accountId, entry, account = null, entries = null, onBack 
       // the sheet's summary and Add to Portfolio use the row's own figure
       row.onclick = () => {
         const tx = state.history.txs[Number(row.dataset.tx)];
-        transactionSheet({ ...tx, amountSompi: rowFigures(tx).amountSompi });
+        const { amountSompi, moved } = rowFigures(tx);
+        transactionSheet({ ...tx, amountSompi, moved });
       };
     }
     const historyRetry = $("#history-retry");

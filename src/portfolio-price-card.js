@@ -31,7 +31,9 @@ function cardHtml() {
     icon: '<img src="icons/kaspa-logo.png" alt="" />',
     title: "Kaspa Price",
     value: ready && market.price ? core.price(market.price.price) : "—",
-    changePercent: ready ? core.rangeChange(points)?.percent ?? market.price?.change24h ?? null : null,
+    // the live 24 h figure where that's the range: the line can be a quarter of an hour behind it, and
+    // a day old after a night away (K iOS 345a03c3, audit 2026-12-03 M20; K-Desktop 48c3a4f)
+    changePercent: ready ? (market.rangeDays === 1 ? market.price?.change24h : null) ?? core.rangeChange(points)?.percent ?? market.price?.change24h ?? null : null,
     rangeLabel: points.length >= 2 ? core.rangeLabel(market.rangeDays) : "24h",
     points,
   });

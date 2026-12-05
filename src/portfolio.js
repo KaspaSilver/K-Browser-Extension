@@ -232,6 +232,14 @@ function typePickerHtml(attr, selected) {
     `<button type="button" role="radio" ${attr}="${t}" aria-checked="${selected === t}">${TYPE_TITLES[t]}</button>`).join("")}</div>`;
 }
 
+/** A transaction ID is told apart by both its ends, so it's cut in the middle (K iOS bbb15042
+ *  truncationMode(.middle)); what follows it stays. */
+function noteText(tx) {
+  const id = String(tx.sourceTxId || "");
+  const notes = String(tx.notes || "");
+  return id.length === 64 && notes.startsWith(id) ? `${id.slice(0, 10)}…${id.slice(-10)}${notes.slice(id.length)}` : notes;
+}
+
 function rowInnerHtml(tx) {
   const kind = core.TYPES.includes(tx.type) ? tx.type : "buy";
   const hidden = store.valuesHidden;
@@ -241,7 +249,7 @@ function rowInnerHtml(tx) {
     <span class="pf-row-mid">
       <span class="pf-row-type">${TYPE_TITLES[kind]}${pending ? `<span class="pf-warn" title="Price still loading, tap to set manually" aria-label="Price still loading, tap to set manually">${SF.warnFill(12)}</span>` : ""}</span>
       <span class="muted pf-caption">${esc(core.dateTimeText(tx.timestamp))}</span>
-      ${tx.notes ? `<span class="muted pf-caption pf-row-notes">${esc(tx.notes)}</span>` : ""}
+      ${tx.notes ? `<span class="muted pf-caption pf-row-notes">${esc(noteText(tx))}</span>` : ""}
     </span>
     <span class="pf-row-right">
       <span class="pf-row-amount">${esc(hidden ? `${core.MASKED} KAS` : core.kas(core.amountKasOf(tx)))}</span>
@@ -659,7 +667,8 @@ function showEditor(id) {
       ? (amountKas > 0 ? core.trimmedAll(existing.fiatValue / amountKas) : "")
       : (market.price?.price != null ? core.trimmedAll(market.price.price) : ""),
     fee: "",
-    notes: existing?.notes || "",
+    // the transaction ID stays, the price marker doesn't (K-Desktop c40ee43)
+    notes: core.settledNote(existing?.notes) || "",
     timestamp: existing ? existing.timestamp : Date.now(),
   };
   const symbol = core.currencySymbol(editCurrency);
@@ -988,7 +997,8 @@ export async function showAddToPortfolio(opts) {
     type: opts.direction === "out" ? "sell" : "buy",
     timestamp: opts.time || Date.now(),
     pricePerKas: null,
-    notes: "",
+    // its transaction ID, as an import's entry has (K iOS bbb15042 AddToPortfolioSheet)
+    notes: /^[0-9a-f]{64}$/i.test(String(opts.txid || "")) ? String(opts.txid) : "",
   }, opts);
 }
 

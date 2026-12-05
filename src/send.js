@@ -2,7 +2,7 @@
 // (59593af), built from the step screens (send-steps.js) and the Send Kaspa pieces (send-pieces.js):
 //   To      "Who are you sending to?": the recipient card - a kaspa: address, or a .kachat
 //           username resolved as you type (K iOS 518fdc8c: the only name service); Paste,
-//           Scan QR and Contacts pills (8118f09). A kachat.app/pay link fills in the request.
+//           Scan QR and Contacts pills (8118f09). A pay link (share.kdigitalfreedom.app, or kachat.app) fills in the request.
 //   From    "Where are you sending from?": the Chatting Address, or Choose an Address with your
 //           addresses listed on the step. Skipped when the From is fixed (an address's own Send).
 //   Amount  the app's own keypad: "To" / "From" chips, KAS or your currency, Max, and the From
@@ -82,6 +82,10 @@ const short = (a) => `${a.slice(0, 14)}...${a.slice(-6)}`;
  * @param {Function} [opts.onSent]   after a successful send, before Done: ({ txid })
  * @param {Function} [opts.onOutcomeUnknown] the send went out but the network's answer was lost: ({ txid })
  * @param {bigint} [opts.amountSompi] the amount filled in (kUSDT's Fund This Address: the shortfall)
+ * @param {boolean} [opts.swapDeposit] a Swap sale's deposit to ChangeNOW, from its locked address:
+ *                                    address, amount and From were settled on the order, so it opens
+ *                                    on the Review, with no Back (K iOS bbb15042 isSwapDeposit)
+ * @param {string} [opts.recipientName] what the recipient is called on the Review (ChangeNOW)
  */
 export function showSend(opts) {
   const state = {
@@ -110,7 +114,7 @@ export function showSend(opts) {
     sourceLabel: null,
     chatting: opts.source?.kind === "spending" ? null : opts.fromAddress,
     choosingFrom: opts.source?.kind === "spending",
-    request: null,          // a kachat.app/pay link pasted, scanned or typed (EXT-023)
+    request: null,          // a pay link pasted, scanned or typed (EXT-023)
   };
   // Opened with a payment request link: its address is fixed, so there is no To step.
   let requestFromLink = false;
@@ -208,12 +212,14 @@ export function showSend(opts) {
     if (!state.recipient) return null;
     if (state.recipient.domain) return state.recipient.domain;
     const saved = entryFor(state.recipient.address);
-    return saved && String(saved.name || "").trim() ? entryName(saved) : null;
+    if (saved && String(saved.name || "").trim()) return entryName(saved);
+    return opts.recipientName && state.recipient.address === opts.recipient ? opts.recipientName : null;
   };
   const screenTitle = () => (opts.compound ? "Compound UTXOs" : state.request ? "Payment Request" : (opts.navTitle || "Send Kaspa"));
 
   // --- the steps (iOS Step, initialStep, backStep(from:)) --------------------------------
   const afterRecipient = () => (opts.lockedSource ? "amount" : "from");
+  const swapDeposit = Boolean(opts.swapDeposit && opts.lockedSource && opts.recipient && !opts.compound);
   /** Where Back goes from a step; null for the first one. */
   const backFrom = (id) => {
     if (id === "from") return requestFromLink ? null : "to";
@@ -221,7 +227,7 @@ export function showSend(opts) {
       if (!opts.lockedSource) return "from";
       return opts.compound || requestFromLink ? null : "to";
     }
-    if (id === "review") return opts.compound ? null : "amount";
+    if (id === "review") return opts.compound || swapDeposit ? null : "amount";
     return null;
   };
   let handle = null;  // the step on screen: { el, refresh } (a swipe-up review adds `swipe`)
@@ -441,7 +447,7 @@ export function showSend(opts) {
   };
 
   // --- payment requests (EXT-023, iOS PaymentRequest.found(in:) -> apply, Desktop
-  // applyPaymentRequestToSendKaspa): a kachat.app/pay link fills in the address and the exact
+  // applyPaymentRequestToSendKaspa): a pay link fills in the address and the exact
   // amount. A chat-payment request is sent as a plain transfer here (the extension has no chats):
   // its memo is shown to you only.
   /** `text` as a payment request link: applied, and true; else false. */
@@ -1085,7 +1091,8 @@ export function showSend(opts) {
     else lookup.now();
   }
   // iOS initialStep: Compound on the review; a request or a pre-filled recipient after To.
-  flow.go(opts.compound ? "review" : (state.request || state.recipientInput ? afterRecipient() : "to"));
+  // A Swap sale's deposit opens on the Review (K iOS bbb15042).
+  flow.go(opts.compound || swapDeposit ? "review" : (state.request || state.recipientInput ? afterRecipient() : "to"));
   load();
   checkLockedSource();
   loadChatting().then(() => paint());

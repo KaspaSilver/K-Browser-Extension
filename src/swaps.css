@@ -97,3 +97,10 @@
 .swap-select-delete { display: inline-flex; align-items: center; gap: 6px; color: #ff453a; }
 .panel-body .swap-details button.swap-portfolio, .panel-body .swap-finish button.swap-portfolio { position: static; box-shadow: none; width: 100%; }
 button.big.swap-portfolio svg { width: 20px; height: 20px; flex: none; }
+
+/* A sale's From, on the order under the Kaspa being paid (K iOS bbb15042 saleSourceRow, K-Desktop 909f153). */
+.swap-sale-from { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; margin-top: 10px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.swap-sale-from:disabled { cursor: default; opacity: .6; }
+.swap-sale-from-value { flex: 1; min-width: 0; display: grid; gap: 1px; justify-items: end; text-align: right; }
+.swap-sale-from-value > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swap-sale-from svg { flex: none; width: 12px; height: 12px; color: var(--muted); }

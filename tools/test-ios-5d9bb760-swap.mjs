@@ -28,7 +28,9 @@ stubModules(root, {
     swapPayoutAddressAt: async (i) => OWN[i], releaseFreshSlot: () => { calls.released += 1; }, FRESH_SLOT_PURPOSE: { swapPayout: "swapPayout" },
     PAYOUT_CHANGED: "PAYOUT_CHANGED", FRESH_SLOT_UNAVAILABLE: "FRESH_SLOT_UNAVAILABLE",
     spendingList: async () => ({ accountId: "a1", rows: rows() }), balancesFor: async (list) => Object.fromEntries(list.map((a) => [a, world.balances[a] ?? 0n])),
-    spendableSompiAt: async (a) => world.balances[a] ?? 0n, knownUsedState: async () => true, addressUsed: async () => true, explorerTxUrl: (t) => `https://explorer/${t}`,
+    spendableSompiAt: async (a) => world.balances[a] ?? 0n,
+    // one transaction's Max after a 0.0001 KAS fee
+    estimateMax: async ({ address }) => ({ amountSompi: (world.balances[address] ?? 0n) - 10_000n }), knownUsedState: async () => true, addressUsed: async () => true, explorerTxUrl: (t) => `https://explorer/${t}`,
   },
   "src/kusdt.js": { kusdt: () => ({ lastRefreshed: 1, error: null, followTrade() {}, heldHoldings: () => [] }), kusdtListedIndices: () => [] },
   "src/swap-kusdt.js": {
@@ -102,15 +104,16 @@ await check("the words, Other Cryptos' coin picks, the delete titles", () => {
   assert.equal(START.deleteSwapsTitle(1), "Delete this swap?");
   assert.equal(START.deleteSwapsTitle(3), "Delete 3 Swaps?");
 });
-await check("an address that can't cover the sale isn't a pick, nor the default; a person's pick stays theirs (L6)", () => {
+await check("a sale's From says when it can't send what's typed, from its Max after the fee (K bbb15042)", () => {
   const choice = (index, kas) => ({ target: { label: `#${index}`, address: `a${index}`, spendingIndex: index }, kasSompi: kas, blocked: false });
   const choices = [choice(0, 2n * KAS), choice(1, 50n * KAS), choice(2, null)];
-  assert.equal(SF.hasValidSellPick({ target: choices[0].target, choices, saleSompi: 10n * KAS }), false);
-  assert.equal(SF.hasValidSellPick({ target: choices[0].target, choices }), true, "nothing to check elsewhere");
-  assert.equal(SF.defaultSellPick({ anyCoin: true, target: choices[0].target, choices, saleSompi: 10n * KAS }).label, "#1");
-  assert.equal(SF.defaultSellPick({ anyCoin: true, target: choices[0].target, picked: true, choices, saleSompi: 10n * KAS }), null);
-  assert.equal(SF.isShortForSale(choices[2], 10n * KAS), false, "an unknown balance says nothing");
-  assert.equal(SF.saleShortText("Address #1", 2n * KAS), "Address #1 has 2 KAS, less than this sale.");
+  assert.equal(SF.hasValidSellPick({ target: choices[0].target, choices }), true, "the order says it, not the list");
+  assert.equal(SF.saleIsShort({ typedSompi: 10n * KAS, maxSompi: 9n * KAS, heldSompi: 10n * KAS }), true, "Max, after the fee, is what counts");
+  assert.equal(SF.saleIsShort({ typedSompi: 10n * KAS, heldSompi: 9n * KAS }), true, "what it holds while Max isn't known");
+  assert.equal(SF.saleIsShort({ typedSompi: 10n * KAS }), false, "nothing known, nothing said");
+  assert.equal(SF.saleIsShort({ maxSompi: 1n }), false, "nothing typed");
+  assert.equal(SF.saleMostText("Address #1", 2n * KAS), "The most Address #1 can send is 2 KAS, after the network fee.");
+  assert.equal(SF.SELL_FROM_TEXT.anotherWallet, "Another Wallet");
 });
 await check("a finished order keeps the amounts that really moved (W5); a swap's Add to Portfolio candidate", () => {
   const order = { id: "z", status: "sending", fromAmount: "25", toAmount: "400.5" };
@@ -198,12 +201,12 @@ await check("a failure is said on the step that ran the swap, and goes once some
   assert.equal($(".swap-failure"), null);
 });
 
-await check("selling Kaspa: a payout address first, then an address that covers it; the flip and the coin pickers", async () => {
+await check("selling Kaspa: a payout address, then From on the order, with Max; the Review opens by itself (K bbb15042)", async () => {
   clear();
   await swaps.showSwap({ start: "swapOther" });
   await settle();
   await click("[data-swap-flip]");
-  assert.match(text(), /You Pay.*Kaspa.*You Get.*USDC Coin/);
+  assert.match(text(), /You Pay.*Kaspa.*From ?Choose an Address.*You Get.*USDC Coin/);
   // picking Kaspa under You Get turns it back, then Bitcoin under You Get sells again
   await click('[data-swap-side="get"]');
   assert.equal(title(), "Choose a Coin");
@@ -211,6 +214,7 @@ await check("selling Kaspa: a payout address first, then an address that covers 
   assert.equal($('[data-swap-choice="kusdt"]'), null, "kUSDT is its own Swap");
   await click('[data-swap-choice="kas:kas"]');
   assert.match(text(), /You Pay.*USDC Coin.*You Get.*Kaspa/);
+  assert.equal($("[data-swap-sale-from]"), null, "buying Kaspa asks where it lands, later");
   await click('[data-swap-side="get"]');
   await type("[data-side-search]", "bitcoin");
   await click('[data-swap-choice="btc:btc"]');
@@ -219,38 +223,82 @@ await check("selling Kaspa: a payout address first, then an address that covers 
   await quoted();
   assert.equal($("[data-swap-create]").disabled, true, "nowhere for the Bitcoin to go");
   await type("[data-swap-payout]", "bc1qmine");
-  await click("[data-swap-create]");
-  assert.match(text(), /Where are you selling from\?/);
-  await settle(5);
-  assert.match(text(), /Address #1 has 2 KAS, less than this sale\./);
-  assert.match(text(), /Chatting Address has 5 KAS, less than this sale\./);
-  assert.match($(".ss-source-row.current").textContent, /Address #2/, "the default covers it");
-  const row = (label) => top().querySelectorAll("[data-swap-sell-from]").find((r) => r.textContent.includes(label));
-  await click(row("Address #1"));
-  assert.equal($("[data-swap-sell-continue]").disabled, true);
-  await click(row("Address #2"));
+  assert.equal($("[data-swap-create]").disabled, true, "no From yet");
+  // From's list: Another Wallet, then every address holding Kaspa
+  const pickFrom = async (label) => {
+    await click("[data-swap-sale-from]");
+    assert.equal(title(), "From");
+    assert.match(text(), /Where are you selling from\?.*Another Wallet.*Chatting Address.*5 KAS.*Address #1.*2 KAS.*Address #2.*50 KAS/);
+    await click(top().querySelectorAll("[data-sale-pick]").find((r) => r.textContent.includes(label)));
+    await settle(5);
+  };
+  await pickFrom("Address #1");
+  assert.equal(title(), "Swap");
+  assert.match(text(), /Available: 2 KAS.*From ?Address #1/);
+  assert.match(text(), /The most Address #1 can send is 1\.9999 KAS, after the network fee\./);
+  assert.equal($("[data-swap-create]").disabled, true, "more than it can send");
+  await click("[data-swap-max]");
+  assert.equal($('[data-swap-field="send"]').value, "1.9999", "Max is after the fee");
+  await type('[data-swap-field="send"]', "10");
+  await quoted();
+  await pickFrom("Address #2");
+  assert.doesNotMatch(text(), /The most/);
+  assert.equal($("[data-swap-create]").disabled, false);
   let answer;
   answerCreate = (body) => new Promise((resolve) => { answer = () => resolve(goodAnswer("sale")(body)); });
-  await click("[data-swap-sell-continue]");
-  // being made: the rows, Back and the button are locked
-  assert.equal(row("Address #1").disabled, true);
-  assert.equal($("[data-swap-sell-continue]").disabled, true);
-  assert.equal($("[data-swap-back]").disabled, true);
+  await click("[data-swap-create]");
+  // being made: From and the amounts are locked, and it stays open
+  assert.equal($("[data-swap-sale-from]").disabled, true);
+  assert.ok($('[data-swap-field="send"]').hasAttribute("readonly"));
+  assert.equal($("[data-swap-flip]").disabled, true);
   page.window.listeners.filter((l) => l.type === "keydown").forEach((l) => l.fn(makeEvent("keydown", { key: "Escape" })));
   panels()[0].click();
   assert.equal(panels().length, 1, "a click beside it doesn't close it");
+  const sendsBefore = calls.sends.length;
   answer();
   await settle(5);
   const [created] = creates();
   assert.deepEqual([created.body.address, created.body.refundAddress], ["bc1qmine", OWN[1]]);
   assert.equal(history()[0].soldFrom.address, OWN[1]);
-  // Send KAS from K: from that address, locked
-  await click("[data-swap-send-kas]");
-  await settle(5);
+  // straight on to Send Kaspa's Review: from that address, locked, nothing to check again
+  await settle(700);
   const send = calls.sends.at(-1);
-  assert.deepEqual([send.fromAddress, send.lockedSource, send.recipient, send.amountSompi], [OWN[1], true, "payin-sale", 10n * KAS]);
+  assert.equal(calls.sends.length, sendsBefore + 1);
+  assert.deepEqual([send.fromAddress, send.lockedSource, send.recipient, send.amountSompi, send.swapDeposit, send.recipientName], [OWN[1], true, "payin-sale", 10n * KAS, true, "ChangeNOW"]);
   send.onSent({ txid: TXID });
   assert.equal(history()[0].kasSendTxId, TXID);
+});
+
+await check("a sale paid from another wallet: no send, the address and QR, a refund to the Chatting Address", async () => {
+  clear();
+  answerCreate = goodAnswer("elsewhere");
+  await swaps.showSwap({ start: "swapOther" });
+  await settle();
+  await click("[data-swap-flip]");
+  await type("[data-swap-payout]", "0xmine");
+  await type('[data-swap-field="send"]', "100");
+  await quoted();
+  await click("[data-swap-sale-from]");
+  await click('[data-sale-pick="other"]');
+  assert.match(text(), /From ?Another Wallet/);
+  assert.match(text(), /If ChangeNOW has to send the Kaspa back, it goes to your Chatting Address\./);
+  assert.equal($("[data-swap-max]"), null, "nothing to work a Max out from");
+  const sendsBefore = calls.sends.length;
+  await click("[data-swap-create]");
+  await settle(700);
+  const [created] = creates();
+  assert.equal(created.body.refundAddress, MAIN);
+  assert.equal(history()[0].soldFrom, undefined);
+  assert.match(text(), /Send 100 Kaspa/);
+  assert.equal($("[data-swap-send-kas]"), null, "paid from there, not from K");
+  assert.equal(calls.sends.length, sendsBefore, "no send opens");
+});
+
+await check("too small an amount says the minimum in words (K bbb15042)", async () => {
+  const { ChangeNowError } = await import("../shared/ui/swap-quote.js");
+  const error = new ChangeNowError(400, JSON.stringify({ error: "deposit_too_small", payload: { range: { minAmount: 8.59 } } }));
+  assert.equal(error.leastAmount, 8.59);
+  assert.equal(new ChangeNowError(400, "nope").leastAmount, null);
 });
 
 await check("an address typed for one network goes with it", async () => {

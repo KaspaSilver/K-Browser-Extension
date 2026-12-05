@@ -21,21 +21,6 @@
   color-scheme: dark;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f2f2f7;
-    --panel: #ffffff;
-    --panel-2: #e5e5ea;
-    --sheet: #f2f2f7; --card: #ffffff; --raised: #e5e5ea; --grab: #c7c7cc;
-    --text: #000000;
-    --muted: #6c6c70;
-    --line: rgba(0, 0, 0, .1);
-    --kaspa-ink: #3f9d90;
-    --kaspa-dim: rgba(112, 199, 186, .2);
-    --danger: #d64545;
-    color-scheme: light;
-  }
-}
 
 * { box-sizing: border-box; }
 
@@ -219,7 +204,6 @@ h3 { font-size: 16px; margin: 0; font-weight: 650; }
 
 /* --- Cards: iOS "Important" (systemGray6) and "Write Down" (orange at 10%) ------------------ */
 :root { --orange: #ff9f0a; }
-@media (prefers-color-scheme: light) { :root { --orange: #ff9500; } }
 .callout { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .callout p { color: var(--muted); font-size: 14px; }
 .callout-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
@@ -233,7 +217,6 @@ h3 { font-size: 16px; margin: 0; font-weight: 650; }
   padding: 7px 8px; border-radius: 7px;
 }
 .segmented button[aria-checked="true"] { background: #636366; font-weight: 650; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
-@media (prefers-color-scheme: light) { .segmented button[aria-checked="true"] { background: #fff; } }
 
 button.with-icon, button.big { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 15px; font-size: 16px; border-radius: 12px; }
 button.big { border-radius: 14px; }
@@ -310,9 +293,6 @@ body.tab .profile { height: calc(100vh - 48px - var(--dock-h, 0px)); }
   border: .8px solid rgba(255, 255, 255, .18);
   border-radius: 18px;
   box-shadow: 0 5px 10px rgba(0, 0, 0, .12);
-}
-@media (prefers-color-scheme: light) {
-  .glass { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .08); }
 }
 
 .account-row { display: flex; align-items: center; gap: 8px; margin-top: -8px; }
@@ -1245,10 +1225,6 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .fab:hover { background: rgba(58, 58, 60, .86); }
 .fab:disabled { opacity: .45; }
 .fab-room { height: 64px; flex: none; }
-@media (prefers-color-scheme: light) {
-  .fab { background: rgba(255, 255, 255, .86); border-color: rgba(0, 0, 0, .08); box-shadow: 0 5px 14px rgba(0, 0, 0, .14); }
-  .fab:hover { background: rgba(242, 242, 247, .95); }
-}
 /* Contacts and the Settings tab's pages fill the popup and scroll inside, so the dock and the +
    stay put. */
 #app[data-screen="book:home"], body.dock-on #app[data-screen="settings"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; flex: none; }
@@ -1442,9 +1418,6 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .wallet-balance-list {
   display: flex; flex-direction: column; overflow: hidden; border-radius: 18px;
   background: rgba(44, 44, 46, .72); border: .8px solid rgba(255, 255, 255, .18); box-shadow: 0 5px 10px rgba(0, 0, 0, .12);
-}
-@media (prefers-color-scheme: light) {
-  .wallet-balance-list { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .08); }
 }
 .wallet-balance-row {
   position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; margin: 0; padding: 14px 16px;

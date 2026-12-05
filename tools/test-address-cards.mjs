@@ -61,7 +61,9 @@ check("Manage Addresses: Copy / Send / Receive / Rename on a spending card, no R
   assert.doesNotMatch(chatting, /rename/);
   // its ⋮ has only its Received switch (K iOS b2d6775c; tools/test-ios-bell-received.mjs)
   assert.match(chatting, /menuAttr: "data-chatting-menu",/);
-  const menu = manage.slice(manage.indexOf("const rowActions = (row) => {"), manage.indexOf("/** A card's own buttons"));
+  const menu = manage.slice(manage.indexOf("const rowActions = (row, anchor) => {"), manage.indexOf("/** A card's own buttons"));
+  // in the panel beside the ⋮ (K iOS e36493c5)
+  assert.match(menu, /showMenuPanel\(anchor, \{/);
   assert.match(menu, /label: "Send to Chatting Address"/);
   assert.match(menu, /label: "Hide Address"/);
   assert.doesNotMatch(menu, /Rename Address|Copy Address|Show QR Code/);

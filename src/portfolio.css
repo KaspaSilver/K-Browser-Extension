@@ -2,9 +2,6 @@
    wallet; the accent is the Kaspa teal (#70C7BA), green / red are the system's (#30D158 / #FF453A). */
 
 :root { --pf-green: #30d158; --pf-red: #ff453a; --pf-orange: #ff9f0a; --pf-yellow: #ffd60a; --pf-glass: rgba(44, 44, 46, .72); --pf-glass-edge: rgba(255, 255, 255, .18); --pf-sep: rgba(255, 255, 255, .12); --pf-fill: rgba(255, 255, 255, .06); }
-@media (prefers-color-scheme: light) {
-  :root { --pf-green: #34c759; --pf-red: #ff3b30; --pf-orange: #ff9500; --pf-yellow: #ffcc00; --pf-glass: rgba(255, 255, 255, .85); --pf-glass-edge: rgba(0, 0, 0, .08); --pf-sep: rgba(0, 0, 0, .1); --pf-fill: rgba(0, 0, 0, .05); }
-}
 
 /* Fixed-height tab screens with an inner scroller (the toolbar and title stay put). */
 #app[data-screen^="portfolio:"], #app[data-screen="wallet-price"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; flex: none; }
@@ -112,13 +109,15 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 
 /* --- Chart screens -------------------------------------------------------------------------- */
 .pf-navbar .nav-back { z-index: 1; }
-.pf-gear { color: var(--kaspa) !important; top: 6px; }
 .pf-chart-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .pf-ch-title { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; }
-.pf-big-row { background: transparent; padding: 0; border-radius: 0; display: flex; align-items: center; gap: 10px; color: var(--text); text-align: left; font-weight: 400; max-width: 100%; min-width: 0; }
+.pf-big-row { display: flex; align-items: center; gap: 10px; max-width: 100%; min-width: 0; }
+.pf-big-btn { background: transparent; padding: 0; border-radius: 0; display: flex; min-width: 0; color: var(--text); text-align: left; font-weight: 400; }
 .pf-big { font-size: 34px; font-weight: 700; letter-spacing: -.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.pf-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 4px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); background: rgba(152, 152, 159, .14); }
-.pf-chip.flipped { color: var(--pf-orange); background: rgba(255, 159, 10, .14); }
+/* What the chart counts in; a click opens Compare Against (K iOS 7e0a520b), lit while it shows a pair. */
+.pf-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 6px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); background: rgba(152, 152, 159, .16); }
+.pf-chip:hover { background: rgba(152, 152, 159, .24); }
+.pf-chip.flipped { color: var(--kaspa); background: rgba(112, 199, 186, .16); }
 .pf-change-line { display: flex; align-items: center; gap: 4px; font-size: 15px; }
 .pf-change-line.up, .pf-range-change.up { color: var(--pf-green); }
 .pf-change-line.down, .pf-range-change.down { color: var(--pf-red); }
@@ -130,7 +129,6 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-chart-svg { display: block; overflow: visible; }
 .pf-grid { stroke: rgba(235, 235, 245, .14); stroke-width: .6; }
 .pf-axis { fill: #98989f; font-size: 10px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
-@media (prefers-color-scheme: light) { .pf-grid { stroke: rgba(60, 60, 67, .14); } .pf-axis { fill: #6c6c70; } }
 .pf-chart-empty { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 15px; padding: 0 16px; }
 .pf-ranges { display: flex; gap: 8px; }
 .pf-ranges button { flex: 1; min-width: 0; padding: 8px 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
@@ -172,7 +170,6 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-sym { flex: none; }
 .pf-field-row input.pf-date { color: var(--text); text-align: right; font-size: 14px; }
 .pf-field-row input.pf-date::-webkit-calendar-picker-indicator { filter: invert(.7); cursor: pointer; }
-@media (prefers-color-scheme: light) { .pf-field-row input.pf-date::-webkit-calendar-picker-indicator { filter: none; } }
 .pf-notes { resize: none; min-height: 0 !important; padding: 0; overflow: hidden; line-height: 1.4; font-size: 15px; }
 .pf-editor { min-height: 0; }
 .pf-status { display: flex; align-items: center; gap: 6px; font-size: 12px; }
@@ -196,14 +193,6 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-reorder-row.dragging { z-index: 2; transition: none; box-shadow: 0 6px 16px rgba(0, 0, 0, .45); }
 .pf-reorder-name { flex: 1; }
 .pf-handle { display: inline-flex; padding: 4px; cursor: grab; touch-action: none; }
-.pf-compare { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 14px; }
-.pf-compare-title { font-size: 17px; font-weight: 600; }
-.pf-compare-text { font-size: 15px; text-align: center; margin: 0; padding: 0 8px; }
-.pf-compare-card { width: 100%; display: flex; flex-direction: column; }
-.pf-compare-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
-.pf-compare-icon { width: 32px; display: inline-flex; justify-content: center; flex: none; }
-.pf-compare-text-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.pf-compare-row .toggle { padding: 0; border-radius: 999px; }
 .pf-move-card { margin: 10px 0 4px; border-radius: 16px; background: rgba(58, 58, 60, .6); border: .8px solid var(--pf-glass-edge); overflow: hidden; text-align: left; }
 .pf-move-empty { font-size: 15px; text-align: center; margin: 10px 8px 4px; }
 
@@ -221,7 +210,6 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-toast-icon { display: inline-flex; flex: none; color: var(--pf-green); }
 .pf-toast.error .pf-toast-icon { color: var(--pf-red); }
 @keyframes pf-toast-in { from { opacity: 0; transform: translate(-50%, 16px); } }
-@media (prefers-color-scheme: light) { .pf-toast { background: rgba(255, 255, 255, .95); border-color: rgba(0, 0, 0, .08); } }
 .pf-row-mid > .pf-caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-panel-bar > :first-child { justify-self: start; }
 

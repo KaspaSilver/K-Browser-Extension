@@ -114,7 +114,7 @@ check("an account: address cards - quantum tag, Used / Unused, Copy, Send, Recei
   assert.match(account, /\{ action: "copy", icon: "copy", title: "Copy" \},\n\s+\{ action: "send", icon: "send", title: "Send", disabled: !\(entry\.balanceSompi > 0n\) \},\n\s+\{ action: "receive", icon: "receive", title: "Receive" \},\n\s+\{ action: "rename", icon: "rename", title: "Rename" \},/);
   assert.match(account, /menuAttr: entry\.quantum \? `data-menu="\$\{entry\.index\}"` : null,/);
   assert.match(account, /cornerHtml: entry\.quantum \? "" : `<button type="button" class="icon plain cold-card-corner" data-hide="\$\{entry\.index\}" aria-label="Hide Address"/);
-  const menu = between("const quantumActions = (entry) => showSheet({", "const addQuantum = ");
+  const menu = between("const quantumActions = (entry, anchor) => showMenuPanel(anchor, {", "const addQuantum = ");
   assert.match(menu, /label: "Hide Address"[\s\S]*label: "Edit Address Number"[\s\S]*label: "Stop Watching"/);
   assert.doesNotMatch(menu, /Rename Address|Copy Address|Show QR Code|Send to Chatting Address/);
   assert.match(account, /if \(entry\.balanceSompi > 0n\) \{ toast\("An address holding Kaspa stays on the list\."\);/);

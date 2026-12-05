@@ -560,7 +560,7 @@ function screens() {
   const camera = readFileSync(join(repo, "src", "camera.js"), "utf8");
   r.check(/quantumAddresses: normalizeQuantumRecords\(raw\.quantumAddresses\)/.test(cold), "screens: an account keeps its quantum addresses");
   r.check(/label: "Quantum-Protected Address", subtitle: "Scan a KCC-3 address from KasSigner's address screen\.", icon: SF\.shield, onClick: addQuantum/.test(cold), "screens: the floating + > Quantum-Protected Address (K iOS b49a021d)");
-  r.check(/menuAttr: entry\.quantum \? `data-menu=/.test(cold) && /const quantumActions = \(entry\) => showSheet\(\{[\s\S]*Hide Address[\s\S]*Edit Address Number[\s\S]*Stop Watching/.test(cold), "screens: a quantum card's ⋮ has Hide, Edit Address Number and Stop Watching");
+  r.check(/menuAttr: entry\.quantum \? `data-menu=/.test(cold) && /const quantumActions = \(entry, anchor\) => showMenuPanel\(anchor, \{[\s\S]*Hide Address[\s\S]*Edit Address Number[\s\S]*Stop Watching/.test(cold), "screens: a quantum card's ⋮ has Hide, Edit Address Number and Stop Watching");
   r.check(/balanceSompi > 0n\)\) \{ go\(\); return; \}[\s\S]*Stop Watching This Address\?/.test(cold), "screens: Stop Watching asks first when the address holds coins");
   r.check((cold.match(/currentIndexOf\(/g) || []).length >= 4, "screens: rename and hide file under the row's current index");
   r.check(/Receive Address[\s\S]*Change Address[\s\S]*Number \(optional\)/.test(cold) && /parseUnitNumber\(form\.number\)/.test(cold), "screens: the number (optional, checked) and the Receive / Change chain");

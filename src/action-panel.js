@@ -3,8 +3,13 @@
 // the button and then a choice, or hold it, slide to a choice and let go. The Wallet tab's Transact
 // uses it; use it for any floating button with more than one choice.
 //
-//   bindActionPanel(button, { label, items: () => [{ title, icon, action, disabled }], align })
+//   bindActionPanel(button, { label, items: () => [{ title, icon, action, disabled, hint, checked }], align, below })
 //     `icon`: trusted SVG markup. `align`: "center" (default) or "end" (a button at the right edge).
+//     `hint`: a line under the title; `checked`: ticked, the one in use (the charts' Compare Against,
+//     K iOS 7e0a520b); `tint`: "orange" or "danger". `below`: it opens under the button, for one near
+//     the top of the screen; "auto" picks the side with more room.
+//   openActionPanel(button, config)    the same, opened now (a ⋮ in a list, K iOS e36493c5: an
+//     address's menu and New Address open in the panel beside them)
 
 import { esc, onRender } from "./ui.js";
 import "./action-panel.css";
@@ -19,20 +24,30 @@ export function closeActionPanel() { open?.close(); }
 // a screen drawn under it (lock, an account switch, a choice's own screen): it goes
 onRender(() => closeActionPanel());
 
-function openPanel(button, { label = "Actions", items, align = "center" }) {
+function openPanel(button, { label = "Actions", items, align = "center", below = false }) {
+  if (below === "auto") { const r = button.getBoundingClientRect(); below = r.top + r.height / 2 < window.innerHeight / 2; }
   closeActionPanel();
   const rows = items();
   const layer = document.createElement("div");
   layer.className = "action-layer";
   layer.innerHTML = `<div class="action-panel" role="menu" aria-label="${esc(label)}">
-    ${rows.map((row, i) => `<button type="button" class="action-row" role="menuitem" data-i="${i}" ${row.disabled ? "disabled" : ""}><span class="action-row-icon">${row.icon}</span><span>${esc(row.title)}</span></button>`).join("")}
+    ${rows.map((row, i) => `<button type="button" class="action-row${row.tint ? ` tint-${row.tint}` : ""}" role="${row.checked == null ? "menuitem" : "menuitemradio"}" data-i="${i}" ${row.checked == null ? "" : `aria-checked="${Boolean(row.checked)}"`} ${row.disabled ? "disabled" : ""}><span class="action-row-icon">${row.icon}</span>${row.hint
+      ? `<span class="action-row-copy"><span>${esc(row.title)}</span><small>${esc(row.hint)}</small></span>`
+      : `<span class="action-row-copy"><span>${esc(row.title)}</span></span>`}${row.checked ? '<span class="action-row-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>' : ""}</button>`).join("")}
   </div>`;
   document.body.appendChild(layer);
   const panel = layer.firstElementChild;
   const at = button.getBoundingClientRect();
-  panel.style.bottom = `${Math.max(8, window.innerHeight - at.top + 10)}px`;
+  if (below) { panel.style.top = `${at.bottom + 8}px`; panel.classList.add("below"); } else panel.style.bottom = `${Math.max(8, window.innerHeight - at.top + 10)}px`;
   if (align === "end") panel.style.right = `${Math.max(12, window.innerWidth - at.right)}px`;
-  else { panel.style.left = `${at.left + at.width / 2}px`; panel.classList.add("centered"); }
+  else {
+    panel.style.left = `${at.left + at.width / 2}px`;
+    panel.classList.add("centered");
+    // kept inside the window: a button near an edge doesn't push it off
+    const half = (panel.offsetWidth || 264) / 2;
+    const centre = Math.min(Math.max(at.left + at.width / 2, 12 + half), window.innerWidth - 12 - half);
+    panel.style.left = `${centre}px`;
+  }
   button.setAttribute("aria-expanded", "true");
 
   const close = () => {
@@ -67,6 +82,13 @@ function openPanel(button, { label = "Actions", items, align = "center" }) {
     /** Let go at x, y: the choice there, or nothing when it's still on the button. */
     release: (x, y) => { const row = rowAt(x, y); if (row) pick(rows[Number(row.dataset.i)]); else if (!button.getRootNode().elementsFromPoint(x, y).includes(button)) close(); },
   };
+}
+
+/** Opens the panel beside `button` now (from a click handler that already found its row). */
+export function openActionPanel(button, config) {
+  if (!button) return;
+  if (open) { closeActionPanel(); return; }
+  openPanel(button, config);
 }
 
 export function bindActionPanel(button, config) {

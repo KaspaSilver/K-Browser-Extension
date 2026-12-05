@@ -181,7 +181,7 @@ check("Manage Addresses: the cards' balances, tags, the Chatting Address's ⋮ a
   assert.match(paint, /notifyTagHtml: notifyTag\(state\.chatting\.address\),/);
   assert.match(paint, /notifyTagHtml: notifyTag\(row\.address\),/);
   assert.match(paint, /menuAttr: "data-chatting-menu",/);
-  assert.match(paint, /if \(event\.target\.closest\("\[data-chatting-menu\]"\)\) \{ chattingActions\(\); return; \}/);
+  assert.match(paint, /const menu = event\.target\.closest\("\[data-chatting-menu\]"\);\n\s+if \(menu\) \{ chattingActions\(menu\); return; \}/);
   assert.match(paint, /rows: \[receiveSwitchRow\(address, \{ isChatting: true \}\)\]/);
   assert.match(paint, /\.\.\.\(main\(\) \? \[receiveSwitchRow\(row\.address\)\] : \[\]\),\n\s+\{ label: "Hide Address"/, "between Send to Chatting Address and Hide");
   assert.match(paint, /label: on \? "Turn Off Notifications" : "Turn On Notifications",/);

@@ -96,7 +96,7 @@ check("history rows carry who paid in, and Manage's rows use the wallet's figure
   assert.match(manage, /ownHistoryAmount\(tx\.flows, address/);
   assert.match(manage, /historyRow\(tx, state\.address\)/);
   // the sheet's summary and Add to Portfolio use the row's figure too
-  assert.match(manage, /showTransactionSheet\(\{ \.\.\.tx, direction, amountSompi \}/);
+  assert.match(manage, /showTransactionSheet\(\{ \.\.\.tx, direction, amountSompi, moved \}/);
 });
 
 check("after a swap the kUSDT store follows the trade until its coin shows", () => {

@@ -12,10 +12,6 @@
   border-radius: 18px; background: rgba(44, 44, 46, .72); border: .8px solid rgba(255, 255, 255, .18); color: var(--text); text-align: left; font-weight: 400;
 }
 .wallet-square:hover { background: rgba(58, 58, 60, .72); }
-@media (prefers-color-scheme: light) {
-  .wallet-square { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .08); }
-  .wallet-square:hover { background: #fff; }
-}
 .wallet-square-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: auto; }
 .wallet-square-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 50%; background: rgba(112, 199, 186, .18); color: var(--kaspa); }
 .wallet-square-icon svg { width: 19px; height: 19px; }
@@ -47,9 +43,6 @@ body.tab .receive-screen { height: calc(100vh - 48px); min-height: 620px; }
 .receive-screen .rcv-fit .rcv-address-block { gap: 4px; }
 .receive-screen .rcv-fit .rcv-note, .receive-screen .rcv-fit .rcv-privacy { font-size: 11.5px; line-height: 1.3; }
 .receive-foot { display: flex; padding: 6px 18px 12px; }
-@media (prefers-color-scheme: light) { .receive-screen { background: var(--bg); } }
 
 /* Every full-screen QR has the same very dark green page in dark mode (K iOS 709ab132 qrScreenBackground) */
-@media (prefers-color-scheme: dark) {
-  #app[data-screen="qr"], #app[data-screen="qr"] .navbar { background: #151913; }
-}
+#app[data-screen="qr"], #app[data-screen="qr"] .navbar { background: #151913; }

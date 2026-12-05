@@ -2,12 +2,12 @@
 // their pages (K iOS a512e744, K-Desktop 032e31d, owner 2026-12-02): a new option goes on a page, not in a
 // row of its own here.
 //
-//   Account          Account Name, Complete Your Backup while it's owed (account-backup.js), View 12 or
-//                    24 Words, Auto-Lock and Change Password (the browser's stand-ins for the Face ID
+//   Account          Account Name, Switch Account (the accounts screen), Complete Your Backup while
+//                    it's owed (account-backup.js), View 12 or 24 Words, Auto-Lock and Change Password (the browser's stand-ins for the Face ID
 //                    toggles: every secret is behind the wallet password instead), Delete Account last
 //   Connected Sites  the extension's own addition: websites connected through window.kachat
-//   Appearance       Currency (iOS also has Theme and Language; the extension follows the browser and is
-//                    English only for now)
+//   Appearance       Currency (iOS also has Language; the extension is English only for now). K is
+//                    always dark (K iOS 345a03c3): no Theme
 //   Advanced         Connection Settings (Kaspa Node and its IP Address Book; Domains: the .kachat
 //                    indexer and Trestly's; the Kaspa REST API), Kaspa Explorer, Testnet
 //   Help & About     the guides, then Created, Version, Website, Support Email, Privacy Policy, Open
@@ -98,7 +98,7 @@ export async function showSettings(opts) {
   if (isDockTab) bindTabTop();
   else $("#back").onclick = onBack;
   const on = (id, fn) => { const row = $(`#${id}`); if (row) row.onclick = fn; };
-  on("account", () => showAccountPage({ onBack: back, onDelete }));
+  on("account", () => showAccountPage({ onBack: back, onDelete, onSwitch: onLogOut }));
   on("security", () => showSecurity({ onBack: back }));
   on("sites", () => showConnectedSites({ onBack: back }));
   on("appearance", () => showAppearance({ onBack: back }));
@@ -116,6 +116,8 @@ const settingsIcon = (body) => `<svg width="20" height="20" viewBox="0 0 24 24" 
 // person.crop.circle / gearshape.2 / heart
 const PERSON_CIRCLE = settingsIcon('<circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="10" r="3"/><path d="M6.6 18.2c1.3-2 3.2-3 5.4-3s4.1 1 5.4 3"/>');
 const GEARS_ICON = settingsIcon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>');
+// person.2
+const PEOPLE_ICON = settingsIcon('<circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.6-3.7 3-5.8 6.2-5.8s5.6 2.1 6.2 5.8"/><path d="M15.5 4.9a3.2 3.2 0 0 1 0 6.2M17.2 14.1c2.3.6 3.7 2.4 4.1 5.4"/>');
 const HEART_ICON = settingsIcon('<path d="M12 20.2S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.5 2.5c0 6.1-8.5 10.9-8.5 10.9Z"/>');
 
 // questionmark.circle
@@ -167,13 +169,14 @@ function gateSeedPhrase(onBack) {
 
 // --- Account (K iOS a512e744 accountPage) ----------------------------------------------------
 
-async function showAccountPage({ onBack, onDelete }) {
-  const again = () => showAccountPage({ onBack, onDelete });
+async function showAccountPage({ onBack, onDelete, onSwitch = null }) {
+  const again = () => showAccountPage({ onBack, onDelete, onSwitch });
   const minutes = Number((await settings()).autoLockMinutes) || DEFAULT_AUTO_LOCK;
   render(`
     ${navHeader({ title: "Account" })}
     <section class="screen settings">
       <div class="glass list">${rowHtml("account-name", ICONS.pencil, "Account Name")}</div>
+      ${onSwitch ? `<div class="glass list">${rowHtml("switch-account", PEOPLE_ICON, "Switch Account")}</div>` : ""}
       <div class="section-header">Back Up Account</div>
       <div class="glass list">
         ${backupPending() ? `<button class="list-row settings-row" id="complete">
@@ -195,6 +198,10 @@ async function showAccountPage({ onBack, onDelete }) {
     </section>`, "settings");
   $("#back").onclick = onBack;
   $("#account-name").onclick = () => showAccountName({ onBack: again });
+  // the accounts screen, where another account is picked or one added (K iOS 345a03c3, audit 2026-12-03
+  // M11: Settings > Account has Switch Account everywhere; here it's where Log Out goes too)
+  const switcher = $("#switch-account");
+  if (switcher) switcher.onclick = onSwitch;
   const complete = $("#complete");
   if (complete) complete.onclick = () => openAccountBackup({ onClose: again });
   $("#seed").onclick = () => gateSeedPhrase(again);

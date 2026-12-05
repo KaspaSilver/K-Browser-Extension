@@ -2065,10 +2065,11 @@ export async function freshReceive({ reveal = true } = {}) {
     const label = labelFor(await spendingState(account.id), index);
     return { accountId: account.id, address, index, label, revealed: reveal };
   };
-  // Rule 1: the pointer from last time, while it is still untouched
+  // Rule 1: the pointer from last time, while it is still untouched - known unused only: an answer
+  // the busy API couldn't give isn't a no (K iOS 1756bbed, K-Desktop 08d6602)
   if (state.receiveIndex != null && !isQuantumIndex(state.receiveIndex)) {
     const address = await addressAt(state.receiveIndex);
-    if ((await addressUsedOrFunded(address)) !== true) {
+    if ((await addressUsedOrFunded(address)) === false) {
       if (!(await stillActive())) return null;
       if (reveal) await revealWaitingSlot(account.id, state.receiveIndex);
       return answer(state.receiveIndex, address);

@@ -54,9 +54,6 @@ textarea.cold-field { min-height: 0; resize: none; font-size: 13px; line-height:
 .cold-sheet-cancel { background: rgba(44, 44, 46, .72); border: .8px solid rgba(255, 255, 255, .18); color: var(--text); font-weight: 600; }
 .cold-sheet-confirm { background: var(--kaspa); color: #000; font-weight: 800; }
 .cold-sheet-confirm:disabled { background: var(--kaspa) !important; color: #000 !important; opacity: .4 !important; }
-@media (prefers-color-scheme: light) {
-  .cold-field, .cold-sheet-cancel { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .08); }
-}
 
 /* --- the kpub QR, in the receive screens' look (K iOS b49a021d ColdStorageKpubQRView, "Watch This
    Account"): styles.css's .rcv page, the lock in an accent circle, an orange eye on its note. ---- */
@@ -97,7 +94,6 @@ body.tab .cold-sign-frame canvas { width: 280px; height: 280px; }
 .cold-frame-controls button:hover { background: rgba(112, 199, 186, .12); }
 .cold-frame-counter { font-size: 12px; color: var(--muted); margin-top: -6px; }
 .cold-qr-step .cold-fee-warning { color: #ff9f0a; }
-@media (prefers-color-scheme: light) { .cold-qr-step .cold-fee-warning { color: #7a4b00; } }
 
 /* "Signed by KasSigner" (iOS checkmark.seal.fill in a green capsule). */
 .cold-signed-badge {

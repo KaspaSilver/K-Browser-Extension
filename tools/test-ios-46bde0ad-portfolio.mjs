@@ -196,7 +196,8 @@ await check("the Wallet's price card: the price, its move, the chart with Back t
   await settle(5);
   const el = page.document.getElementById("wallet-price");
   assert.match(clean(el), /Kaspa Price.*\$0\.13/);
-  assert.match(clean(el), /↑ 30\.00% 24h/);
+  // on 1D the live 24 h figure, not the line's, which can be behind it (K iOS 345a03c3 M20)
+  assert.match(clean(el), /↑ 4\.00% 24h/);
   assert.ok(el.querySelector(".trend-line"));
   assert.equal(worth.textContent, "$13.00");
   assert.equal(card.portfoliosWorthText(), "$13.00");

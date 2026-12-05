@@ -168,7 +168,7 @@ check("Add to Portfolio from a swap: dollars as US dollars, another coin priced 
   assert.equal(coin.fiatValue, 0);
   assert.match(core, /fiatCurrency = undefined, pricePending = fiatCurrency === null,/, "the prefill's null asks for the backfill");
   assert.match(core, /fiatValue: pricePending \? 0 : Number\(fiatValue\) \|\| 0,\n\s+fiatCurrency: \(!pricePending && portfolioFiatCurrency\(fiatCurrency\)\) \|\| store\.currency,/);
-  assert.match(core, /notes: pricePending \? PRICE_PENDING_NOTE : notes \|\| null/);
+  assert.match(core, /notes: importedNote\(notes, pricePending\)/);
   assert.match(core, /if \(pricePending\) startPriceBackfillIfNeeded\(\);/);
 });
 

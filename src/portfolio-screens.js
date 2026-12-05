@@ -1,5 +1,6 @@
 // The two chart screens - iOS PortfolioValueChartScreen, off the Portfolio page, and
-// KasPriceChartScreen, off the Wallet tab's price card since K iOS a512e744 - and the Compare Against sheet their gear opens. Each screen is drawn
+// KasPriceChartScreen, off the Wallet tab's price card since K iOS a512e744 - and Compare Against, the
+// panel their currency chip opens (K iOS 7e0a520b; a gear and a sheet of switches before). Each screen is drawn
 // once and then updated region by region (header, chart, range buttons, cards), so a price landing
 // never steals focus from the converter. Network Hashrate and its Mining Estimate left Portfolio
 // for K's Explorer (K iOS 961fc05a), which the extension doesn't have.
@@ -8,16 +9,16 @@ import { app, esc, render, $ } from "./ui.js";
 import * as dock from "./dock.js";
 import * as core from "./portfolio-core.js";
 import { mountAreaChart } from "./portfolio-charts.js";
-import { SF, openPanel, bindPullToRefresh, fitText } from "./portfolio-ui.js";
+import { SF, bindPullToRefresh, fitText } from "./portfolio-ui.js";
+import { bindActionPanel } from "./action-panel.js";
 
 const { market, store } = core;
 
-function navBar(title, { gear = false, backLabel = "Portfolio" } = {}) {
+function navBar(title, { backLabel = "Portfolio" } = {}) {
   return `
     <header class="navbar pf-navbar">
       <button class="nav-back" id="back" aria-label="${esc(backLabel)}">${SF.back()}<span>${esc(backLabel)}</span></button>
       <div class="nav-title">${esc(title)}</div>
-      ${gear ? `<button class="icon plain nav-right pf-gear" id="pf-gear" aria-label="Chart settings">${SF.gear(21)}</button>` : ""}
     </header>`;
 }
 
@@ -38,10 +39,41 @@ function bindRangePicker(onChange) {
   }
 }
 
-/** The unit chip beside the big number: the code and the flip arrows; orange while flipped. */
-function chipHtml() {
-  if (!core.canFlip()) return "";
-  return `<span class="pf-chip ${market.flipped ? "flipped" : ""}">${esc(core.unitCode(core.chartUnit()))}${SF.arrowLeftRight(10)}</span>`;
+/** The big number, which a click flips between the app's currency and the pair last picked, and beside
+ *  it what it counts in (K iOS 7e0a520b ChartCurrencyChip): a click there opens Compare Against. */
+function bigRowHtml(text) {
+  return `<div class="pf-big-row"><button class="pf-big-btn" id="pf-flip" aria-label="Show in the other currency"><span class="pf-big" data-fit="0.6">${text}</span></button>
+    <button type="button" class="pf-chip ${market.flipped ? "flipped" : ""}" id="pf-compare" aria-label="Compare Against" title="Compare Against">${esc(core.unitCode(core.chartUnit()))}${CHIP_CHEVRON}</button></div>`;
+}
+const CHIP_CHEVRON = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const pairIcon = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const PAIR_ICONS = {
+  dollar: pairIcon('<path d="M12 3v18M16.5 7.5c-.8-1.3-2.5-2-4.5-2-2.6 0-4.2 1.3-4.2 3.1 0 4.3 8.9 2.3 8.9 6.9 0 1.9-1.8 3.1-4.7 3.1-2.2 0-3.9-.8-4.8-2.2"/>'),
+  bitcoin: pairIcon('<path d="M7.5 5.5h6a3 3 0 0 1 0 6h-6m0 0h7a3.2 3.2 0 0 1 0 6.5h-7m0-12.5v12.5M10 3.5v2m3 0v-2m-3 15v2m3 0v-2"/>'),
+  banknote: pairIcon('<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>'),
+  chart: pairIcon('<path d="M3.5 3.5v17h17"/><path d="m7 15.5 4-4.5 3 3 6-7"/>'),
+  metal: pairIcon('<path d="m4 19 2.5-6h11L20 19Z"/><path d="m8.5 13 1.8-5h3.4l1.8 5"/>'),
+};
+/** The app's currency's name ("US Dollar"). */
+function currencyName() {
+  if (store.currency === "btc") return "Bitcoin";
+  try { return new Intl.DisplayNames(["en"], { type: "currency" }).of(store.currency.toUpperCase()) || store.currency.toUpperCase(); } catch { return store.currency.toUpperCase(); }
+}
+/** Compare Against (K iOS 7e0a520b, K-Desktop 0262306): the app's currency, bitcoin (US dollars when
+ *  the app counts in bitcoin), VOO, gold and silver; the one shown is ticked. */
+function bindCompare(onPick) {
+  bindActionPanel($("#pf-compare"), {
+    label: "Compare Against", below: true,
+    items: () => {
+      const btc = store.currency === "btc";
+      const pair = (id, title, hint, icon) => ({ title, hint, icon, checked: market.flipped && store.chartPair === id, action: () => { onPick(); core.showChartIn(id); } });
+      return [
+        { title: currencyName(), icon: btc ? PAIR_ICONS.bitcoin : PAIR_ICONS.banknote, checked: !market.flipped, action: () => { onPick(); core.showChartIn(null); } },
+        pair("bitcoin", btc ? "US Dollar" : "Bitcoin", btc ? "" : core.CHART_PAIRS.bitcoin.subtitle, btc ? PAIR_ICONS.dollar : PAIR_ICONS.bitcoin),
+        ...["voo", "gold", "silver"].map((id) => pair(id, core.CHART_PAIRS[id].title, core.CHART_PAIRS[id].subtitle, id === "voo" ? PAIR_ICONS.chart : PAIR_ICONS.metal)),
+      ];
+    },
+  });
 }
 
 /** ChartRangeSummary: "start → end" over the return across the two points. */
@@ -88,7 +120,7 @@ const converter = { kasText: "1", fiatText: "", editing: "kas" };
 export function showPriceScreen({ onBack, backLabel = "Portfolio", screen = "portfolio:price" }) {
   const state = { scrubbed: null, range: null };
   render(`
-    ${navBar("KAS Price", { gear: true, backLabel })}
+    ${navBar("KAS Price", { backLabel })}
     <div class="pf-scroll pf-pad" id="pf-scroll">
       <div class="pf-ptr" id="pf-ptr"><span class="spinner small-spin"></span></div>
       <div class="pf-chart-head" id="pf-head"></div>
@@ -106,7 +138,6 @@ export function showPriceScreen({ onBack, backLabel = "Portfolio", screen = "por
   dock.remember(async () => { await core.loadStore(); showPriceScreen({ onBack, backLabel, screen }); });
   const root = $("#pf-scroll");
   $("#back").onclick = () => { unsubscribe(); onBack(); };
-  $("#pf-gear").onclick = showCompareSheet;
   bindPullToRefresh($("#pf-scroll"), $("#pf-ptr"), () => core.pullRefresh());
 
   const flip = () => {
@@ -123,10 +154,11 @@ export function showPriceScreen({ onBack, backLabel = "Portfolio", screen = "por
       <div class="pf-ch-title"><img src="icons/kaspa-logo.png" alt="" class="pf-logo30" /><span>Kaspa</span></div>
       ${state.scrubbed ? `<div class="muted pf-sub">${esc(new Date(state.scrubbed[0]).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }))}</div>` : ""}
       ${state.range ? rangeSummaryHtml(state.range, (v) => core.priceIn(v, unit), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}
-      <button class="pf-big-row" id="pf-flip" ${core.canFlip() ? "" : "tabindex=\"-1\""}><span class="pf-big" data-fit="0.6">${current != null ? esc(core.priceIn(current, unit)) : "—"}</span>${chipHtml()}</button>
+      ${bigRowHtml(current != null ? esc(core.priceIn(current, unit)) : "—")}
       ${!state.scrubbed && !state.range && change ? `
         <div class="pf-change-line ${change.amount >= 0 ? "up" : "down"}">${change.amount >= 0 ? SF.arrowUp(12) : SF.arrowDown(12)}<span class="strong">${Math.abs(change.percent).toFixed(2)}%</span><span class="pf-range-label">${esc(core.rangeLabel(market.rangeDays))}</span></div>` : ""}`;
     $("#pf-flip").onclick = flip;
+    bindCompare(() => { state.scrubbed = null; state.range = null; });
     fitText($("#pf-head"));
   };
 
@@ -219,7 +251,7 @@ export function showPriceScreen({ onBack, backLabel = "Portfolio", screen = "por
 export function showValueScreen({ onBack }) {
   const state = { scrubbed: null, range: null };
   render(`
-    ${navBar("Value Over Time", { gear: true })}
+    ${navBar("Value Over Time")}
     <div class="pf-scroll pf-pad" id="pf-scroll">
       <div class="pf-ptr" id="pf-ptr"><span class="spinner small-spin"></span></div>
       <div class="pf-chart-head" id="pf-head"></div>
@@ -231,7 +263,6 @@ export function showValueScreen({ onBack }) {
   dock.remember(async () => { await core.loadStore(); showValueScreen({ onBack }); });
   const root = $("#pf-scroll");
   $("#back").onclick = () => { unsubscribe(); onBack(); };
-  $("#pf-gear").onclick = showCompareSheet;
   bindPullToRefresh($("#pf-scroll"), $("#pf-ptr"), () => core.pullRefresh());
 
   const hidden = () => store.valuesHidden;
@@ -252,12 +283,13 @@ export function showValueScreen({ onBack }) {
       <div class="pf-ch-title"><span>Portfolio Value</span></div>
       ${state.scrubbed ? `<div class="muted pf-sub">${esc(new Date(state.scrubbed[0]).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }))}</div>` : ""}
       ${state.range ? rangeSummaryHtml(state.range, chartMoney, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}
-      <button class="pf-big-row" id="pf-flip"><span class="pf-big" data-fit="0.6">${current != null ? esc(chartMoney(current)) : "—"}</span>${chipHtml()}</button>
+      ${bigRowHtml(current != null ? esc(chartMoney(current)) : "—")}
       ${!state.scrubbed && !state.range && change ? `
         <div class="pf-change-line ${change.amount >= 0 ? "up" : "down"}">${change.amount >= 0 ? SF.arrowUpRight() : SF.arrowDownRight()}<span class="strong">${hidden()
           ? `${Math.abs(change.percent).toFixed(2)}%`
           : `${esc(core.amountIn(Math.abs(change.amount), unit))} (${Math.abs(change.percent).toFixed(2)}%)`}</span><span class="pf-range-label">${esc(core.rangeLabel(market.rangeDays))}</span></div>` : ""}`;
     $("#pf-flip").onclick = flip;
+    bindCompare(() => { state.scrubbed = null; state.range = null; });
     fitText($("#pf-head"));
   };
 
@@ -318,44 +350,4 @@ export function showValueScreen({ onBack }) {
   core.refreshSpotPriceIfStale();
   core.ensureHistory(market.rangeDays);
   if (market.flipped) core.ensureAltSeries();
-}
-
-// =================================================================================================
-// Compare Against (ChartPairSettingsSheet)
-// =================================================================================================
-
-const PAIR_ROWS = [
-  ["bitcoin", SF.bitcoin(24), "#ff9f0a"],
-  ["voo", SF.chartCircle(24), "var(--kaspa)"],
-  ["gold", SF.hexCircle(24), "#ffd60a"],
-  ["silver", SF.hexCircle(24), "#8e8e93"],
-];
-
-export function showCompareSheet() {
-  const body = () => `
-    <div class="pf-compare">
-      <div class="pf-compare-title">Compare Against</div>
-      <p class="muted pf-compare-text">Tap the price or your value to see it in the pair you pick here. One at a time.</p>
-      <div class="pf-glass pf-compare-card">
-        ${PAIR_ROWS.map(([pair, icon, tint], i) => `
-          ${i ? '<div class="pf-divider inset56"></div>' : ""}
-          <div class="pf-compare-row">
-            <span class="pf-compare-icon" style="color:${tint}">${icon}</span>
-            <span class="pf-compare-text-block"><span class="strong">${esc(core.CHART_PAIRS[pair].title)}</span><span class="muted pf-caption">${esc(core.CHART_PAIRS[pair].subtitle)}</span></span>
-            <button class="toggle ${store.chartPair === pair ? "on" : ""}" data-pair="${pair}" role="switch" aria-checked="${store.chartPair === pair}" aria-label="${esc(core.CHART_PAIRS[pair].title)}"></button>
-          </div>`).join("")}
-      </div>
-    </div>`;
-  const panel = openPanel({ title: "", body: body(), size: 440, className: "pf-barless" });
-  const bind = () => {
-    for (const toggle of panel.body.querySelectorAll("[data-pair]")) {
-      toggle.onclick = async () => {
-        const pair = toggle.dataset.pair;
-        await core.setChartPair(store.chartPair === pair ? null : pair);
-        panel.setBody(body());
-        bind();
-      };
-    }
-  };
-  bind();
 }

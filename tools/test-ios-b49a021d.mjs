@@ -57,7 +57,7 @@ await check("the deposit: Send KAS from K only while waiting and not sent; the s
   assert.match(swaps, /if \(status !== "new" && status !== "waiting"\) return "";/);
   // recorded through the engine's recordDepositSend (K-Desktop caf31b5 #2), pending on an unknown outcome
   assert.match(swaps, /const note = \(what\) => changeHistory\(\(list\) => recordDepositSend\(list\.find\(\(x\) => x\.id === id\), what\)\);/);
-  assert.match(swaps, /if \(!swap\?\.payinAddress \|\| swap\.kasSendTxId \|\| swap\.kasSendUnconfirmed \|\| amountSompi == null \|\| !main\) return;/);
+  assert.match(swaps, /if \(!swap\?\.payinAddress \|\| !swap\.soldFrom\?\.address \|\| swap\.kasSendTxId \|\| swap\.kasSendUnconfirmed \|\| amountSompi == null \|\| !main\) return;/);
   assert.match(send, /try \{ opts\.onSent\?\.\(\{ txid \}\); \}/, "Send Kaspa hands its txid on");
   // a send whose outcome is unknown may land: the order is kept as pending, never sent again (K iOS d88891ea)
   assert.match(send, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN\) \{ try \{ opts\.onOutcomeUnknown\?\.\(\{ txid: error\.txid/);

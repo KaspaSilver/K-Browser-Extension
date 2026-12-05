@@ -14,3 +14,12 @@
 @keyframes action-fade { from { opacity: 0; } }
 @keyframes action-rise { from { opacity: 0; scale: .86; } }
 @media (prefers-reduced-motion: reduce) { .action-layer, .action-panel { animation: none; } }
+/* A panel under its button (the charts' Compare Against); a hint under a title; the one in use ticked. */
+.action-panel.below { transform-origin: top center; max-height: calc(100vh - 120px); }
+.action-row-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.action-row-copy small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.action-row-check { flex: none; display: inline-flex; color: var(--kaspa); }
+.action-row-check svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.action-row.tint-orange .action-row-icon { color: #ff9f0a; background: rgba(255, 159, 10, .18); }
+.action-row.tint-danger { color: var(--danger); }
+.action-row.tint-danger .action-row-icon { color: var(--danger); background: rgba(255, 107, 107, .18); }

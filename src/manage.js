@@ -66,6 +66,7 @@ import { carryAccountData } from "./account-data.js";
 import { shownActiveAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import { sompiFromUserText } from "./amounts.js";
 import { showAddToPortfolio } from "./portfolio.js";
+import { openActionPanel } from "./action-panel.js";
 import { loadOwnAddresses, ownAddressLabel } from "./own-addresses.js";
 import { ownHistoryAmount } from "../shared/engine/history-amounts.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
@@ -350,7 +351,7 @@ function outgoingBreakdown(tx, address) {
 }
 
 // iOS TransactionActionsSheet: Open in Explorer, and Add to Portfolio when the transaction has
-// a direction (a buy or a sell of KAS for this address).
+// a direction (a buy or a sell of KAS for this address) - not Moved, which is neither.
 function showTransactionSheet(tx, sourceAddress, onDone) {
   const summary = tx.direction ? `${tx.direction === "out" ? "Sent" : "Received"} ${portfolioKas(tx.amountSompi)}${tx.time ? ` on ${txDate(tx.time)}` : ""}` : "";
   showSheet({
@@ -362,7 +363,7 @@ function showTransactionSheet(tx, sourceAddress, onDone) {
       subtitle: "Opens this transaction on the block explorer.",
       icon: SF.safari,
       onClick: () => window.open(wallet.explorerTxUrl(tx.txid), "_blank", "noopener"),
-    }, ...(tx.direction ? [{
+    }, ...(tx.direction && !tx.moved ? [{
       label: "Add to Portfolio",
       subtitle: "Records it as a buy or a sell in a portfolio of your choosing.",
       icon: SF.chartPieFill,
@@ -407,8 +408,9 @@ function bindTabsContent(state, { address, repaint, reloadHistory, reloadCoins, 
   for (const row of app.querySelectorAll("[data-tx]")) row.onclick = () => {
     const tx = state.history.txs[Number(row.dataset.tx)];
     // the sheet's summary and Add to Portfolio use the row's own figure
-    const { direction, amountSompi } = historyRow(tx, address);
-    showTransactionSheet({ ...tx, direction, amountSompi }, address, repaint);
+    // Moved (all of it to your own addresses) isn't a buy or a sell (K iOS 7d1617b9, audit 2026-12-04 M16)
+    const { direction, amountSompi, moved } = historyRow(tx, address);
+    showTransactionSheet({ ...tx, direction, amountSompi, moved }, address, repaint);
   };
   const historyRetry = $("#history-retry");
   if (historyRetry) historyRetry.onclick = reloadHistory;
@@ -583,17 +585,28 @@ export function addressOptionsButtonHtml() {
   return `<div class="nav-right bar-circles"><button class="bar-circle" id="address-options" aria-label="Address Actions" title="Address Actions">${SF.ellipsis}</button></div>`;
 }
 
+/** A sheet's rows as the action panel's choices (K iOS e36493c5: New Address, an address card's ⋮ and
+ *  the options on every address page open in the panel beside them): the title, its icon, the line
+ *  under it. */
+export function panelItems(rows) {
+  return rows.map((row) => ({ title: row.label, hint: row.subtitle || "", icon: row.icon, action: row.onClick, disabled: Boolean(row.disabled), tint: row.danger ? "danger" : row.tint || null }));
+}
+/** `rows` (showSheet's shape) in the panel beside `anchor`: under it near the top, over it lower down. */
+export function showMenuPanel(anchor, { label, rows, align = "end" }) {
+  openActionPanel(anchor, { label, align, below: "auto", items: () => panelItems(rows) });
+}
+
 /**
  * @param {object} opts
  * @param {string} opts.address
+ * @param {Element} [opts.anchor]          the button it opens beside (the page's ⋮)
  * @param {Function} [opts.onViewPrivateKey] left out where the app doesn't hold the key (Cold Storage)
  * @param {Function} [opts.onViewPublicKey]  left out on a quantum-safe address: its key stays hidden until it spends
  * @param {object[]} [opts.extraRows]
  */
-export function showAddressActions({ address, onViewPrivateKey = null, onViewPublicKey = null, extraRows = [] }) {
-  showSheet({
-    title: "Address Actions",
-    cancel: false,
+export function showAddressActions({ address, anchor = document.getElementById("address-options"), onViewPrivateKey = null, onViewPublicKey = null, extraRows = [] }) {
+  showMenuPanel(anchor, {
+    label: "Address Actions",
     rows: [
       ...(onViewPrivateKey ? [{ label: "View Private Key", subtitle: "The key that spends this address. Never share it.", icon: SF.keyFill, onClick: onViewPrivateKey }] : []),
       ...(onViewPublicKey ? [{ label: "View Public Key", subtitle: "The public half of this address, for anyone who asks for it.", icon: SF.number, onClick: onViewPublicKey }] : []),
@@ -880,11 +893,9 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
 
   // The ⋮ keeps Send to Chatting Address and Hide (K iOS 824a30bb): Copy, Send, Receive and Rename
   // are the card's buttons; its Received switch between them (K iOS b2d6775c).
-  const rowActions = (row) => {
-    showSheet({
-      title: displayLabel(row),
-      subtitle: shortAddress(row.address),
-      cancel: false,
+  const rowActions = (row, anchor) => {
+    showMenuPanel(anchor, {
+      label: displayLabel(row),
       rows: [
         // Send Kaspa from this address with the Chatting Address already the recipient (KaPay iOS
         // 17bda71); nothing to send from an empty one
@@ -904,10 +915,10 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   };
   // The Chatting Address's ⋮: only its Received switch (K iOS b2d6775c chattingActionsSheet; it
   // can't be hidden or sent to itself).
-  const chattingActions = () => {
+  const chattingActions = (anchor) => {
     const address = state.chatting?.address;
     if (!address) return;
-    showSheet({ title: "Chatting Address", subtitle: shortAddress(address), cancel: false, rows: [receiveSwitchRow(address, { isChatting: true })] });
+    showMenuPanel(anchor, { label: "Chatting Address", rows: [receiveSwitchRow(address, { isChatting: true })] });
   };
   /** A card's own buttons: Copy, Send, Receive, Rename. */
   const cardAction = (row, action) => {
@@ -965,9 +976,8 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   // or a Quantum-Protected address, saying kUSDT can't use a quantum one. Address Visibility and
   // Discover Addresses are the buttons at the top right.
   const openNewAddress = () => {
-    showSheet({
-      title: "New Address",
-      cancel: false,
+    showMenuPanel($("#new-address"), {
+      label: "New Address",
       rows: [
         { label: "Regular Address", subtitle: "Like Receive gives you. Works with everything, kUSDT included.", icon: SF.plusCircle, onClick: () => generate({ quantum: false }) },
         { label: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends. kUSDT can't be sent to or received on it.", icon: SF.shield, onClick: () => generate({ quantum: true }) },
@@ -1124,7 +1134,8 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     const chattingEl = $("#open-chatting");
     if (chattingEl) {
       chattingEl.onclick = (event) => {
-        if (event.target.closest("[data-chatting-menu]")) { chattingActions(); return; }
+        const menu = event.target.closest("[data-chatting-menu]");
+        if (menu) { chattingActions(menu); return; }
         const button = event.target.closest("[data-card-action]");
         if (button) { if (!button.disabled) chattingAction(button.dataset.cardAction); return; }
         // its Send and Receive are on this card (K iOS 824a30bb)
@@ -1141,7 +1152,8 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
       card.onclick = (event) => {
         if (swipes.get(card.dataset.open)?.wasSwiped()) return;
         const row = byIndex(card.dataset.open);
-        if (event.target.closest("[data-menu]")) { rowActions(row); return; }
+        const menu = event.target.closest("[data-menu]");
+        if (menu) { rowActions(row, menu); return; }
         const button = event.target.closest("[data-card-action]");
         if (button) { if (!button.disabled) cardAction(row, button.dataset.cardAction); return; }
         showSpendingAddress({ row, onBack: back });

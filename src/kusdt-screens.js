@@ -21,7 +21,7 @@
 import { app, esc, render, $, toast, copyText, showSheet, showAlert, ICONS, unitText } from "./ui.js";
 import { remember } from "./dock.js";
 import * as wallet from "./wallet.js";
-import { NETWORK, KAS_UNIT } from "./net.js";
+import { NETWORK, KAS_UNIT, IS_TESTNET } from "./net.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
 import {
   KUSDT_TOKEN, kusdtDeployment, formatKusdt, typedKusdt, kusdtDollars, kusdtUnitsFromText, canHoldKusdt, KUSDT_DECIMALS,
@@ -55,6 +55,9 @@ import { managedAddressCardHtml } from "./manage.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
 import "./kusdt.css";
+
+// creditcard: Send kUSDT's Buy kUSDT with Debit Card
+const CARD_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 14.5h4"/></svg>';
 
 const SYMBOL = KUSDT_TOKEN.symbol;
 const KAS_PER_COIN = KUSDT_TOKEN.kasPerCoinSompi;
@@ -347,7 +350,8 @@ export function openKusdtSend({ startFrom = null, recipient = null, recipientNam
       return w.discovering || w.refreshing || !w.known
         ? `<div class="kusdt-from-empty">${spinnerLine(KUSDT_TEXT.fromChecking)}</div>`
         : `<div class="kusdt-from-empty"><p class="muted">${esc(KUSDT_TEXT.fromNone)}</p>
-            <button type="button" class="ios-capsule with-icon" id="kusdt-from-swap">${KUSDT_ICONS.dollarCircle}<span>Swap for kUSDT</span></button></div>`;
+            <button type="button" class="ios-capsule with-icon" id="kusdt-from-swap">${KUSDT_ICONS.dollarCircle}<span>Swap for kUSDT</span></button>
+            ${IS_TESTNET ? "" : `<button type="button" class="ios-capsule with-icon kusdt-from-card" id="kusdt-from-card">${CARD_ICON}<span>Buy kUSDT with Debit Card</span></button>`}</div>`;
     }
     return `<div class="glass list">${list.map((h) => {
       const on = selected?.id === h.id;
@@ -375,6 +379,9 @@ export function openKusdtSend({ startFrom = null, recipient = null, recipientNam
     const box = handle?.el?.querySelector("#kusdt-from-list");
     if (!box) return;
     box.querySelector("#kusdt-from-swap")?.addEventListener("click", () => openKusdtSwap());
+    // Trestly's buy page (K iOS 345a03c3, K-Desktop 48c3a4f): the kUSDT lands at the Chatting Address,
+    // and shows here once it has
+    box.querySelector("#kusdt-from-card")?.addEventListener("click", () => { import("./buy-kaspa.js").then((m) => m.openDebitCardBuy()).catch(() => {}); });
     for (const row of box.querySelectorAll("[data-from]")) {
       row.onclick = () => {
         if (S.sending) return;

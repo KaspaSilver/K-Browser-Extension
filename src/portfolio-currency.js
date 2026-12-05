@@ -14,7 +14,20 @@ import { csvText } from "./csv-text.js";
 export const PRICE_PENDING_NOTE = "Price loading, will fill in automatically";
 const LEGACY_PRICE_UNAVAILABLE_NOTE = "Price unavailable — set manually";
 export function isPricePending(notes) {
-  return notes === PRICE_PENDING_NOTE || notes === LEGACY_PRICE_UNAVAILABLE_NOTE;
+  // alone, or after the row's transaction ID (K iOS bbb15042)
+  const text = String(notes || "");
+  return text.endsWith(PRICE_PENDING_NOTE) || text.endsWith(LEGACY_PRICE_UNAVAILABLE_NOTE);
+}
+/** An entry from an address has its transaction ID as its note (K iOS bbb15042, K-Desktop c40ee43),
+ *  followed by the price marker while its price is still loading. */
+export function importedNote(txId, pricePending) {
+  return pricePending ? (txId ? `${txId} · ${PRICE_PENDING_NOTE}` : PRICE_PENDING_NOTE) : txId || null;
+}
+/** A note once the price is in: the marker gone, what came before it kept. */
+export function settledNote(notes) {
+  let text = String(notes || "");
+  for (const marker of [PRICE_PENDING_NOTE, LEGACY_PRICE_UNAVAILABLE_NOTE]) if (text.endsWith(marker)) text = text.slice(0, -marker.length);
+  return text.replace(/^[·\s]+|[·\s]+$/g, "") || null;
 }
 
 export const MIXED_CURRENCY_NOTE = "Some entries are in another currency.";

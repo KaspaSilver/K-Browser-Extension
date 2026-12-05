@@ -216,11 +216,11 @@ await check("Buy kUSDT: how to pay where the card is offered, then the address s
   assert.match(swaps, /\$\{cardBuyOffered\(\) \? row\("card", BUY_KUSDT_HOW_TEXT\.cardTitle/);
   assert.match(swaps, /state\.flowPath\.push\(\{ kind: "buyKusdt" \}\);/);
   assert.match(swaps, /openDebitCardBuy\(\);/);
-  assert.match(swaps, /const pick = defaultSellPick\(\{ anyCoin, target: kusdtTarget\(\), picked: state\.kusdtFromPickedByPerson, choices, kept: KAS_KEPT_FOR_BUY, saleSompi \}\);/);
+  assert.match(swaps, /const pick = defaultSellPick\(\{ anyCoin, target: kusdtTarget\(\), picked: state\.kusdtFromPickedByPerson, choices, kept: KAS_KEPT_FOR_BUY \}\);/);
 });
 
 await check("Buy Kaspa with kUSDT: none held turns Buy off with the note and Buy kUSDT; the where step never blocks", () => {
-  assert.match(swaps, /const canSwap = state\.estimate\.status === "success" && !busy && \(!kusdt \|\| state\.kusdtQuote != null\) && !lacksKusdt && hasPayout;/);
+  assert.match(swaps, /const canSwap = state\.estimate\.status === "success" && !busy && \(!kusdt \|\| state\.kusdtQuote != null\) && !lacksKusdt && hasPayout\n\s+&& \(!asksFrom \|\| \(hasSaleSource\(\) && !saleShortNow\(\)\)\);/);
   assert.match(swaps, /noKusdtNoteText\(\{ failed: kusdtHoldingsState\(\)\.failed \}\)/);
   assert.match(swaps, /<button class="big" data-swap-buy-kusdt-first>\$\{esc\(NO_KUSDT_TEXT\.buyKusdt\)\}<\/button>/);
   assert.match(swaps, /state\.flowStart = "buy";\n\s+state\.flowPath = \[\{ kind: buyKusdtFirstStep\(cardBuyOffered\(\)\) \}\];/, "Back returns to what to pay with");
