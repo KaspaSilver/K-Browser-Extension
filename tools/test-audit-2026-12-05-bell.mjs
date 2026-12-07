@@ -1,17 +1,16 @@
-// Audit 2026-12-05, the bell and Cold Storage:
+// Audit 2026-12-05, the bell (its Cold Storage checks went with Cold Storage, in the K app since
+// 2026-12-07):
 // - C1 an address just handed out or made starts from 0 in the bell (noteFreshAddress), so a payment
 //   before the bell's first look rings; coins from before it was handed out never do;
 // - C3 only someone else's payment explains a rise: own change among the newest transactions no
 //   longer hides a receipt, and what isn't explained is looked for in the coins;
 // - C5 a transaction whose inputs can't be placed yet waits for the next look (not filed, the
-//   starting point kept); a Cold Storage send tells the bell it is its own;
-// - C2 a quantum send's change never goes to a hidden quantum address; C4 Manage Addresses' snapshot
-//   is its account's; C6 Discover Addresses says when the balances couldn't be read; C8 a contacts
-//   import keeps save's case rule; C10 Cold Storage's list is its wallet account's; a Moved row has
-//   no minus.
+//   starting point kept);
+// - C4 Manage Addresses' snapshot is its account's; C8 a contacts import keeps save's case rule; a
+//   Moved row has no minus.
 // src/bell.js runs for real with its screen and wallet modules stood in for (as in
 // tools/test-ios-46bde0ad-kusdt-bell.mjs); the rest are pure helpers and source checks.
-// Run: node tools/test-audit-2026-12-05-cold-bell.mjs
+// Run: node tools/test-audit-2026-12-05-bell.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -259,10 +258,7 @@ await check("C5: still not known after ten minutes: filed as before", async () =
   assert.deepEqual(titles(), ["Received 1 KAS"]);
 });
 
-const send = read("src/cold-send.js");
-const cold = read("src/cold.js");
 const manage = read("src/manage.js");
-const popup = read("src/popup.js");
 const book = read("src/address-book.js");
 const receive = read("src/receive-screen.js");
 const request = read("src/request-payment.js");
@@ -275,35 +271,14 @@ const slice = (text, from, to) => {
   return text.slice(start, end);
 };
 
-await check("C5: a Cold Storage send tells its account's bell the transaction is its own", () => {
-  assert.match(send, /import \* as bell from "\.\/bell\.js";/);
-  assert.match(send, /const ownerMain = vault\.readAccounts\(\)/);
-  const broadcast = slice(send, "const broadcast = async () => {", "\n  };\n");
-  assert.match(broadcast, /const txid = String\(await broadcastSigned\([^\n]*\n[\s\S]*?if \(txid\) ownerMain\.then\(\(main\) => \{ if \(main\) bell\.noteOwnTransaction\(main, txid\); \}\);/);
-  assert.ok(broadcast.indexOf("noteOwnTransaction") < broadcast.indexOf("holdSubmittedCoins"), "before anything else can fail");
-});
-
 // --- C1 call sites -----------------------------------------------------------------------------------
 
-await check("C1: Receive, a payment request, Generate and a quantum address added note the address", () => {
+await check("C1: Receive, a payment request and Generate note the address", () => {
   assert.match(receive, /if \(ok\) \{ noteFreshAddress\(main, picked\.address\); return true; \}/);
   assert.match(request, /state\.fresh = reserved;\n[\s\S]{0,200}noteFreshAddress\(signer\?\.address \|\| null, reserved\.address\);/);
   const generate = slice(manage, "async function generate({ quantum })", "\n  }\n");
   assert.match(generate, /await load\(\);[\s\S]*noteFreshAddress\(state\.chatting\?\.address \|\| null, made\.address\)/);
-  const coldGenerate = slice(cold, "async function generate()", "\n  }\n");
-  assert.match(coldGenerate, /if \(made && epoch === walletEpoch\) noteFreshAddress\(null, made\.address\);/);
-  assert.match(cold, /if \(error\) return error;\n[^\n]*\n\s+if \(epoch === walletEpoch\) noteFreshAddress\(null, quantumAddressInput\(address\)\);/);
   assert.match(bellSource, /export function noteFreshAddress\(main, address\)/);
-});
-
-// --- C2 ---------------------------------------------------------------------------------------------
-
-await check("C2: a quantum send's change is picked among the account's quantum addresses not hidden", () => {
-  assert.match(cold, /const changeRecords = latest\.quantumAddresses\.filter\(\(q, position\) => !hidden\.has\(COLD_QUANTUM_INDEX_BASE \+ position\)\);/);
-  assert.match(cold, /quantumInfo = \{ record, records: latest\.quantumAddresses, changeRecords,/);
-  assert.match(send, /const changeRecords = quantum \? \(quantum\.changeRecords \|\| quantum\.records\) : null;/);
-  assert.equal((send.match(/freshQuantumChange\(changeRecords, from\)/g) || []).length, 2, "the send's change and the compound's destination");
-  assert.doesNotMatch(send, /freshQuantumChange\(quantum\.records/);
 });
 
 // --- C4 ---------------------------------------------------------------------------------------------
@@ -314,19 +289,6 @@ await check("C4: Manage Addresses paints its snapshot only for the account it wa
   assert.match(show, /const snapshot = snapshotFor\(shownAccount\(\)\.id\);\n\s+if \(!snapshot\) listSnapshot = null;\n\s+const state = \{ list: snapshot, loading: !snapshot,/);
   assert.doesNotMatch(show, /list: listSnapshot/);
   assert.match(manage, /import \{ shownAccount, shownActiveAccount, SWITCHED_ELSEWHERE \} from "\.\/account-scope\.js";/);
-});
-
-// --- C6 ---------------------------------------------------------------------------------------------
-
-await check("C6: Discover Addresses says the balances couldn't be read, and leaves the account as it was", () => {
-  const discover = slice(cold, "async function discoverAddresses(accountId, onProgress)", "\n}\n");
-  assert.equal((discover.match(/catch \{ throw new Error\(DISCOVER_UNREAD\); \}/g) || []).length, 2, "both the active-address read and the sweep");
-  assert.doesNotMatch(discover, /catch \{ break; \}/);
-  assert.doesNotMatch(discover, /a balance we cannot read is not an empty one; the name check still decides below/);
-  assert.ok(discover.lastIndexOf("DISCOVER_UNREAD") < discover.indexOf("await updateAccount(accountId"), "thrown before the account is written");
-  assert.match(cold, /const DISCOVER_UNREAD = "K couldn't read the balances just now\. Nothing was changed\. Try again\.";/);
-  const screen = slice(cold, "async function discover()", "\n  }\n");
-  assert.match(screen, /catch \(error\) \{\n\s+message = error\.message;/, "the toast says so");
 });
 
 // --- C8 ---------------------------------------------------------------------------------------------
@@ -343,19 +305,6 @@ await check("C8: a contacts import keeps save's rule - all capitals lowercased, 
   assert.doesNotMatch(importText, /normalize\(e\.address\)|normalize\(incoming\.address\)/);
   const save = slice(book, "async function save({", "\n}\n");
   assert.match(save, /const a = lowercasedKaspaAddress\(address\);/);
-});
-
-// --- C10 --------------------------------------------------------------------------------------------
-
-await check("C10: Cold Storage paints only its own wallet account's list", () => {
-  assert.match(cold, /export function leaveColdWalletAccount\(\) \{\n\s+walletEpoch \+= 1;\n\s+store = \{ key: null, accounts: \[\], epoch: walletEpoch \};/);
-  assert.match(cold, /if \(epoch === walletEpoch\) store = \{ key, accounts, epoch \};/);
-  assert.match(cold, /let accounts = store\.epoch === walletEpoch && store\.accounts\.length \? store\.accounts : null;/);
-  assert.match(cold, /account: \(store\.epoch === walletEpoch && store\.accounts\.find\(\(a\) => a\.id === accountId\)\) \|\| null,/);
-  const save = slice(cold, "async function saveAccounts(accounts, key)", "\n}\n");
-  assert.doesNotMatch(save, /store =/, "a write ending after a switch paints nothing");
-  const leave = slice(popup, "async function leaveAccount()", "\n}\n");
-  assert.match(leave, /leaveColdWalletAccount\(\);/);
 });
 
 // --- cosmetic ---------------------------------------------------------------------------------------

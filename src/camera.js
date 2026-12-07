@@ -1,7 +1,6 @@
-// Camera QR scanning - iOS QRScannerView (one text code: a kpub, a recipient) and
-// MultiFrameQRScannerView (KasSigner's binary multi-frame signed transaction), over
-// getUserMedia + jsQR. jsQR's binaryData keeps every byte; BarcodeDetector only returns text,
-// which corrupts binary frames, so it is not used.
+// Camera QR scanning - iOS QRScannerView (one text code: a recipient, an address), over
+// getUserMedia + jsQR. KasSigner's multi-frame scan went with Cold Storage, which is in the K app
+// since 2026-12-07.
 //
 // A toolbar popup can't show the browser's camera permission prompt (the request just fails).
 // When that happens the scanner offers to open KaPay in a tab, where the prompt works;
@@ -17,15 +16,9 @@ let finishOpenScan = null;
 
 const CLOSE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
-/**
- * Opens the scanner over the current screen.
- *   scanQr({ title, hint })                                   -> Promise<string | null>
- *   scanQr({ title, hint, onBinaryFrame: (bytes) => result })  -> Promise<Uint8Array | null>
- * For binary scans, onBinaryFrame gets each frame's bytes and returns
- * { complete: Uint8Array | null, progress: { received, total, indices } | null } - e.g. a
- * QrFrameAccumulator from ui/kspt.js. Resolves null when cancelled.
- */
-export function scanQr({ title = "Scan QR Code", hint = "Point camera at a QR code", onBinaryFrame = null } = {}) {
+/** Opens the scanner over the current screen: scanQr({ title, hint }) -> Promise<string | null>,
+ *  null when cancelled. */
+export function scanQr({ title = "Scan QR Code", hint = "Point camera at a QR code" } = {}) {
   return new Promise((resolve) => {
     finishOpenScan?.(null);
     document.querySelector(".scanner")?.remove();
@@ -41,12 +34,10 @@ export function scanQr({ title = "Scan QR Code", hint = "Point camera at a QR co
         <video playsinline muted></video>
         <div class="scanner-frame"></div>
         <div class="scanner-hint">Requesting camera access...</div>
-        <div class="scanner-progress" hidden></div>
       </div>`;
     document.body.appendChild(overlay);
     const video = overlay.querySelector("video");
     const hintEl = overlay.querySelector(".scanner-hint");
-    const progressEl = overlay.querySelector(".scanner-progress");
     let stream = null;
     let running = true;
     let lastDecode = 0;
@@ -106,27 +97,7 @@ export function scanQr({ title = "Scan QR Code", hint = "Point camera at a QR co
           ctx.drawImage(video, 0, 0);
           const image = ctx.getImageData(0, 0, grab.width, grab.height);
           const code = jsQR(image.data, image.width, image.height, { inversionAttempts: "attemptBoth" });
-          if (code) {
-            if (!onBinaryFrame) {
-              if (code.data) return finish(code.data);
-            } else if (code.binaryData?.length) {
-              const result = onBinaryFrame(new Uint8Array(code.binaryData)) || {};
-              if (result.progress) {
-                const { received, total, indices = [] } = result.progress;
-                hintEl.hidden = true;
-                progressEl.hidden = false;
-                progressEl.innerHTML = `
-                  <div class="scanner-dots">${Array.from({ length: total }, (_, i) => `<span class="${indices.includes(i) ? "on" : ""}"></span>`).join("")}</div>
-                  <div class="small">${received} / ${total} frames</div>`;
-              } else if ("progress" in result && !progressEl.hidden) {
-                // a KasSigner v1.1 set that failed its digest check starts over: the count goes
-                // back to the prompt and fills again (K iOS 961fc05a MultiFrameQRScannerView)
-                progressEl.hidden = true;
-                hintEl.hidden = false;
-              }
-              if (result.complete) return finish(result.complete);
-            }
-          }
+          if (code?.data) return finish(code.data);
         }
         frame = requestAnimationFrame(tick);
       };

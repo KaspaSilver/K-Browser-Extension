@@ -1,7 +1,7 @@
 // The running network - mainnet or testnet-10 - for the extension. engine/network.js decides it
 // once per page from localStorage "kachat-network-v1" (iOS: a switch takes effect on the next
 // launch; the extension reloads its pages at once instead). The extension adds:
-//   netKey()      per-network storage keys (iOS keeps balances, spending state, cold storage,
+//   netKey()      per-network storage keys (iOS keeps balances, spending state,
 //                 portfolios and the node list apart per network)
 //   a mirror of the choice in chrome.storage.local ("kachat.network"), because the background
 //   worker has no localStorage and must know which network a website is talking to

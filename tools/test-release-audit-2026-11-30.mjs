@@ -72,7 +72,7 @@ check("Paste can read the clipboard: clipboardRead is asked for at install (owne
 });
 
 check("the paste fallback names Ctrl+V as well as ⌘V", () => {
-  for (const file of ["src/send.js", "src/kusdt-screens.js", "src/cold-send.js", "src/kachat-live.js", "src/address-book.js"]) {
+  for (const file of ["src/send.js", "src/kusdt-screens.js", "src/kachat-live.js", "src/address-book.js"]) {
     const text = read(file);
     assert.doesNotMatch(text, /paste with ⌘V instead/, file);
     assert.match(text, /paste with ⌘V or Ctrl\+V instead/, file);

@@ -1,8 +1,7 @@
 // The pieces every Send Kaspa screen is built from, so they look and behave the same - a port of
 // iOS Views/Shared/SendKaspaComponents.swift (4d0324f, afaad34): the recipient on top (paste, scan
 // a QR, names resolve), then the big amount (KAS or your currency, Max), the balance pills, the
-// fee card (network fee, speed, coin control). Used by Send Kaspa (send.js), KasSigner's send
-// (cold-send.js) and the .kachat sheets (kachat-live.js). Change these rather than one screen. The step
+// fee card (network fee, speed, coin control). Used by Send Kaspa (send.js) and the .kachat sheets (kachat-live.js). Change these rather than one screen. The step
 // screens themselves (the keypad, the swipe-up review, the fee editor) are send-steps.js.
 
 import { openAddressBookPicker, entryFor, entryName } from "./address-book.js";

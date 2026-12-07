@@ -1,13 +1,13 @@
 // The dock - KaPay iOS MainTabView's tab bar (AppTab.dock, iOS 64b5f53 / 723a1ee / 109721c /
-// 040f91a): Portfolio | Cold Storage | Wallet | .kachat | Settings, Wallet in the middle and the
-// tab the wallet opens on after unlocking (iOS 59593af). There is no "+" any more: the Wallet tab's
+// 040f91a): Portfolio | Wallet | .kachat | Settings, Wallet the tab the wallet opens on after
+// unlocking (iOS 59593af). Cold Storage is in the K app since 2026-12-07 (Help & About links it). There is no "+" any more: the Wallet tab's
 // floating up/down arrow opens Send and Receive (iOS 6d4bf75 / 5bab351).
 // Selected items take the accent, the rest the system grey; labels are 10 pt under 26 pt
 // glyphs. Each tab keeps its own place: switching back returns to the screen you left there
 // (iOS keeps every tab's NavigationStack alive). Tapping the tab you are on does nothing.
 //
 // Screens say whether they sit in a tab (the dock shows) or are a sheet / full-screen flow
-// (it hides) by name: showsDock() lists the Wallet tab's screens; any screen named "cold:...",
+// (it hides) by name: showsDock() lists the Wallet tab's screens; any screen named
 // "portfolio:..." or "kachat:..." belongs to those tabs, "settings" to Settings; the Contacts
 // screens ("book:...") are the Wallet tab's (a card there). The tab ids stay as they were
 // ("profile" is the Wallet tab).
@@ -16,8 +16,6 @@ import { esc, toast, onRender } from "./ui.js";
 import { backupBannerHtml, bindBackupBanner } from "./account-backup.js";
 
 const ICON = {
-  // lock.shield
-  cold: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l7.5 2.8v5.9c0 4.8-3.2 8.9-7.5 10.4-4.3-1.5-7.5-5.6-7.5-10.4V5.3L12 2.5z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.3 11V9.6a1.7 1.7 0 0 1 3.4 0V11"/></svg>',
   // chart.pie
   portfolio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M11 3.1A9 9 0 1 0 20.9 13H11z"/><path d="M14 2.6V10h7.4A8.6 8.6 0 0 0 14 2.6z"/></svg>',
   // iOS KachatTabIcon.domainsImage (574f3c5): a name tag - its point on the left, the hole it
@@ -30,7 +28,7 @@ const ICON = {
 };
 
 // iOS AppTab.dock: Wallet in the middle (owner's call, 2026-10-24), Settings last (2026-10-27).
-const TABS = [["portfolio", "Portfolio"], ["cold", "Cold Storage"], ["profile", "Wallet"], ["kachat", "Usernames"], ["settings", "Settings"]];
+const TABS = [["portfolio", "Portfolio"], ["profile", "Wallet"], ["kachat", "Usernames"], ["settings", "Settings"]];
 
 const roots = {};
 // Tabs showing a red dot (iOS 28d9d68: Wallet, whenever the bell has something unread).
@@ -69,7 +67,6 @@ export function selectTab(id) {
 }
 
 function belongsToTab(screen) {
-  if (/^cold:/.test(screen)) return "cold";
   if (/^portfolio:/.test(screen)) return "portfolio";
   if (/^book:/.test(screen)) return "profile";
   if (/^kachat:/.test(screen)) return "kachat";

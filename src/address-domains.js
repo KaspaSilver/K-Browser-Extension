@@ -1,5 +1,5 @@
 // An address's Usernames page (K iOS 518fdc8c, "Usernames" since 2026-11-24): on the chatting
-// address, a spending address and a KasSigner address, the .kachat names this address holds, as
+// address and a spending address, the .kachat names this address holds, as
 // cards opening their detail screens. .kachat is the only name service K reads (owner, 2026-11-23),
 // so there are no per-service cards any more.
 

@@ -241,7 +241,7 @@ const bothNetworks = (address) => [reencodeAddress(address, "kaspa"), reencodeAd
 
 /**
  * Removes an account and everything kept for it in this browser (iOS removeSavedAccount), on both
- * networks: address caches, spending state, Cold Storage and portfolios, an owed address discovery,
+ * networks: address caches, spending state and portfolios, an owed address discovery,
  * when it was last used, its UTXO labels, swaps, .kachat caches and news, its website connections,
  * its contacts and the bell's notifications (KaPay iOS 99ab88a), and what it owed a backup
  * (account-scope.js lists the keys). The last account takes the vault with it. Any key held for
@@ -263,14 +263,9 @@ export async function deleteAccount(accountId, mainAddress) {
     const others = view.accounts.filter((a) => a.id !== accountId).map((a) => a.id);
     const otherCaches = await Promise.all(others.flatMap((id) => [getLocal(`kachat.addresses.${id}`), getLocal(`kachat.addresses.${id}.testnet`)])).catch(() => []);
     const keep = otherCaches.flatMap((cache) => [cache?.main, ...Object.values(cache?.spending || {})]).filter(Boolean);
-    // its Cold Storage accounts' coin labels, unless another account here watches the same
-    // KasSigner key (KaPay iOS 5848fb0 removeLocalData)
-    const coldLists = [`kachat.cold.${accountId}`, `kachat.cold.${accountId}.testnet`];
-    const coldAccounts = (await Promise.all(coldLists.map((key) => getLocal(key))).catch(() => [])).flatMap((list) => (Array.isArray(list) ? list : []));
-    const coldLabels = await wallet.coldUtxoLabelKeys(coldAccounts, { ignoreLists: coldLists }).catch(() => []);
     await vault.removeAccount(accountId);
     const { local, page } = accountDataKeys({ accountId, chatting, addresses, variants: bothNetworks, keep });
-    await removeLocal([...local, ...coldLabels]);
+    await removeLocal(local);
     for (const key of page) { try { localStorage.removeItem(key); } catch { /* nothing kept */ } }
     await setLocal(LAST_USED_KEY, withoutAccount(await getLocal(LAST_USED_KEY), accountId));
     await wallet.forgetUsedAddresses([chatting, ...addresses], keep).catch(() => {});

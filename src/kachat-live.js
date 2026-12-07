@@ -2420,8 +2420,8 @@ function openTransferSheet(info) {
  */
 export async function showLiveNameDetail({ info: initial, onBack, screen = "kachat-name" }) {
   const rt = await runtime().catch(() => null);
-  // Which of this wallet's addresses holds the name (iOS 881ada6): the chatting address, a spending
-  // address or a KasSigner address - null for someone else's.
+  // Which of this wallet's addresses holds the name (iOS 881ada6): the chatting address or a spending
+  // address - null for someone else's.
   const state = {
     info: initial, ownerLabel: null, offers: [], history: [], gone: false, heldBy: rt?.actions.ownAddress(initial.owner) ?? null,
     /** the free gap the name sits in once it's gone (released or reclaimed; iOS f420343), or the
@@ -2498,8 +2498,6 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
         ${first ? `<div class="kl-one">${first}</div>` : ""}
         <div class="kl-one">${action("kl-manage", "Manage Name", SYMBOLS.sliders, { prominent: status === Status.active })}</div>`;
     }
-    // Read-only on a KasSigner address: acting on it is the device's job (the Owner card says which).
-    if (state.heldBy?.kind === "kasSigner") return "";
     const buy = info.isListed && status === Status.active;
     return `<div class="${buy ? "km-actions" : "kl-one"}">${buy ? action("kl-buy", "Buy Now", SYMBOLS.cart, { prominent: true }) : ""}${status === Status.active ? action("kl-offer", "Make an Offer", SYMBOLS.hand) : ""}</div>`;
   };
@@ -2550,7 +2548,6 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
     const held = state.heldBy;
     const who = isChatting() ? "You"
       : held?.kind === "spending" ? `Your spending address #${held.index}`
-      : held?.kind === "kasSigner" ? `Your KasSigner address (${held.account} #${held.index})`
       : state.ownerLabel || "";
     return `
       ${sectionHeader("Owner")}
@@ -2921,8 +2918,8 @@ export function scheduleLapse(key, names, fn) {
   lapseTimers.set(key, setTimeout(() => { lapseTimers.delete(key); fn(); }, wait));
 }
 
-/** One address's own .kachat names - the .kachat tab of the chatting address, a spending address
- *  and a KasSigner address (iOS KachatAddressLiveNamesList, 881ada6): the same cards and detail
+/** One address's own .kachat names - the .kachat tab of the chatting address and a spending
+ *  address (iOS KachatAddressLiveNamesList, 881ada6): the same cards and detail
  *  screen as Your Domains. `{ html, bind(container, nav) }`; empty on mainnet. */
 export function addressNamesTab({ address, repaint }) {
   return liveDomainsTab({ address, repaint, forAddress: true });

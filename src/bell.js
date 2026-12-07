@@ -1,7 +1,7 @@
 // The Profile bell (iOS GlobalNotificationCenter + GlobalNotificationListView, 86471dd / 4500ebc).
 // It holds two things only:
 //   - Kaspa arriving in one of this wallet's own addresses - the chatting address, a spending
-//     address, a KasSigner (cold storage) address (iOS AddressActivityNotifier);
+//     address (iOS AddressActivityNotifier);
 //   - news about your .kachat names: offers, sales, renewal and expiry, what became of your own
 //     offers (kachat-notifier.js, iOS KachatNamesNotifier) - testnet, where names are live.
 // Nothing else: no chats, no KaPosts. Rows are kept per account and network, deduped by id,
@@ -12,8 +12,7 @@
 // device, by id (bell-removed.js), and Clear All takes only the rows shown.
 //
 // Every receive is listed (K iOS 01f71184, K-Desktop 14489c5) except on an address whose own
-// notifications are off - Manage Addresses' ⋮ (K iOS b2d6775c), a Cold Storage account's Alerts -
-// which stays out of the bell entirely (K iOS 46bde0ad, K-Desktop 76e344e, owner 2026-12-01). It is
+// notifications are off - Manage Addresses' ⋮ (K iOS b2d6775c) - which stays out of the bell entirely (K iOS 46bde0ad, K-Desktop 76e344e, owner 2026-12-01). It is
 // still looked at and its transactions marked handled, so switching it back on files nothing late.
 //
 // A browser wallet only runs while it is open, so receipts are found the way iOS's catch-up finds
@@ -245,7 +244,7 @@ export function setReceiveSwitch(main, address, on) {
 }
 
 /** Whether a kUSDT coin received on `address` goes in the bell: the same switch as its Kaspa (K iOS
- *  46bde0ad). Cold Storage addresses never hold kUSDT here, so only the address's own switch counts. */
+ *  46bde0ad): the address's own switch. */
 export function addressListsInBell(main, address) {
   return listsInBell({ switchOn: isReceiveSwitchOn(main, address) });
 }
@@ -264,8 +263,8 @@ export function noteOwnTransaction(main, txid) {
 }
 
 /** An address just handed out or made for the account (`main`: its chatting address; null: the one
- *  the bell shows) - Receive's fresh address, a payment request's, a generated spending or Cold
- *  Storage address, a quantum one added - starts from 0 unless the bell already has a starting point
+ *  the bell shows) - Receive's fresh address, a payment request's, a generated spending address,
+ *  a quantum one added - starts from 0 unless the bell already has a starting point
  *  for it (audit 2026-12-05 C1): a payment that lands before the bell's first look at it rings
  *  instead of being taken for where it stood. `fresh`: what came before it was handed out is never
  *  news (the look's floor), and coins it can't read leave no "Balance increased by" row. */
@@ -466,9 +465,9 @@ const sompiTo = (tx, address) => checkedSompiSum((tx.outputs || [])
 /**
  * Checks the wallet's own addresses for Kaspa that arrived since the last look and records a row
  * per paying transaction. `addresses`: `[{ address, label, chatting?, quiet? }]` - every address of
- * this account (the chatting address, all spending addresses, KasSigner addresses); all of them
- * count as "yours" for the self-send check. `chatting`: plain transfers only. `quiet`: a Cold Storage
- * account with Alerts Off. `account`: their chatting address (the feed they belong to). Never throws.
+ * this account (the chatting address and all spending addresses); all of them count as "yours" for
+ * the self-send check. `chatting`: plain transfers only. `quiet`: looked at, its transactions
+ * marked handled, but kept out of the bell. `account`: their chatting address (the feed they belong to). Never throws.
  *
  * An address whose notifications are off (its own switch, or `quiet` on every list it is on) files
  * nothing (K iOS 46bde0ad listsInBell); its transactions are still marked handled. A look reads the
@@ -487,7 +486,7 @@ export async function checkReceipts(addresses, { force = false, account = null }
   const switched = () => scope !== myScope;
   try {
     const list = [...new Set(addresses.map((a) => String(a.address).toLowerCase()).filter(Boolean))];
-    // the first label an address gets wins: chatting, then spending, then cold storage
+    // the first label an address gets wins: chatting, then spending
     const labels = new Map();
     const chattingSet = new Set();
     const alertsOn = new Set();
@@ -495,7 +494,7 @@ export async function checkReceipts(addresses, { force = false, account = null }
       const key = String(a.address).toLowerCase();
       if (!labels.has(key)) labels.set(key, a.label);
       if (a.chatting) chattingSet.add(key);
-      // a Cold Storage address that is a spending address or the Chatting Address too stays listed
+      // an address listed quiet once and plainly again stays listed
       if (!a.quiet) alertsOn.add(key);
     }
     const own = new Set(list);

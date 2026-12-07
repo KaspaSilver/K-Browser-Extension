@@ -116,9 +116,7 @@ const CARD_ICONS = {
   send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
   receive: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
   rename: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.9 4.5a2.1 2.1 0 0 1 3 3L8.5 18.9 4 20l1.1-4.5Z"/></svg>',
-  // a Cold Storage account's card (K iOS b49a021d ColdStorageAccountCard, K-Desktop 9024bfe): kpub
-  // QR, and Alerts On / Off (bell.fill / bell.slash)
-  qr: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.8v2.8H14zM17.8 17.8h2.7v2.7M20.5 14v.5"/></svg>',
+  // Notifies / Silent (bell.fill / bell.slash)
   bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
   bellSlash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.6A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17"/><path d="M10 20.5a2 2 0 0 0 4 0M3 3l18 18"/></svg>',
 };
@@ -167,27 +165,22 @@ const CHEVRON_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6
  * @param {string} [o.extraHtml] under Used: Contains username, KAS held with it
  * @param {string} [o.notifyTagHtml] beside Used / Unused: Notifies / Silent (K iOS b2d6775c)
  * @param {{action:string,title:string,icon:string,disabled?:boolean}[]} o.buttons
- * Cold Storage's cards (K iOS b49a021d, K-Desktop 9024bfe) also use:
- * @param {string} [o.leadHtml]   before the name: an account's lock
- * @param {string} [o.cornerHtml] the top right instead of a ⋮: an account's trash, an address's Hide
- * @param {boolean} [o.showsUsage] false on an account's card: no Used / Unused
  * @param {boolean} [o.holds]     it holds a balance: then no Used / Unused, it's plainly used (K iOS 3ec67648)
- * @param {string} [o.footer]     "Tap to View Addresses" on an account's card
  */
-export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = null, amountHtml, worth = "", used = null, extraHtml = "", notifyTagHtml = "", buttons, leadHtml = "", cornerHtml = "", showsUsage = true, holds = false, footer = "Tap to View History" }) {
+export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = null, amountHtml, worth = "", used = null, extraHtml = "", notifyTagHtml = "", buttons, holds = false }) {
   // Used / Unused only on an empty address: one holding a balance is plainly used (K iOS 3ec67648,
-  // owner 2026-12-06) - Manage Addresses, Cold Storage and Manage kUSDT alike
+  // owner 2026-12-06) - Manage Addresses and Manage kUSDT alike
   const usage = holds ? "" : used === true ? '<span class="ac-usage used">Used</span>' : used === false ? '<span class="ac-usage unused">Unused</span>' : '<span class="ac-usage checking">Checking</span>';
   return `
     <div class="managed-card" ${attrs} role="button" tabindex="0">
-      <div class="ac-head">${leadHtml}<span class="ac-name">${esc(name)}</span>${menuAttr ? `<button type="button" class="icon plain ac-menu" ${menuAttr} aria-label="More for ${esc(name)}">${SF.ellipsisV}</button>` : ""}${cornerHtml}</div>
+      <div class="ac-head"><span class="ac-name">${esc(name)}</span>${menuAttr ? `<button type="button" class="icon plain ac-menu" ${menuAttr} aria-label="More for ${esc(name)}">${SF.ellipsisV}</button>` : ""}</div>
       ${tagHtml ? `<div class="ac-tag-row">${tagHtml}</div>` : ""}
       <div class="ac-amount">${amountHtml}</div>
       ${worth ? `<div class="ac-worth">${esc(worth)}</div>` : ""}
-      ${showsUsage ? (notifyTagHtml ? `<div class="ac-usage-row">${usage}${notifyTagHtml}</div>` : usage) : ""}
+      ${notifyTagHtml ? `<div class="ac-usage-row">${usage}${notifyTagHtml}</div>` : usage}
       ${extraHtml}
       <div class="ac-actions">${buttons.map((b) => `<button type="button" class="ac-action" data-card-action="${esc(b.action)}"${b.disabled ? " disabled" : ""}><span class="ac-action-circle">${CARD_ICONS[b.icon]}</span><span>${esc(b.title)}</span></button>`).join("")}</div>
-      <div class="ac-history">${esc(footer)}${CHEVRON_SMALL}</div>
+      <div class="ac-history">Tap to View History${CHEVRON_SMALL}</div>
     </div>`;
 }
 
@@ -452,7 +445,7 @@ export function unreadableBalanceHtml(className = "") {
 const SLIDERS = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h9M16 6h5M3 12h3M10 12h11M3 18h11M18 18h3"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>';
 
 /** The floating glass button behind "Address Actions" (K iOS addressActionsButton), bottom right:
- *  Manage Addresses and a Cold Storage account. A spinner while it generates or discovers. */
+ *  Manage Addresses. A spinner while it generates or discovers. */
 export function addressActionsFabHtml(busy) {
   return `<button class="fab" id="address-actions" aria-label="Address Actions" title="Address Actions" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : SLIDERS}</button>`;
 }
@@ -565,8 +558,7 @@ function gatePrivateKey({ title, source, address, onBack }) {
   });
 }
 
-// iOS AddressPublicKeyView. `value`: the key when it's known already (a Cold Storage address's,
-// read from the address); else derived for this source.
+// iOS AddressPublicKeyView. `value`: the key when it's known already; else derived for this source.
 export async function showPublicKey({ source = null, address, value = null, note = "This is the public half of this address. It cannot spend anything.", onBack }) {
   if (value == null && source) {
     try { value = await wallet.publicKeyHex(source, { fromAddress: address }); } catch { /* fallback text */ }
@@ -588,8 +580,8 @@ export async function showPublicKey({ source = null, address, value = null, note
 }
 
 // The options button at the top right of every address page, and the one sheet it opens (iOS
-// AddressOptionsButton, AddressActionsSheet, KaPay iOS 2da5f4b): the chatting address, each spending
-// address, each Cold Storage address.
+// AddressOptionsButton, AddressActionsSheet, KaPay iOS 2da5f4b): the chatting address and each
+// spending address.
 export function addressOptionsButtonHtml() {
   return `<div class="nav-right bar-circles"><button class="bar-circle" id="address-options" aria-label="Address Actions" title="Address Actions">${SF.ellipsis}</button></div>`;
 }
@@ -609,7 +601,7 @@ export function showMenuPanel(anchor, { label, rows, align = "end" }) {
  * @param {object} opts
  * @param {string} opts.address
  * @param {Element} [opts.anchor]          the button it opens beside (the page's ⋮)
- * @param {Function} [opts.onViewPrivateKey] left out where the app doesn't hold the key (Cold Storage)
+ * @param {Function} [opts.onViewPrivateKey] left out where the app doesn't hold the key
  * @param {Function} [opts.onViewPublicKey]  left out on a quantum-safe address: its key stays hidden until it spends
  * @param {object[]} [opts.extraRows]
  */

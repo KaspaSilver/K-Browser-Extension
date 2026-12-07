@@ -42,9 +42,6 @@ as K on iPhone and KaChat on Android and desktop.
   site
 - Contacts: save the people you pay by address or name
 - Your Usernames: your .kachat names, and claim one
-- Cold Storage: watch a KasSigner account by its kpub, and its quantum-resistant addresses, and send
-  from it by signing on the device - the transaction goes out and the signature comes back as
-  animated QR codes
 - Portfolio: up to five portfolios of buys and sells, price and value charts, profit and loss,
   CSV import/export, and import from any Kaspa address
 - Several accounts in one wallet
@@ -75,7 +72,7 @@ signatures with the user's approval.
   schedules the clipboard clear below.
 - `offscreen`, `clipboardWrite` - 30 seconds after the user copies their 12 or 24 words or a
   private key, an offscreen page clears the clipboard (the popup has closed by then).
-- `clipboardRead` - the Paste buttons: a recipient's address, a kpub, a portfolio address or the
+- `clipboardRead` - the Paste buttons: a recipient's address, a portfolio address or the
   user's own 12 or 24 words when importing. The clipboard is read only when the user clicks Paste,
   and what it holds is only put in that field.
 - Host permission `indexer.kachat.app` - KaChat's own indexer: .kachat names (look up, claim,

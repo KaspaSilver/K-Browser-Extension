@@ -1,5 +1,5 @@
 // The Wallet tab's pieces (K iOS a512e744 WalletView, K-Desktop 032e31d, owner 2026-12-02): one Assets row
-// with what everything is worth, opening a row per asset; Portfolio, Cold Storage, Your Usernames and
+// with what everything is worth, opening a row per asset; Portfolio, Your Usernames and
 // Buy/Sell History as squares, two across; and Transact, the pill at the bottom whose panel has Send,
 // Receive, Request Payment, Swap and Buy with Debit Card. Markup only: popup.js keeps the state.
 
@@ -21,7 +21,6 @@ export const HOME_ICONS = {
   card: icon('<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 14.5h4"/>'),
   transact: icon('<path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/>', 18),
   portfolio: icon('<path d="M11 3.1A9 9 0 1 0 20.9 13H11z"/><path d="M14 2.6V10h7.4A8.6 8.6 0 0 0 14 2.6z"/>'),
-  cold: icon('<path d="M12 2.5l7.5 2.8v5.9c0 4.8-3.2 8.9-7.5 10.4-4.3-1.5-7.5-5.6-7.5-10.4V5.3L12 2.5z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.3 11V9.6a1.7 1.7 0 0 1 3.4 0V11"/>'),
   history: icon('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V8H7"/><path d="M12 7.5V12l3 2"/>'),
 };
 

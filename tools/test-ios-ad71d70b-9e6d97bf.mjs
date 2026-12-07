@@ -1,8 +1,7 @@
 // K iOS ad71d70b and 9e6d97bf, the wallet parts: the quantum tag on its own line under an address
 // card's name; an address's history drawn at once from the last list read, else the newest 25
 // first, then up to 200; an approved kUSDT trade covered by "Sending…" until Trestly's pool
-// answers. (Already as K: Cold Storage marks a quantum address spent at its broadcast and checks
-// on every load; regular-address history offers Add to Portfolio; a Max send claims no change slot.)
+// answers. (Already as K: regular-address history offers Add to Portfolio; a Max send claims no change slot.)
 // Run: node tools/test-ios-ad71d70b-9e6d97bf.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -25,12 +24,10 @@ const slice = (text, from, to) => {
 const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 const manage = read("src/manage.js");
-const cold = read("src/cold.js");
 const wallet = read("src/wallet.js");
 const swaps = read("src/swaps.js");
 const css = read("src/styles.css");
 const swapsCss = read("src/swaps.css");
-const coldSend = read("src/cold-send.js");
 
 await check("the quantum tag has its own line under the name, above the balance, and stays while renaming", () => {
   const source = slice(manage, "export function quantumTagHtml", "// SF Symbols these screens use");
@@ -46,11 +43,6 @@ await check("the quantum tag has its own line under the name, above the balance,
   assert.doesNotMatch(plain, /ac-tag-row/);
   assert.doesNotMatch(css, /\.managed-card\.renaming \.quantum-tag/);
   assert.match(css, /\.ac-tag-row \{ display: flex; \}/);
-});
-
-await check("Cold Storage already marks a quantum address spent at its broadcast and checks on every load", () => {
-  assert.match(coldSend, /await markQuantumAddress\("spent", from\);/);
-  assert.match(cold, /repaintIfHere\(\);\n\s+fillSpent\(token\);/);
 });
 
 // readHistory with a stand-in server
@@ -122,7 +114,7 @@ await check("both history pages draw the remembered list at once and keep what's
   showFirstHistory(empty, { txs: [5] }, () => { painted += 1; });
   assert.deepEqual(empty.history.txs, [5]);
   assert.equal(painted, 1);
-  for (const source of [manage, cold]) {
+  for (const source of [manage]) {
     assert.match(source, /if \(!state\.history\?\.txs\?\.length\) state\.history = wallet\.rememberedHistory\(address\);/);
     assert.match(source, /wallet\.readHistory\(address, \{ shown: Boolean\(state\.history\?\.txs\?\.length\), onFirst: \(first\) => showFirstHistory\(state, first, repaintIfHere\) \}\)/);
   }

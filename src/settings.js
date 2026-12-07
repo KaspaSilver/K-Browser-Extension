@@ -10,8 +10,8 @@
 //                    always dark (K iOS 345a03c3): no Theme
 //   Advanced         Connection Settings (Kaspa Node and its IP Address Book; Domains: the .kachat
 //                    indexer and Trestly's; the Kaspa REST API), Kaspa Explorer, Testnet
-//   Help & About     the guides, then Created, Version, Website, Support Email, Privacy Policy, Open
-//                    Source Licenses
+//   Help & About     the guides, then Created, Version, Website, "Cold Storage is in the K app",
+//                    Support Email, Privacy Policy, Open Source Licenses
 //
 // then Donate to K (mainnet) and Log Out, apart.
 //
@@ -123,6 +123,9 @@ const HEART_ICON = settingsIcon('<path d="M12 20.2S3.5 15.4 3.5 9.3A4.6 4.6 0 0 
 // questionmark.circle
 const HELP_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.8M12 17h.01"/></svg>';
 
+/** Cold Storage left the extension on 2026-12-07 (owner): it lives in the K app, installed from here. */
+export const COLD_STORAGE_APP_URL = "https://www.kdigitalfreedom.app/install/";
+
 /** Settings > Help & About: the guides (.kachat names, and kUSDT, K-Desktop openKusdtGuide), then this
  *  account's created date, the version, links and licenses (K iOS a512e744 HelpAndAboutPage). */
 async function showHelpAndAbout({ onBack, appSettings = false }) {
@@ -145,6 +148,7 @@ async function showHelpAndAbout({ onBack, appSettings = false }) {
         ${created ? `<div class="list-row"><span>Created</span><span class="muted">${esc(created)}</span></div>` : ""}
         <div class="list-row"><span>Version</span><span class="muted">${esc(appVersionText())}</span></div>
         <a class="list-row" href="https://home.kachat.app" target="_blank" rel="noopener noreferrer"><span>Website</span><span class="muted">home.kachat.app</span></a>
+        <a class="list-row" id="cold-storage-app" href="${COLD_STORAGE_APP_URL}" target="_blank" rel="noopener noreferrer"><span>Cold Storage is in the K app</span>${ICONS.chevron}</a>
         <a class="list-row" href="mailto:kaspasilver@gmail.com"><span>Support Email</span><span class="muted">kaspasilver@gmail.com</span></a>
         <a class="list-row" href="https://home.kachat.app/privacy/" target="_blank" rel="noopener noreferrer"><span>Privacy Policy</span>${ICONS.chevron}</a>
         <button class="list-row" id="licenses"><span>Open Source Licenses</span>${ICONS.chevron}</button>

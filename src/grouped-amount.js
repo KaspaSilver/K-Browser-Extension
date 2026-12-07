@@ -16,7 +16,7 @@ const commaDecimal = usesCommaDecimal();
 export function groupedAmountText(plain) { return groupWith(plain, { commaDecimal }); }
 function ungroupedAmountText(edited, previous) { return ungroupWith(edited, previous, { commaDecimal }); }
 
-// The send screens' amount (Send Kaspa, a spending address's Send, KasSigner's send), the .kachat
+// The send screens' amount (Send Kaspa, a spending address's Send), the .kachat
 // offer and list price, Add to Portfolio / a portfolio transaction's quantity, and Buy/Sell's You
 // Pay / You Get (K iOS 824a30bb: both amounts group thousands as you type). The portfolio converter
 // keeps its own formatting, as on iOS. (From KaChat-Desktop ui/grouped-amount.js.)

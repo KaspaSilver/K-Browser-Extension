@@ -1,7 +1,7 @@
 // Choose an Address' rows (iOS OwnAddressList; K iOS 01f71184 and 09c9e601, K-Desktop 14489c5 and
 // 6dfa609 send-kaspa-components.js): the chatting address, then the spending addresses - regular
 // ones by number, then the quantum ones, each with its tag - and, where quantum ones can't be used,
-// one holding Kaspa still listed, locked, with why. No DOM: tools/test-ios-cold-send-audit.mjs.
+// one holding Kaspa still listed, locked, with why. No DOM: tools/test-own-address-rows.mjs.
 
 /** Where quantum ones can't be used, one holding Kaspa is still listed with this (K 09c9e601). */
 export const QUANTUM_NOT_USABLE_HERE = "A quantum-protected address can't be used here.";

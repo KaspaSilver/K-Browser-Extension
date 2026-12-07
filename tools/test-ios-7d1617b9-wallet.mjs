@@ -87,7 +87,6 @@ check("Add Kaspa Address: a second portfolio imports it too, the whole history, 
 
 check("Moved (all of it to your own addresses) isn't offered to Portfolio (M16)", () => {
   assert.match(read("src/manage.js"), /\}, \.\.\.\(tx\.direction && !tx\.moved \? \[\{\n\s+title: "Add to Portfolio",/);
-  assert.match(read("src/cold.js"), /\.\.\.\(tx\.direction && !tx\.moved \? \[\{\n\s+title: "Add to Portfolio"/);
 });
 
 check("the charts: the currency beside the number opens Compare Against; the gear and its sheet are gone", () => {
@@ -109,7 +108,6 @@ check("address menus and New Address open in the panel beside them (K iOS e36493
   assert.match(manage, /openActionPanel\(anchor, \{ label, align, below: "auto", items: \(\) => panelItems\(rows\) \}\);/);
   assert.match(manage, /showMenuPanel\(anchor, \{\n\s+label: "Address Actions",/);
   assert.match(manage, /showMenuPanel\(\$\("#new-address"\), \{\n\s+label: "New Address",/);
-  assert.match(read("src/cold.js"), /showMenuPanel\(\$\("#new-address"\), \{\n\s+label: "New Address",/);
   const panel = read("src/action-panel.js");
   assert.match(panel, /export function openActionPanel\(button, config\) \{/);
   assert.match(panel, /if \(!middle && below === "auto"\) \{ const r = button\.getBoundingClientRect\(\); below = r\.top \+ r\.height \/ 2 < window\.innerHeight \/ 2; \}/);

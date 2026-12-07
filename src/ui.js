@@ -396,11 +396,9 @@ export const RECEIVE_NOTES = {
   spending: { kind: "private", text: "A spending address of yours: a payment here isn't tied to your name." },
   chatting: { kind: "public", text: "Your Chatting Address shows your .kachat name and identity: whoever pays here can see it's you." },
   quantum: { kind: "quantum", text: "A quantum-resistant address: its key stays hidden until it spends." },
-  coldStorage: { kind: "info", text: "A Cold Storage address: its key is on your KasSigner, never on this computer." },
   kaspaAndKusdt: { kind: "allowed", text: "Kaspa, and kUSDT on Kaspa, can be sent here." },
   kaspaOnly: { kind: "allowed", text: "Only Kaspa can be sent here." },
   noKusdtQuantum: { kind: "warning", text: "Don't send kUSDT here: it can't be traded from a quantum-resistant address. Use Receive for a regular one." },
-  noKusdtCold: { kind: "warning", text: "Don't send kUSDT here: Cold Storage can't move it." },
   receiveUse: { kind: "info", text: "It lands in this account and shows in your spending total. Use it for everything except .kachat names." },
   chattingUse: { kind: "info", text: "Use for chatting and acquiring usernames." },
 };
@@ -418,7 +416,7 @@ export function groupedKas(sompi) {
 
 /**
  * The receive screen. `heading`: "Receive Kaspa" (default) or the address's own title; `label`:
- * "Address #4", a Cold Storage label (or `title`, as older callers pass it); `balanceSompi`: shown
+ * "Address #4", a label (or `title`, as older callers pass it); `balanceSompi`: shown
  * under the name when known; `privacy` and `notes`: RECEIVE_NOTES entries; `note`: an older
  * caller's line, shown as an info note.
  */

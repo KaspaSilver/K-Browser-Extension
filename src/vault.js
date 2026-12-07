@@ -401,7 +401,7 @@ export async function changePassword(currentPassword, nextPassword) {
  * recovery phrase, which is why the UI makes this a deliberate, typed confirmation.
  */
 /** Removes everything KaPay keeps in this browser (audit EXT-002): the vault and every
- *  kachat.* record on both networks - connections, address caches, spending state, Cold Storage,
+ *  kachat.* record on both networks - connections, address caches, spending state,
  *  portfolios, settings - and the pages' own storage. */
 export async function resetWallet() {
   await clearSession();

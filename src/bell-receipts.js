@@ -30,9 +30,8 @@ export function clockAhead(now, medianMs) {
 
 /** Whether a receive on this address goes in the bell at all (K 46bde0ad listsInBell, owner
  *  2026-12-01: "If you have notifications off for an address it should stay out entirely of the
- *  bell"): its own switch (Manage Addresses' ⋮), and for a Cold Storage address its account's Alerts
- *  unless it is also a spending address or the Chatting Address (`alertsOff`: every list it is on
- *  has them off). */
+ *  bell"): its own switch (Manage Addresses' ⋮), and `alertsOff`: every list it is on asked for it
+ *  quiet. */
 export function listsInBell({ switchOn = true, alertsOff = false } = {}) {
   return switchOn !== false && alertsOff !== true;
 }

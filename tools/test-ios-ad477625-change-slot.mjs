@@ -12,7 +12,6 @@ import { QUANTUM_INDEX_BASE, isQuantumIndex, chainLocalIndex, spendingStateFromR
 const root = new URL("..", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const wallet = read("src/wallet.js");
-const coldState = read("src/cold-quantum-state.js");
 const transactions = read("shared/engine/transactions.js");
 
 let passed = 0;
@@ -103,11 +102,10 @@ await check("send(): the slot is given back only on the engine's outright \"no c
   assert.match(transactions, /return \{ result, txids, changeLanded, sourceEmptied/);
 });
 
-await check("quantum \"not spent\" answers are reused for 10 minutes, in both checks", () => {
+await check("quantum \"not spent\" answers are reused for 10 minutes", () => {
   assert.match(wallet, /export const QUANTUM_UNSPENT_REUSE_MS = 10 \* 60_000;/);
   assert.match(wallet, /quantumUnspentSeenAt\.get\(lowered\) \|\| 0\) < QUANTUM_UNSPENT_REUSE_MS\) return false;/);
-  assert.match(coldState, /unspentSeenAt\.get\(lowered\) \|\| 0\) < wallet\.QUANTUM_UNSPENT_REUSE_MS\) return false;/);
-  assert.doesNotMatch(wallet + coldState, /SeenAt\.get\(lowered\) \|\| 0\) < 60_000/);
+  assert.doesNotMatch(wallet, /SeenAt\.get\(lowered\) \|\| 0\) < 60_000/);
 });
 
 await check("a history whose first 25 can't be read says so at once", async () => {

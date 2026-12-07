@@ -120,7 +120,7 @@ check("an address whose notifications are off files nothing, and is still looked
   const receipts = between(bell, "export async function checkReceipts(", "\n}\n");
   assert.match(receipts, /const muted = mutedSet\(account\);/);
   assert.match(receipts, /const listed = listsInBell\(\{ switchOn: !muted\.has\(address\), alertsOff: !alertsOn\.has\(address\) \}\);/);
-  assert.match(receipts, /if \(!a\.quiet\) alertsOn\.add\(key\);/, "a quiet address passed in (Cold Storage with Alerts Off)");
+  assert.match(receipts, /if \(!a\.quiet\) alertsOn\.add\(key\);/, "a quiet address passed in");
   assert.doesNotMatch(receipts, /if \(muted\.has\(address\)\) continue/, "its transactions are still marked handled");
 });
 
@@ -169,7 +169,7 @@ check("Total Balance: Chatting / Spending, one unknown address makes Spending an
 check("the Notifies / Silent tag", () => {
   assert.match(receiveNotifyTagHtml(true), /class="receive-notify-tag on" role="img" aria-label="Receive notifications on"><svg-bell\/>Notifies</);
   assert.match(receiveNotifyTagHtml(false), /class="receive-notify-tag off" role="img" aria-label="Receive notifications off"><svg-slash\/>Silent</);
-  assert.match(manage, /\$\{showsUsage \? \(notifyTagHtml \? `<div class="ac-usage-row">\$\{usage\}\$\{notifyTagHtml\}<\/div>` : usage\) : ""\}/);
+  assert.match(manage, /\$\{notifyTagHtml \? `<div class="ac-usage-row">\$\{usage\}\$\{notifyTagHtml\}<\/div>` : usage\}/);
   assert.match(css, /\.receive-notify-tag\.on \{/);
   assert.match(css, /\.ac-usage-row \{/);
 });

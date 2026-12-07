@@ -53,7 +53,7 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
   const local = [];
   if (accountId) {
     // portfolioTxidNotes: portfolio-core.js's txid-notes flag (audit 2026-12-05 K9)
-    for (const base of ["spending", "addresses", "balances", "cold", "coldBalances", "portfolios", "portfolioFees", "portfolioTxidNotes", "pendingDiscovery"]) {
+    for (const base of ["spending", "addresses", "balances", "portfolios", "portfolioFees", "portfolioTxidNotes", "pendingDiscovery"]) {
       local.push(`kachat.${base}.${accountId}`, `kachat.${base}.${accountId}.testnet`);
     }
   }

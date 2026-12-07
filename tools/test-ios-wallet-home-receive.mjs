@@ -119,14 +119,15 @@ await check("a fresh slot: every candidate checked, a failed lookup asked twice 
   assert.equal(all.reason, "allUsed", "no unchecked 21st");
 });
 
-await check("Wallet tab: one Assets row opening a row per asset, four squares, Transact (K a512e744)", () => {
+await check("Wallet tab: one Assets row opening a row per asset, three squares (no Cold Storage: it's in the K app), Transact (K a512e744)", () => {
   assert.match(popup, /\$\{assetsRowHtml\(assetsWorth\(s\)\)\}/);
   const assets = popup.slice(popup.indexOf("function showAssets()"), popup.indexOf("// --- Expired .kachat names"));
   assert.match(assets, /id="total-balance" aria-label="Kaspa balance, open Manage Addresses"/);
   assert.match(assets, /\$\{kusdtCardHtml\(\)\}/);
   assert.match(assets, /const fiat = total != null && !IS_TESTNET \? wallet\.formatFiat\(total, s\.price\) : "";/);
   assert.match(assets, /\$\{total != null \? `\$\{esc\(wallet\.formatKas\(total, 8\)\)\} KAS` : "--"\}/);
-  for (const title of ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History"]) assert.ok(popup.includes(`title: "${title}", icon: `), title);
+  for (const title of ["Portfolio", "Your Usernames", "Buy/Sell History"]) assert.ok(popup.includes(`title: "${title}", icon: `), title);
+  assert.ok(!popup.includes('title: "Cold Storage"'));
   const transact = popup.slice(popup.indexOf('bindActionPanel($("#transact")'), popup.indexOf("bindWalletPriceCard("));
   assert.deepEqual([...transact.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
   assert.match(screens, /<button class="wallet-balance-row" id="kusdt-card" aria-label="kUSDT balance, open Manage kUSDT">/);

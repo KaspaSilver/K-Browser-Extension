@@ -1,7 +1,7 @@
 // K iOS 4b37172c (owner, 2026-12-05): no menu, choice or confirmation is a half sheet. One that grows
 // from a button is the panel beside it (openActionPanel); one with nothing to grow from - a
 // confirmation, a transaction row - is the panel in the middle (askInPanel, iOS panelQuestion), Cancel
-// last. The wallet's part: a transaction's actions (Manage Addresses, Cold Storage), Portfolio's gear
+// last. The wallet's part: a transaction's actions (Manage Addresses), Portfolio's gear
 // and Move to Portfolio, Buy/Sell History's Delete, Log Out, the sign-in screen's account pencil,
 // Manage Name, the bell's Clear All and Delete, a contact's Delete, and kUSDT's address menus. Kept as
 // sheets, as iOS keeps them: Delete Account's warning, the Buy flow's sheet, Send's "What are you
@@ -97,11 +97,11 @@ await check("openActionPanel: a question over the choices (Manage Name's renewal
   assert.equal(handle.isOpen(), false);
 });
 
-await check("a transaction's actions (Manage Addresses, Cold Storage): the middle panel, its summary and ID as the note", () => {
+await check("a transaction's actions (Manage Addresses): the middle panel, its summary and ID as the note", () => {
   const manage = read("src/manage.js");
   assert.match(manage, /export function transactionPanelNote\(tx\) \{/);
   assert.match(manage, /return summary \? `\$\{summary\}\\n\$\{tx\.txid\}` : String\(tx\.txid\);/);
-  for (const file of ["src/manage.js", "src/cold.js"]) {
+  for (const file of ["src/manage.js"]) {
     const source = read(file);
     assert.match(source, /askInPanel\(\{\n\s+title: "Transaction",\n\s+note: transactionPanelNote\(tx\),/, file);
     assert.match(source, /title: "Open in Explorer",?\s+hint: "Opens this transaction on the block explorer\."/, file);

@@ -47,13 +47,14 @@ let actions = null;
 let boundAddress = null;
 
 // The wallet's other addresses for the actions (iOS 881ada6): a name on a spending address is
-// acted on with that address's key, one on a KasSigner address is shown read-only. Filled when the
-// signer is bound; spending keys are derived only for the action that needs one (prepareSigner).
-const walletState = { spending: [], kasSigner: [], keys: new Map(), used: new Set() };
+// acted on with that address's key. Filled when the signer is bound; spending keys are derived only
+// for the action that needs one (prepareSigner). No KasSigner addresses: Cold Storage is in the K
+// app since 2026-12-07.
+const walletState = { spending: [], keys: new Map(), used: new Set() };
 const walletHooks = {
   spendingAddresses: () => walletState.spending,
   spendingPrivateKey: (index) => walletState.keys.get(index) ?? null,
-  kasSignerAddresses: () => walletState.kasSigner,
+  kasSignerAddresses: () => [],
   // A wallet's names are on all its addresses (iOS d1026de, IOS-085): the .kachat lists look up
   // every spending address that was ever used. "Used" is for good, so the remembered answer
   // counts; an unknown one is probed once (and remembered when used).
@@ -73,10 +74,6 @@ async function loadWalletAddresses() {
     walletState.spending = Object.entries(cached?.spending || {}).map(([index, address]) => ({ index: Number(index), address }));
   } catch { walletState.spending = []; }
   try { walletState.used = new Set(await knownUsedAddresses()); } catch { walletState.used = new Set(); }
-  try {
-    const { coldWatchAddresses } = await import("./cold.js");
-    walletState.kasSigner = await coldWatchAddresses();
-  } catch { walletState.kasSigner = []; }
 }
 
 /** A spending address's key, ready for the engine's synchronous `spendingPrivateKey` hook. The
@@ -206,7 +203,6 @@ export function kachatBoundAddress() { return boundAddress; }
 export function forgetKachatSigner() {
   walletState.keys.clear();
   walletState.spending = [];
-  walletState.kasSigner = [];
   if (!engine) return;
   engine.address = null;
   engine.privateKey = null;

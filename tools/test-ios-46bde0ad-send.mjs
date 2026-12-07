@@ -301,8 +301,7 @@ await check("every Review shows To and From with the whole address, and Send say
   assert.match(send, /reviewPartyHtml\(\{ label: "To", name: recipientName\(\), address: state\.recipient\?\.address \|\| "" \}\)/);
   assert.match(send, /reviewPartyHtml\(\{ label: "From", fallbackName: sourceTitle\(\), address: opts\.fromAddress \}\)/);
   assert.match(send, /showsCoinControl: !isQuantumSource\(\)/);
-  assert.match(read("src/cold-send.js"), /if \(compound\) unsigned\.movesMoneyOut = false;/);
-  for (const file of ["src/send.js", "src/cold-send.js"]) assert.doesNotMatch(read(file), /reviewAddressHtml/);
+  assert.doesNotMatch(send, /reviewAddressHtml/);
 });
 
 globalThis.setTimeout = realSetTimeout;

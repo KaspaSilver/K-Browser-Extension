@@ -40,7 +40,6 @@ wallet.setSpendAuthorizer(confirmSpend);
 import * as dock from "./dock.js";
 import { NETWORK, NETWORK_MIRROR_KEY, IS_TESTNET, syncNetworkMirror } from "./net.js";
 
-import { showColdStorage, coldWatchAddresses, coldQuietWatchAddresses, coldAccountCount, leaveColdWalletAccount } from "./cold.js";
 import { showPortfolio } from "./portfolio.js";
 import { showCameraPermissionPage } from "./camera.js";
 import { startKusdt, kusdtCardHtml, watchKusdtCard, openWalletSend, openManageKusdt } from "./kusdt-screens.js";
@@ -70,6 +69,8 @@ async function boot() {
   await syncNetworkMirror();
   // Start the 12 MB WASM download/compile now, while the first screen is up.
   wallet.kaspa().catch(() => {});
+  // Cold Storage is in the K app since 2026-12-07: what it saved here is deleted, once
+  wallet.removeColdStorageData().catch(() => {});
   wallet.useExplorer((await settings()).explorer);
   // A website's request (background.js opened this window for it).
   if (isApproval) return showApproval(params.get("id") || "");
@@ -85,7 +86,6 @@ async function boot() {
 dock.showsDock("home", "assets", "manage-chat", "manage-list", "manage-spending", "domains", "domain-detail",
   "licenses", "kachat-name", "identity-picker", "identity-detail", "kusdt-manage", "kusdt-address");
 dock.registerTab("profile", () => showHome());
-dock.registerTab("cold", () => showColdStorage());
 dock.registerTab("portfolio", () => showPortfolio());
 // the .kachat marketplace, its own tab right of Wallet
 dock.registerTab("kachat", () => showKachatMarket());
@@ -184,8 +184,6 @@ async function leaveAccount() {
   noteExpiredNames(null, 0);
   bell.useAccount(null);
   addressBook.useWallet(null);
-  // Cold Storage's last list is the account left's (audit 2026-12-05 C10)
-  leaveColdWalletAccount();
   forgetKachatSigner();
   // the fresh slots this window's screens held for it (K iOS e0ecf6ec), and its fund flow
   wallet.releaseAllFreshSlots();
@@ -208,10 +206,10 @@ async function followAccountSwitch() {
 // 2026-12-02): the toolbar (connection dot, the whole hot wallet's balance in the middle - Tap To Fund
 // Your Chatting Address while the chatting balance is 0 - the bell, then expand and lock), the backup
 // banner while it's owed and the pinned "Wallet" title; then Kaspa's price, the Assets row (opening a row
-// for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Portfolio, Cold Storage, Your
-// Usernames and Buy/Sell History as squares. Send, Receive, Request Payment, Swap and Buy with Debit
-// Card rise out of Transact, the pill at the bottom (wallet-home.js). Portfolio and Cold Storage keep
-// their dock items here, as on K-Desktop's computer layout. Contacts, which K opens from Chats, is a row
+// for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Portfolio, Your Usernames and
+// Buy/Sell History as squares. Send, Receive, Request Payment, Swap and Buy with Debit Card rise out
+// of Transact, the pill at the bottom (wallet-home.js). Portfolio keeps its dock item here, as on
+// K-Desktop's computer layout. Cold Storage is in the K app since 2026-12-07 (Help & About links it). Contacts, which K opens from Chats, is a row
 // under the squares: there are no chats here.
 //
 // Your Usernames counts the account's .kachat names (K iOS 518fdc8c: the only name service).
@@ -268,7 +266,6 @@ async function showHome() {
   paintHome();
   refreshHome();
   const s = homeState;
-  coldAccountCount().then((count) => { if (homeState === s && s.coldCount !== count) { s.coldCount = count; paintHomeIfShowing(s); } }).catch(() => {});
   followOwedConnections().catch(() => {});
   // kUSDT for this account: its addresses, then a look at its balances (K-Desktop initKusdt)
   startKusdt().then(() => {
@@ -371,7 +368,7 @@ function paintHome() {
   const expiredCount = (s.graceNames || []).length;
   const domainCount = Math.max(s.kachatCount || 0, expiredCount);
   // Both parts or a dash: a total missing one of them would read as the whole balance (iOS
-  // HotWalletBalance). The total counts hidden addresses too, Cold Storage not.
+  // HotWalletBalance). The total counts hidden addresses too.
   const totalSompi = s.balances?.total ?? null;
   // what the total is worth in your currency; testnet coins aren't worth anything
   const fiat = totalSompi != null && !IS_TESTNET ? wallet.formatFiat(totalSompi, s.price) : "";
@@ -406,7 +403,6 @@ function paintHome() {
         ${IS_TESTNET && main ? faucetCardHtml(main) : ""}
         <div class="wallet-squares">
           ${squareHtml({ id: "portfolio", title: "Portfolio", icon: HOME_ICONS.portfolio, detail: portfoliosWorthText(s.account.id) })}
-          ${squareHtml({ id: "cold", title: "Cold Storage", icon: HOME_ICONS.cold, detail: s.coldCount == null ? "" : String(s.coldCount) })}
           ${squareHtml({ id: "domains", title: "Your Usernames", icon: ICONS.at, detail: String(domainCount), badge: expiredCount ? `<span class="nav-row-expired">${ICONS.warning}${esc(`${expiredCount} Expired`)}</span>` : "" })}
           ${squareHtml({ id: "swap-history", title: "Buy/Sell History", icon: HOME_ICONS.history, detail: String(main ? savedHistoryCount(main) : 0) })}
         </div>
@@ -450,7 +446,6 @@ function paintHome() {
   bindWalletPriceCard({ onBack: showHome, worthEl: $("#portfolio .wallet-square-detail") });
   $("#assets").onclick = showAssets;
   $("#portfolio").onclick = () => dock.selectTab("portfolio");
-  $("#cold").onclick = () => dock.selectTab("cold");
   $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
   $("#address-book").onclick = () => addressBook.showAddressBook({ onBack: showHome });
   $("#domains").onclick = () => { if (main) showDomains({ address: main, onBack: showHome }); };
@@ -593,8 +588,9 @@ bell.onBellChange(() => {
 
 function openBell() {
   bell.showBell({
-    // a receipt opens the history of the address it reached (iOS 95e2cba): the chatting address,
-    // a spending address, or Cold Storage for a KasSigner one; an older row without one, Portfolio
+    // a receipt opens the history of the address it reached (iOS 95e2cba): the chatting address or
+    // a spending address; an older row without one, Portfolio. A row from a Cold Storage account
+    // (before it moved to the K app) opens the Wallet.
     openWallet: (address) => {
       const s = homeState;
       const main = s?.addresses?.main;
@@ -606,7 +602,7 @@ function openBell() {
       } else if (Object.values(s?.addresses?.spending || {}).some((a) => a.toLowerCase() === address)) {
         openSpendingAddress(address, showHome);
       } else {
-        dock.selectTab("cold");
+        dock.selectTab("profile");
       }
     },
     // a .kachat row opens the name; one that's free again opens the marketplace to claim it
@@ -626,11 +622,6 @@ function openBell() {
 async function bellReceipts(s) {
   const list = [{ address: s.addresses.main, label: "Chatting address", chatting: true }];
   for (const address of Object.values(s.addresses.spending || {})) list.push({ address, label: "Spending address" });
-  try {
-    for (const c of await coldWatchAddresses()) list.push({ address: c.address, label: `Cold storage (${c.account})` });
-    // Alerts Off: looked at, so its transactions are marked handled, but kept out of the bell (K 46bde0ad)
-    for (const c of await coldQuietWatchAddresses()) list.push({ address: c.address, label: `Cold storage (${c.account})`, quiet: true });
-  } catch { /* no KasSigner accounts */ }
   if (homeState !== s) return;
   bell.checkReceipts(list, { account: s.addresses.main });
 }
@@ -723,7 +714,7 @@ async function refreshHome() {
       // a .kas commit whose reveal never went out (KaPay iOS 2da5f4b; kept past .kachat only, K iOS
       // 518fdc8c KNSRevealRecovery)
       wallet.resumeDomainReveals();
-      // "Your own address" on every To field, KasSigner's send included (iOS 56f004f)
+      // "Your own address" on every To field (iOS 56f004f)
       loadOwnAddresses();
       // A faucet visit's payment landed: Claim Testnet Kaspa locks for 24 hours.
       if (IS_TESTNET) noteFaucetBalance(s.addresses.main, s.balances.main);

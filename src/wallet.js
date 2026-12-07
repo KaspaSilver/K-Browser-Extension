@@ -715,7 +715,7 @@ export function heldOutpointKeys(now = Date.now()) {
 }
 export { HELD_COINS_MESSAGE };
 
-/** Holds the coins of a transaction this wallet submitted outside a send (Cold Storage's
+/** Holds the coins of a transaction this wallet submitted outside a send (a .kachat names
  *  broadcast): every node-pool submit holds its coins once it's out (KaPay iOS 1652437
  *  NodePoolService.submitTransaction). `keys`: "txid:index". */
 export async function holdSubmittedCoins(keys, address) {
@@ -1299,8 +1299,7 @@ function describeTransaction(tx, address) {
 
 function utxoLabelsKey(address) { return `kachat.utxoLabels.${address}`; }
 
-/** The coin-label keys of `addresses` on both networks (a Cold Storage quantum address no account
- *  watches any more, K iOS 961fc05a). */
+/** The coin-label keys of `addresses` on both networks. */
 export function utxoLabelKeysFor(addresses) {
   const keys = [];
   for (const address of addresses || []) {
@@ -1315,29 +1314,46 @@ export async function utxoLabels(address) {
   return (await getLocal(utxoLabelsKey(address))) || {};
 }
 
-/**
- * The coin-label keys of Cold Storage accounts being removed: each one's addresses, 0 to its
- * maxAddressIndex, on both networks - unless another Cold Storage list here still watches the same
- * KasSigner key (KaPay iOS 5848fb0 removeAccount). `ignoreLists`: the storage keys of lists going
- * too (a deleted wallet account's own), which don't count as still watching.
- */
-export async function coldUtxoLabelKeys(removed, { ignoreLists = [] } = {}) {
+// --- Cold Storage's leftovers ------------------------------------------------------------------
+// Cold Storage is in the K app since 2026-12-07 (owner): the watch-only KasSigner accounts saved
+// here, every wallet account's on both networks, are deleted once - the lists, their last balances,
+// their quantum addresses' marks, and the coin labels of every address they watched (0 to each
+// account's maxAddressIndex, and its quantum ones). Their Kaspa stays on the KasSigner.
+const COLD_STORAGE_KEY = /^kachat\.(cold|coldBalances|coldQuantumMarks)\.[^.]+(\.testnet)?$/;
+const COLD_STORAGE_REMOVED_KEY = "kachat.coldStorageRemoved";
+
+/** Deletes what Cold Storage saved, once; true when there was nothing left to delete. */
+export async function removeColdStorageData() {
+  if (await getLocal(COLD_STORAGE_REMOVED_KEY)) return true;
   let all = {};
-  try { all = (await localArea?.get(null)) || {}; } catch { all = {}; }
-  const watched = new Set();
-  for (const [key, list] of Object.entries(all)) {
-    if (!/^kachat\.cold\.[^.]+(\.testnet)?$/.test(key) || ignoreLists.includes(key) || !Array.isArray(list)) continue;
-    for (const account of list) if (account?.kpub) watched.add(String(account.kpub).trim());
+  try { all = (await localArea?.get(null)) || {}; } catch { return false; }
+  const keys = Object.keys(all).filter((key) => COLD_STORAGE_KEY.test(key));
+  const addresses = [];
+  let unread = false;
+  for (const key of keys) {
+    if (!/^kachat\.cold\./.test(key) || !Array.isArray(all[key])) continue;
+    for (const account of all[key]) {
+      const kpub = String(account?.kpub || "").trim();
+      if (kpub) {
+        try { addresses.push(...(await kpubAddresses(kpub, 0, Math.max(0, Number.parseInt(account.maxAddressIndex, 10) || 0) + 1))); } catch { unread = true; }
+      }
+      for (const q of Array.isArray(account?.quantumAddresses) ? account.quantumAddresses : []) if (q?.address) addresses.push(q.address);
+    }
   }
-  const keys = [];
-  for (const account of removed || []) {
-    const kpub = String(account?.kpub || "").trim();
-    if (!kpub || watched.has(kpub)) continue;
-    let addresses = [];
-    try { addresses = await kpubAddresses(kpub, 0, Math.max(0, Number.parseInt(account.maxAddressIndex, 10) || 0) + 1); } catch { continue; }
-    for (const address of addresses) for (const hrp of ["kaspa", "kaspatest"]) keys.push(utxoLabelsKey(reencodeAddress(String(address), hrp)));
+  // an address that couldn't be worked out now (the Kaspa module not loaded): nothing is deleted,
+  // and the next open tries again, so no coin label is left behind
+  if (unread) return false;
+  // a spending or chatting address of a wallet account here keeps its labels
+  const own = new Set();
+  for (const [key, value] of Object.entries(all)) {
+    if (!/^kachat\.addresses\./.test(key) || !value) continue;
+    for (const address of [value.main, ...Object.values(value.spending || {})]) if (address) own.add(String(address).toLowerCase());
   }
-  return [...new Set(keys)];
+  const labels = utxoLabelKeysFor(addresses.filter((address) => !own.has(String(address).toLowerCase())))
+    .flatMap((key) => [key, key.toLowerCase()]);
+  await removeLocal([...new Set([...keys, ...labels])]);
+  await setLocal(COLD_STORAGE_REMOVED_KEY, true);
+  return keys.length === 0;
 }
 
 export async function setUtxoLabel(address, outpointKey, label) {
@@ -2548,20 +2564,7 @@ export async function signMessage(accountId, message, { address = null } = {}) {
   return String(k.signMessage({ message: String(message), privateKey: from.privateKeyHex }));
 }
 
-// --- Cold Storage (watch-only kpub accounts) and the KSPT signing engine ----------------------
-
-/** A KasSigner kpub, checked by deriving its first address; null when it isn't one. */
-export async function validateKpub(kpub) {
-  const trimmed = String(kpub || "").trim();
-  if (!trimmed) return null;
-  try {
-    const k = await kaspa();
-    k.PublicKeyGenerator.fromXPub(trimmed).receiveAddressAsStrings(NETWORK_ID, 0, 1);
-    return trimmed;
-  } catch {
-    return null;
-  }
-}
+// --- KasSigner kpubs: only to find what Cold Storage left (removeColdStorageData) -------------
 
 /** Receive-chain addresses start..end-1 of a kpub (iOS: kpub -> 0 -> i; change chain unused). */
 export async function kpubAddresses(kpub, start, end) {
@@ -2570,33 +2573,6 @@ export async function kpubAddresses(kpub, start, end) {
   return k.PublicKeyGenerator.fromXPub(String(kpub).trim()).receiveAddressAsStrings(NETWORK_ID, start, end);
 }
 
-/**
- * The engine shape ui/kspt.js (the KSPT codec, unsigned build, max, compound, broadcast) was
- * written against on desktop: { kaspa, connect, withRpc, balanceForAddress }.
- */
-export async function ksptEngine() {
-  const k = await kaspa();
-  return {
-    kaspa: k,
-    connect: () => connection(),
-    // a broadcast whose socket drops reads as "may have gone through", never as failed (audit
-    // 2026-11-13): the same node wrapper Send's broadcasts use
-    withRpc: (fn) => withRpc((node) => fn(submittingAsLost(node))),
-    // the coins a Cold Storage build may spend: not the ones its last broadcast (or a send) just
-    // spent, which the node still lists (KaPay iOS 1652437 holds every node-pool submit's coins)
-    balanceForAddress: async (address) => {
-      const balance = await withRpc((node) => getBalance(k, node, address));
-      const entries = withoutSpentEntries(balance.entries, await currentHolds());
-      if (entries.length === balance.entries.length) return balance;
-      const totalSompi = entries.reduce((sum, entry) => sum + BigInt(entry?.amount ?? 0), 0n);
-      return { ...balance, entries, totalSompi, utxoCount: entries.length };
-    },
-    log: logInfo,
-  };
-}
-
-/** Bulk "was this ever used" for the cold account screen and its visibility list. */
-export { knownUsedState as usedStateKnown };
 export { QUANTUM_INDEX_BASE, isQuantumIndex };
 
 // --- .kachat names (testnet) --------------------------------------------------------------

@@ -400,7 +400,7 @@ await check("D2: a key press invalidates a Max still being worked out, as a paym
 await check("D4: maxFee prices the one output Max and Compound have, still above the network floor", () => {
   assert.match(walletText, /calculateMass\(Math\.max\(1, inputCount\), \[35\], 0, 1, sigScriptLen\)/);
   // its only caller is send.js fillMax (Max and Compound)
-  const callers = ["src/send.js", "src/cold-send.js", "src/approve.js", "src/swaps.js", "src/manage.js", "src/cold.js"].filter((f) => /\bmaxFee\(/.test(read(f)));
+  const callers = ["src/send.js", "src/approve.js", "src/swaps.js", "src/manage.js"].filter((f) => /\bmaxFee\(/.test(read(f)));
   assert.deepEqual(callers, ["src/send.js"]);
   assert.ok(calculateMass(1, [35]) < calculateMass(1, [35, 35]));
   for (const n of [1, 2, 10, 80]) {

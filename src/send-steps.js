@@ -4,7 +4,7 @@
 // fee (its Edit opens the fee editor) and coin control can change. The pieces iOS shares in
 // SendKaspaComponents.swift (SendStepScreen / Header / Question / Chip, SendContinueButton,
 // KaspaKeypad, KeypadAmountText, OwnAddressList, SendFeeEditorScreen, SwipeUpToSendScrollView)
-// live here, so Send Kaspa, Request Payment, Cold Storage and .kachat look and behave the same.
+// live here, so Send Kaspa, Request Payment and .kachat look and behave the same.
 // Change these rather than one screen. Styles: send-steps.css.
 //
 // API - each screen is a full render() of the popup, so a flow keeps its state in its own closure
