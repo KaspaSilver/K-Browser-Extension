@@ -671,9 +671,9 @@ body.tab #app[data-screen^="kachat-"], body.tab #app[data-screen^="kachat:"] { h
 
 /* --- Manage screens: 1:1 with iOS ChattingAddressManageView / ManageAddressesView ----------- */
 #app[data-screen="manage-chat"], #app[data-screen="manage-spending"], #app[data-screen="manage-list"],
-#app[data-screen="visibility"], #app[data-screen="coins"], #app[data-screen="kusdt-manage"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; }
+#app[data-screen="visibility"], #app[data-screen="coins"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; }
 body.tab #app[data-screen="manage-chat"], body.tab #app[data-screen="manage-spending"], body.tab #app[data-screen="manage-list"],
-body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], body.tab #app[data-screen="kusdt-manage"] { height: calc(100vh - 48px - var(--dock-h, 0px)); }
+body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"] { height: calc(100vh - 48px - var(--dock-h, 0px)); }
 .manage-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 6px 16px 18px; }
 .manage-scroll > * { flex-shrink: 0; }
 .manage-scroll.flush { padding: 0; gap: 0; }
@@ -815,7 +815,7 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 /* Fixed-height screens: #app grows to fill the shell (flex: 1), which would let tall content
    override the height and push the dock away - these keep their height and scroll inside. */
 #app[data-screen^="kachat-"], #app[data-screen^="kachat:"], #app[data-screen="manage-chat"], #app[data-screen="manage-spending"], #app[data-screen="manage-list"],
-#app[data-screen="visibility"], #app[data-screen="coins"], #app[data-screen="kusdt-manage"] { flex: none; }
+#app[data-screen="visibility"], #app[data-screen="coins"] { flex: none; }
 /* The generic disabled-button grey must not repaint these. */
 .link-button:disabled { background: transparent !important; color: var(--muted) !important; }
 .ios-capsule:disabled { opacity: .5 !important; }
@@ -1146,17 +1146,11 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .swap-terms input[type="checkbox"] { width: 18px; height: 18px; flex: none; margin: 1px 0 0; padding: 0; accent-color: var(--kaspa); }
 .swap-terms > span { flex: 1; min-width: 0; }
 .swap-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 24px 12px; }
-/* K 5.4: both agreements before Swap, kUSDT's coin, Swap From and the approval (K iOS 518fdc8c) */
+/* ChangeNOW's agreement before Swap (K iOS 518fdc8c; Trestly's, kUSDT's coin and its approval left
+   with Trestly, K iOS cf8b57dd) */
 .swap-agreements { display: flex; flex-direction: column; gap: 12px; }
 .swap-agreement-head { display: flex; align-items: center; gap: 12px; }
 .swap-agreement-icon svg { width: 30px; height: 30px; }
-.swap-coin-kusdt { display: inline-flex; border-radius: 0; }
-.swap-approval { display: flex; flex-direction: column; gap: 12px; }
-.swap-approval p { margin: 0; line-height: 1.4; }
-.swap-approval-head { display: flex; align-items: center; gap: 12px; }
-.swap-approval-card { display: flex; flex-direction: column; gap: 8px; }
-.swap-approval-card hr { border: 0; border-top: .8px solid var(--line); margin: 2px 0; width: 100%; }
-.swap-approval .sk-from-row > :last-child { text-align: right; }
 .swap-details { display: flex; flex-direction: column; gap: 8px; }
 /* Buy/Sell's steps (K iOS 824a30bb, K-Desktop 32c457c): the coin, where the Kaspa lands, the order,
    the deposit, done. The bar's Back carries its chevron. */
@@ -1274,7 +1268,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .bal-card-detail { font-size: 15px; color: var(--muted); }
 .bal-card-address { margin-top: 6px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; line-height: 1.35; }
 
-/* Manage Addresses' and Manage kUSDT's cards (K iOS 824a30bb ManagedAddressCard, K-Desktop d1d0d07):
+/* Manage Addresses' cards (K iOS 824a30bb ManagedAddressCard, K-Desktop d1d0d07):
    drawn like the Total Balance card. The name with its quantum tag and the ⋮, the balance large, its
    worth, Used / Unused large, then Copy, Send, Receive, Rename, and Tap to View History. */
 .managed-card {
@@ -1286,7 +1280,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .managed-card:focus-visible { box-shadow: inset 0 0 0 2px var(--kaspa); }
 .swipe-wrap:has(> .swipe-card > .managed-card) { border-radius: 22px; }
 /* the Total Balance card as wide as the address cards under it */
-#app[data-screen="manage-list"] .manage-scroll > .bal-card, #app[data-screen="kusdt-manage"] .manage-scroll > .bal-card { margin: 4px 0 0; }
+#app[data-screen="manage-list"] .manage-scroll > .bal-card .manage-scroll > .bal-card { margin: 4px 0 0; }
 .ac-head { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .ac-name { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Rename in place (K b49a021d InlineRenameField): the name as a field in its own place and size. */
@@ -1421,15 +1415,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .toolbar-balance.toolbar-fund { padding: 3px 12px; }
 .toolbar-balance.toolbar-fund span { white-space: normal; text-align: center; line-height: 1.15; font-size: 11.5px; }
 
-/* A Trestly trade's warnings in the approval window (K iOS TrestlyApprovalSheet: orange) */
-.approve .warning-text { color: #ff9f0a; font-weight: 600; display: flex; gap: 6px; align-items: flex-start; }
-.approve .warning-text svg { flex-shrink: 0; width: 16px; height: 16px; margin-top: 1px; }
 
-/* Trestly's Connect: each address's KAS and kUSDT on the right of its row (K iOS TrestlyConnectSheet) */
-.approve .connect-balances { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* the figures are never cut (".list-row .muted" caps grey text at 60% with "…"): the name and
-   address side gives way instead */
-.approve .connect-balances { flex-shrink: 0; }
 .approve .list-row .connect-balances .muted { max-width: none; overflow: visible; text-overflow: clip; }
 
 /* --- Buttons that never need a scroll to reach (owner 2026-11-30: "I have to scroll to connect ...

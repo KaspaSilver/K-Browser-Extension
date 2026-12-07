@@ -8,7 +8,7 @@ both.
 |---|---|
 | Upload | `packages/k-extension-<version>-chromium.zip`, built with `npm run package` (it also writes Firefox files; ignore them) |
 | Developer dashboard | https://chrome.google.com/webstore/devconsole |
-| Privacy policy URL | **https://home.kachat.app/privacy/** - Cyber Ventures LLC's one policy for every KaChat app; it names the K Extension. Before submitting, have it also name Trestly (trestly.io, api.trestly.io), Yahoo Finance, Gate.io, unavatar.io and the social sites .kachat profiles link to (see Data usage below) |
+| Privacy policy URL | **https://home.kachat.app/privacy/** - Cyber Ventures LLC's one policy for every KaChat app; it names the K Extension. Before submitting, have it also name Yahoo Finance, Gate.io, unavatar.io and the social sites .kachat profiles link to (see Data usage below) |
 | Every update | raise `version` in `public/manifest.json` and `package.json` together; the store refuses a version it has already seen |
 | Swap | works once the store's item ID (dashboard, after the first upload) is in `KAPAY_EXTENSION_IDS` on the desktop.kachat.app Pages project, followed by a redeploy (KaChat-Desktop Build 261, docs/CLOUDFLARE_PAGES.md). Until then Swap says "not available right now" |
 
@@ -34,12 +34,10 @@ as K on iPhone and KaChat on Android and desktop.
   Backup Hygiene check every six months
 - Send Kaspa step by step: a keypad for the amount, .kachat username lookup, Max, coin
   control, a review with Normal / Fast / Priority fees, and swipe up to send
-- A fresh receiving address every time, and Manage Addresses for your spending addresses:
+- A fresh, quantum-protected receiving address every time, and Manage Addresses for your spending addresses:
   generate, discover, rename, hide and set the primary
 - History, coins (UTXOs) and Compound for every address
-- kUSDT, the dollar stablecoin on Kaspa bridged by Trestly: balances, send and receive it, combine
-  its coins, swap KAS and kUSDT through Trestly's pool (you approve each swap), and open Trestly's
-  site
+- Swap and Buy Kaspa with other coins through ChangeNOW
 - Contacts: save the people you pay by address or name
 - Your Usernames: your .kachat names, and claim one
 - Portfolio: up to five portfolios of buys and sells, price and value charts, profit and loss,
@@ -86,11 +84,6 @@ signatures with the user's approval.
   Portfolio's price history.
 - Host permissions `api.gateio.ws`, `query1.finance.yahoo.com` - Portfolio: long-range KAS price
   history (fallback) and the comparison charts (VOO, gold, silver).
-- Host permissions `api.trestly.io`, `testnet.trestly.io` - Trestly's kUSDT API: the kUSDT coins
-  the user's own addresses hold (each checked on a Kaspa node before it counts), and the pool's
-  state when the user swaps KAS and kUSDT.
-- `offscreen` also - when trestly.io asks a connected wallet for its balances, an offscreen page
-  reads that one address's KAS and kUSDT from a Kaspa node (the popup may be closed then).
 - Content scripts on `https://*/*` (and localhost) - provide `window.kachat`, the interface Kaspa
   websites use to ask the wallet for a connection, payment or signature. The scripts only relay
   those requests; they do not read or change page content, and the wallet uses this access for
@@ -101,21 +94,15 @@ signatures with the user's approval.
     another coin; the user pays the ChangeNOW deposit address themselves);
   - a custom Kaspa REST API or .kachat names indexer the user types into Settings.
 
-**Remote code:** No. All code, including the Kaspa WebAssembly module, kUSDT's transaction
-builder (a WebAssembly module checked against its pinned SHA-256 before it compiles) and
-Trestly's pool code for KAS/kUSDT swaps (a pinned JavaScript file, run in its own worker, which may
-reach only Trestly's API and the public Kaspa nodes), is in the package. (`wasm-unsafe-eval` in the CSP lets the bundled WebAssembly compile; nothing is fetched
+**Remote code:** No. All code, including the Kaspa WebAssembly module, is in the package. (`wasm-unsafe-eval` in the CSP lets the bundled WebAssembly compile; nothing is fetched
 and run.)
 
 **Data usage:** tick "Financial and payment information" (public blockchain addresses) only.
 Public Kaspa addresses are sent to the Kaspa network and the APIs above to show balances and send
 transactions, and the user's chatting address is sent to KaChat's indexer (`indexer.kachat.app`)
-to read its .kachat names, and the user's own addresses are sent to Trestly's API
-(`api.trestly.io`) to read the kUSDT they hold. A swap with ChangeNOW sends its amounts and the
+to read its .kachat names. A swap with ChangeNOW sends its amounts and the
 user's receiving and refund addresses on the other chain to ChangeNOW through KaChat's relay
-(`desktop.kachat.app`). On trestly.io, a card buy the user starts shares K's Ethereum address and,
-after the user approves it, a USDC permit signature with Trestly, and K reads that order's amount
-from trestly.io. A .kachat profile's linked social handles are looked up on the sites they name
+(`desktop.kachat.app`). A .kachat profile's linked social handles are looked up on the sites they name
 (and unavatar.io for the picture) only when the user opens that profile. Nothing else is sent, nothing is stored about
 the user, and the address is not sold, not used for unrelated purposes and not used for
 creditworthiness. Like any web request, these services see the user's IP address. Tick all three

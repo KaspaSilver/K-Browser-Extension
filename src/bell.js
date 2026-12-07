@@ -223,8 +223,8 @@ export function clearShown(drawnIds) {
 
 // --- Each address's own Received switch (K iOS b2d6775c, K-Desktop 0642315) -------------------
 // Manage Addresses' ⋮ on a spending address, and on the Chatting Address, turns it off or on, per
-// account (`main`: its chatting address). Off: nothing received on it, Kaspa or kUSDT, goes in the
-// bell (K iOS 46bde0ad, K-Desktop 76e344e).
+// account (`main`: its chatting address). Off: nothing received on it goes in the bell (K iOS
+// 46bde0ad, K-Desktop 76e344e).
 
 function mutedSet(main) {
   if (!main) return new Set();
@@ -241,25 +241,6 @@ export function setReceiveSwitch(main, address, on) {
   if (!next) return false;
   write(mutedKeyFor(main), next);
   return true;
-}
-
-/** Whether a kUSDT coin received on `address` goes in the bell: the same switch as its Kaspa (K iOS
- *  46bde0ad): the address's own switch. */
-export function addressListsInBell(main, address) {
-  return listsInBell({ switchOn: isReceiveSwitchOn(main, address) });
-}
-
-/** A transaction this wallet made (`main`: its chatting address) is never "Received": a kUSDT send's
- *  KAS change, or what Combine Coins gives back, can come with no input from your own addresses (the
- *  coins sit at their contract address; K-Desktop ui/address-activity.js markOwnTransaction). */
-export function noteOwnTransaction(main, txid) {
-  const id = String(txid || "").trim().toLowerCase();
-  const key = scopeFor(main);
-  if (!key || !/^[0-9a-f]{64}$/.test(id)) return;
-  const name = `kachat_bell_handled:${key}`;
-  const list = read(name, []);
-  const known = Array.isArray(list) ? list : [];
-  if (!known.includes(id)) write(name, [...known, id].slice(-MAX_HANDLED));
 }
 
 /** An address just handed out or made for the account (`main`: its chatting address; null: the one

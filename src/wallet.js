@@ -26,7 +26,7 @@ import {
 } from "../shared/engine/quantum.js";
 import { createRpc, probeRpc, disconnectRpc, getNodeRegistrySnapshot, forgetEndpoint, markBadNode, knownPublicNodes } from "../shared/engine/rpc.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, setReservedOutpoints, markUnknownOutcome, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, setReservedOutpoints, markUnknownOutcome, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, excludeCovenantUtxos, totalUtxoSompi } from "../shared/engine/transactions.js";
 import { checkedUtxoAnswer } from "../shared/engine/amounts.js";
 import { calculateMass, calculateFee, fetchQuotedFeeRateSompiPerGram } from "../shared/ui/kspt.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage, ownsAnyName } from "./names.js";
@@ -48,9 +48,9 @@ import {
 } from "./send-coins.js";
 import { logInfo, logWarn } from "./log.js";
 import { plainUtxo } from "./utxo-shape.js";
-import { freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE } from "../shared/ui/kusdt-wallet.js";
 import {
-  indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, revealReceivePatch, releaseFundedWaiting,
+  indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, releaseFundedWaiting,
+  freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE,
 } from "./receive-waiting.js";
 import { CHANGE_MODE, spendingChangeMode, quantumEndPatch, showSlotPatch, replaceSpendingPatch, emptyUsedTidyTargets } from "./spending-replace.js";
 
@@ -130,7 +130,7 @@ function addressCacheKey(accountId) { return netKey(`kachat.addresses.${accountI
  */
 export async function spendingState(accountId) {
   const raw = (await getLocal(spendingStateKey(accountId))) || {};
-  return noteKnownState(accountId, stateFromStoredRecord(raw));
+  return stateFromStoredRecord(raw);
 }
 
 /** The stored record as a state: spendingStateFromRecord's, plus what only Receive keeps. */
@@ -142,14 +142,6 @@ function stateFromStoredRecord(raw) {
   // handed out to wait (K iOS 09c9e601 / e0ecf6ec receiveWaiting, receiveHandedOut): kept in the
   // account's spending record, so they go with the account. `tidied`: the one-time tidy ran (K 46bde0ad).
   return { ...spendingStateFromRecord(raw), receiveIndex, receiveWaiting: indexList(raw.receiveWaiting), receiveHandedOut: indexList(raw.receiveHandedOut), tidied: raw.tidied === true };
-}
-
-// The last spending state read or written per account, for the hand-outs that must answer at once
-// (kUSDT's Receive works out its fresh slot synchronously: reservedFreshIndices).
-const knownStates = new Map();
-function noteKnownState(accountId, state) {
-  if (accountId) knownStates.set(accountId, state);
-  return state;
 }
 
 // The password before every KAS you send (KaChat-Desktop Build 228, the owner's rule): asked here,
@@ -231,7 +223,7 @@ async function writeSpendingState(accountId, patch, { quantumEndBack = null } = 
     if (next.activeIndex !== slot && next.receiveIndex !== slot) record.qMaxIndex = quantumEndBack;
   }
   await setLocal(spendingStateKey(accountId), record);
-  return noteKnownState(accountId, stateFromStoredRecord(record));
+  return stateFromStoredRecord(record);
 }
 
 /** The patch that reveals `index` on its own chain. */
@@ -697,22 +689,8 @@ async function holdCoins(keys, address) {
     logWarn("[KaPay] couldn't keep a send's coins for other windows:", error);
   }
 }
-/** Reads every window's holds again and hands them to the engine, whose coinsInUseReason then
- *  knows them (Swap's kUSDT trade, K-Desktop 522623c audit 2026-11-25 #31). */
-export async function refreshCoinHolds() {
-  try { await currentHolds(); } catch { /* the holds this page has stand */ }
-}
 /** How many of `address`'s coins the last send holds (as last read). */
 export function heldCoinCount(address) { return heldCountAt(spentCoins, address); }
-/** Every coin held back now, as lower-case "txid:index": this page's and other windows' send holds
- *  (as last read) and the ones the engine noted after a submit here. A kUSDT trade's may-have-gone-out
- *  hold ends early only on a gone coin K's own sends couldn't have spent (K 01f71184
- *  TrestlyTrade.heldMinutes); the holds here outlive a popup reload in storage.session. */
-export function heldOutpointKeys(now = Date.now()) {
-  const keys = engineHeldOutpointKeys(now);
-  for (const key of heldKeys(spentCoins, now)) keys.add(String(key).toLowerCase());
-  return keys;
-}
 export { HELD_COINS_MESSAGE };
 
 /** Holds the coins of a transaction this wallet submitted outside a send (a .kachat names
@@ -728,16 +706,8 @@ function withoutSpentEntries(entries, holds) {
   return excludeJustSpentUtxos(withoutHeldCoins(entries, holds));
 }
 
-/** Every coin the node lists at `address`, as "txid:index", held-back ones included (Swap's kUSDT
- *  trade, K-Desktop d570abd outpointsOf: a may-have-gone-out hold ends once one of these is gone). */
-export async function outpointsAt(address) {
-  const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses([address])));
-  return outpointKeysFrom(sanitizeUtxoEntries(response?.entries)).map((key) => key.toLowerCase());
-}
-
-/** What `address` can spend now, in sompi (Swap's Available and Max on a kUSDT swap, K-Desktop
- *  d115548 balancesOf): its plain coins less covenant-bound, held and just-spent ones. kUSDT coins
- *  sit at the token's own script, so they aren't in it. */
+/** What `address` can spend now, in sompi (Swap's sale From, K-Desktop d115548 balancesOf): its plain
+ *  coins less covenant-bound, held and just-spent ones. */
 export async function spendableSompiAt(address) {
   return totalUtxoSompi(excludeCovenantUtxos(await spendableEntries(address)));
 }
@@ -766,7 +736,7 @@ export async function utxos(address, { withHeld = false } = {}) {
   const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses([address])));
   const holds = await currentHolds();
   // as the engine's own listings (fetchUtxoListing): an entry without a usable amount is dropped,
-  // and a covenant-bound coin (a .kachat record, kUSDT), which only its contract can spend, is never
+  // and a covenant-bound coin (a .kachat record), which only its contract can spend, is never
   // offered to Max, Compound or Coin Control (audit 2026-12-05 D8)
   const entries = excludeCovenantUtxos(sanitizeUtxoEntries(response?.entries));
   const spendable = new Set(withoutSpentEntries(entries, holds));
@@ -946,7 +916,7 @@ async function spendFrom(address, start, { expectedFeeSompi = null, orphanPool =
 }
 
 // Whether an address a send emptied must stay on Manage Addresses (K 46bde0ad
-// mustKeepReplacedAddressShown): it holds a .kachat name, or holds or is listed for kUSDT. The popup
+// mustKeepReplacedAddressShown): it holds a .kachat name (or kUSDT, until Trestly closed). The popup
 // registers the check; with none, or one that fails, the address stays.
 let keepsReplacedShown = null;
 export function setKeepsReplacedShown(fn) { keepsReplacedShown = typeof fn === "function" ? fn : null; }
@@ -958,7 +928,7 @@ async function mustStayShown(check) {
 /**
  * After the node took a send whose change landed on `fresh` (K 46bde0ad settleSpendingChange): when the
  * send emptied the source, the new address takes its place (replaceSpendingPatch), and the old one hides
- * unless it holds a name or kUSDT, or a fresh read still finds Kaspa there beyond the send's own coins
+ * unless it holds a name, or a fresh read still finds Kaspa there beyond the send's own coins
  * and the ones held (audit 2026-12-01-3 S3); otherwise the new address is listed beside it, the primary
  * following when it was the source.
  */
@@ -1623,14 +1593,14 @@ async function editableState() {
  *  over with only the chatting address. */
 export async function hideAllSpending(keep = new Set()) {
   const { account, state } = await editableState();
-  // `keep`: the addresses Manage kUSDT lists stay (K-Desktop hideAllKeepingListed, §11)
+  // `keep`: addresses that stay shown (Manage kUSDT's list did, until Trestly closed, K iOS cf8b57dd)
   // hidden by hand now: none comes back by itself when paid (K 09c9e601); they stay handed out
   return saveSpendingState(account.id, { hidden: revealedSpendingIndices(state).filter((i) => !keep.has(Number(i))), receiveWaiting: [] });
 }
 
 /** Once per account (K 46bde0ad hideEmptyUsedAddressesOnce, owner 2026-12-01): the empty, used
- *  addresses K listed by itself are hidden, except the primary and `keep` (what Manage kUSDT lists,
- *  addresses holding a .kachat name). `rows`: the live list with each address's use; while any shown
+ *  addresses K listed by itself are hidden, except the primary and `keep` (addresses holding a
+ *  .kachat name). `rows`: the live list with each address's use; while any shown
  *  one's use or balance is unknown nothing is done, for a later load. Address Visibility brings any
  *  back. -> whether it hid something. */
 export async function tidyEmptyUsedOnce(accountId, rows, keep = new Set()) {
@@ -1698,8 +1668,8 @@ export async function generateSpendingAddress(forAccount = null) {
   return recycleOrExtend(forAccount, { quantum: true });
 }
 
-/** Generate Non-Quantum Address, and what Receive hands out (KaPay iOS e188209
- *  lowestUnusedRegularAddress): a regular address takes kUSDT as well as Kaspa. The lowest hidden
+/** Generate's Regular Address (KaPay iOS e188209 lowestUnusedRegularAddress; Receive handed these
+ *  out too, until K iOS cf8b57dd moved it to quantum-protected ones). The lowest hidden
  *  regular slot confirmed unused (not the primary, nothing on it) is recycled and shown again, else
  *  the regular chain extends by one. An already-visible slot is never picked, so Generate never
  *  hands out the same row twice; a probe that can't answer skips that slot. */
@@ -1722,7 +1692,9 @@ async function recycleOrExtend(forAccount, { quantum }) {
   const cached = (await cachedAddresses(account.id))?.spending || {};
   const candidates = [...state.hidden].sort((a, b) => a - b)
     // never one waiting for its payment: a request's Fresh Address, or change that may still land (K 46bde0ad)
-    .filter((i) => isQuantumIndex(i) && i !== state.activeIndex && chainLocalIndex(i) <= state.qMaxIndex && !state.receiveWaiting.includes(i));
+    .filter((i) => isQuantumIndex(i) && i !== state.activeIndex && chainLocalIndex(i) <= state.qMaxIndex && !state.receiveWaiting.includes(i)
+      // nor Receive's pointer or a slot it handed out (Receive hands out quantum slots since K iOS cf8b57dd)
+      && i !== state.receiveIndex && !state.receiveHandedOut.includes(i));
   if (candidates.length) {
     const addresses = { ...(await spendingAddressesAt(candidates, account)), ...cached };
     const balances = await balancesFor(candidates.map((i) => addresses[i]));
@@ -1806,8 +1778,8 @@ async function claimNextRegularSlot(account) {
 
 // --- Fresh regular slots are never handed out twice (K iOS e0ecf6ec, K-Desktop caf31b5, 53c3faa) --
 
-// The fresh slots a screen of this page shows but hasn't revealed yet: the card buy's, Receive
-// kUSDT's and a swap's payout, one per purpose and account (K e0ecf6ec holdFreshRegularIndex). In
+// The fresh slots a screen of this page shows but hasn't revealed yet: a swap's payout, one per
+// purpose and account (K e0ecf6ec holdFreshRegularIndex). In
 // memory: a page that closes lets go of its own; the lists handed out are kept in storage.
 const freshSlotHolds = createFreshSlotHolds();
 export { FRESH_SLOT_PURPOSE };
@@ -1818,61 +1790,12 @@ export { FRESH_SLOT_PURPOSE };
 function reservedIn(state, accountId, { except = null } = {}) {
   return reservedReceiveIndices(state.receiveWaiting, state.receiveIndex, [...state.receiveHandedOut, ...freshSlotHolds.indices(accountId, { except })]);
 }
-/** The same at once, from the account's spending state as last read or written (kUSDT's Receive
- *  and Generate New Address work out their slot synchronously). A Set of public indices. */
-export function reservedFreshIndices(accountId, { except = null } = {}) {
-  const state = knownStates.get(accountId);
-  return state ? reservedIn(state, accountId, { except }) : freshSlotHolds.indices(accountId, { except });
-}
-/** The slot `purpose` holds on `accountId`, or null. */
-export function heldFreshSlot(purpose, accountId) { return freshSlotHolds.held(accountId, purpose); }
-/** `purpose` holds `index` on `accountId`: no other hand-out picks it until it's released. */
-export function holdFreshSlot(purpose, index, accountId) { freshSlotHolds.hold(accountId, purpose, index); }
 /** `purpose`'s hold let go (its screen closed); without `accountId`, on every account. */
 export function releaseFreshSlot(purpose, accountId = null) {
   if (accountId) freshSlotHolds.release(accountId, purpose); else freshSlotHolds.releaseEverywhere(purpose);
 }
 /** Every hold of this page: the account it showed was left (lock, log out, a switch). */
 export function releaseAllFreshSlots() { freshSlotHolds.releaseEverywhere(null); }
-
-/**
- * A receive address handed out (K 09c9e601 revealFreshReceiveAddress, K-Desktop
- * revealWaitingReceiveAddress): revealed on its chain, so it's watched for payments, but off Manage
- * Addresses while it waits for its first payment - only when this call newly revealed it or it was
- * hidden already (a slot another reveal passed over while it was held, too); one you showed by hand
- * stays shown. Noted as handed out for good. `holdsKusdt`: a slot Manage kUSDT lists is revealed
- * shown instead. `extra`: more for the same write (Receive's pointer). Nothing is written once the
- * account was removed. -> whether it waits.
- */
-async function revealWaitingSlot(accountId, index, { holdsKusdt = false, extra = {}, picked = null } = {}) {
-  if (!Number.isInteger(index) || index < 0 || isQuantumIndex(index)) return false;
-  return withSpendingLock(accountId, async () => {
-    const state = await spendingState(accountId);
-    // `picked`: a slot this page chose before its awaits (the derivation, the on-chain checks).
-    // Another window may have handed it out meanwhile - its holds are in its own memory, but what
-    // it handed out is written here - so it's checked again right before the write, as K-Desktop
-    // does: null, nothing written. `picked.pastEnd`: it had to lie past the chain's end too.
-    if (picked && ((picked.pastEnd && index <= state.maxIndex) || reservedIn(state, accountId, { except: picked.except ?? null }).has(index))) return null;
-    const newly = index > state.maxIndex;
-    const { patch, waiting } = holdsKusdt
-      ? (newly ? revealReceivePatch(state, index, { shown: true }) : { patch: {}, waiting: false })
-      : revealReceivePatch(state, index, { shown: false });
-    if (!holdsKusdt && waiting) {
-      patch.receiveWaiting = [...state.receiveWaiting, index];
-      patch.receiveHandedOut = [...state.receiveHandedOut, index];
-    }
-    Object.assign(patch, extra);
-    if (Object.keys(patch).length) await writeSpendingState(accountId, patch);
-    return !holdsKusdt && waiting;
-  });
-}
-
-/** A fresh regular slot another screen handed out (Receive kUSDT's, once copied): revealed waiting,
- *  as revealWaitingSlot. The active account's unless `accountId` names the one it was shown for. */
-export async function revealFreshReceiveSlot(index, { accountId = null, holdsKusdt = false } = {}) {
-  const id = accountId || (await activeAccountSecrets()).id;
-  return revealWaitingSlot(id, index, { holdsKusdt });
-}
 
 /** The waiting addresses holding Kaspa now come back on the list by themselves (K 09c9e601
  *  getSpendingAddressList). `kasOf(index)`: the balance read just now, null when unknown (never
@@ -1910,7 +1833,7 @@ function regularAddressLookup(account) {
 /**
  * The next regular slot that has really never been used, for a screen that shows it before it's
  * handed out (K-Desktop verifiedFreshRegularSlot, caf31b5 / 53c3faa): past every revealed one,
- * skipping `skip` (the ones holding kUSDT) and every slot handed out or held elsewhere, and checked
+ * skipping `skip` and every slot handed out or held elsewhere, and checked
  * on chain - every candidate, the last of 20 too (firstVerifiedFreshIndex). One the network can't
  * answer for, asked twice, is never taken as fresh. Each candidate is held for `purpose` while its
  * check runs and the slot found stays held, so no other screen shows it meanwhile; one another
@@ -1953,8 +1876,7 @@ async function verifiedFreshRegularSlot(account, { skip = [], purpose = null } =
  *  address }; none could be checked: an Error with K's words. */
 export async function nextSwapPayoutAddress({ skip = [] } = {}) {
   // The next regular slot that has really never been used (K-Desktop 76d4a7f, caf31b5, 53c3faa):
-  // past every revealed one, skipping those holding kUSDT (`skip`, Manage kUSDT's indices) and
-  // every slot handed out or held by another screen, checked on chain (after a restore Discover only
+  // past every revealed one, skipping `skip` and every slot handed out or held by another screen, checked on chain (after a restore Discover only
   // reveals addresses that still hold something), held for the swap while it's shown.
   const { account } = await activeState();
   return verifiedFreshRegularSlot(account, { skip, purpose: FRESH_SLOT_PURPOSE.swapPayout });
@@ -1968,8 +1890,8 @@ export const PAYOUT_UNSET_MESSAGE = "K couldn't set up the address your Kaspa la
  *  an address, or null: the next slot, checked on chain now). When it isn't free any more (another
  *  window took that slot, another screen handed it out, it was used since, or the account switched)
  *  nothing is reserved and PAYOUT_CHANGED is thrown with the new one as `next` (audit 2026-11-13);
- *  a check the network can't answer refuses it (K-Desktop caf31b5). The slots it skipped over hold
- *  kUSDT or were used: they're shown, not hidden; ones handed out elsewhere are revealed hidden. */
+ *  a check the network can't answer refuses it (K-Desktop caf31b5). The slots it skipped over were
+ *  used: they're shown, not hidden; ones handed out elsewhere are revealed hidden. */
 export async function reserveSwapPayoutAddress(shown = null, { skip = [] } = {}) {
   return reserveFreshPayout(shown, { skip, purpose: FRESH_SLOT_PURPOSE.swapPayout });
 }
@@ -2054,80 +1976,80 @@ export async function revealSpendingAddress(index) {
 }
 
 /**
- * The Receive QR address (iOS freshReceiveAddress): a REGULAR address since KaPay iOS e188209 - it
- * takes kUSDT as well as Kaspa; quantum-resistant ones are made on purpose in Manage Addresses. The
- * one handed out last time while it is still regular and untouched, else the lowest hidden regular
- * slot never used, else a brand-new one - never a slot already handed out or held by another
- * screen (lowestUnusedRegularIndex). An address that has held change or spent is never shown again
- * (KaPay iOS 2da5f4b). Never changes the primary. A failed probe keeps the current answer rather
- * than rotating on a guess.
+ * The Receive QR address (iOS freshReceiveAddress): a QUANTUM-PROTECTED address since K iOS cf8b57dd
+ * (owner, 2026-12-07: with kUSDT gone nothing needs a regular one; K-Desktop b9fb0de) - its key stays
+ * hidden until it spends (KIP-22). Regular addresses are made on purpose in Manage Addresses. Two
+ * rules, both on the quantum chain:
+ * 1. The pointer from last time, while it is quantum, not known used (K iOS f5def5c8: an answer the
+ *    busy API couldn't give doesn't move it on) and its key never revealed by a spend.
+ * 2. Otherwise a new slot past the quantum chain's end - past every slot a send's change or a request
+ *    claimed - checked on chain, never a recycled one. It's claimed at once (the chain's end moves
+ *    past it, hidden and waiting), so change and requests keep off it, and the pointer moves to it.
+ * A regular pointer from an older build is kept as handed out, so a regular address once shown is
+ * never given out again. Picks run one at a time, and while the pointer's address can't be worked
+ * out yet nothing is decided (null). Never changes the primary.
  *
- * The address handed out is revealed - past its end the list grows to it, the slots between hidden
- * - so it's watched for payments, but kept off Manage Addresses while it waits for its first
- * payment, and back on it by itself once it holds Kaspa (K 09c9e601, owner 2026-11-28; replaces
- * iOS 245a5d2 showIfHidden). Only a slot newly revealed, or one hidden already, is hidden: one you
- * showed by hand stays shown (revealWaitingSlot).
+ * The address handed out is watched for payments but kept off Manage Addresses while it waits for its
+ * first payment, and back on it by itself once it holds Kaspa (K 09c9e601, owner 2026-11-28).
  */
 /** -> { accountId, address, index, label, revealed } of the Receive address, or null (an account
- *  switched meanwhile). `reveal: false` (K 5d9bb760 freshReceiveAddress(revealing:)): found and held for
- *  Receive's screen, nothing written; revealReceive hands it out once it has been on screen a moment or
- *  was copied. */
-export async function freshReceive({ reveal = true } = {}) {
-  const { account, state } = await activeState();
-  // Derived from the recovery phrase every time (audit EXT-006): a cached address that doesn't
-  // match is replaced, never shown.
-  // every derivation and write is this account's, even if another becomes active meanwhile (IOS-109)
-  const addressAt = async (index) => {
-    const cached = (await cachedAddresses(account.id))?.spending?.[index];
-    const derived = (await spendingAddressRange(index, 1, account))[index];
-    if (derived && cached !== derived) await cacheSpendingAddress(account.id, index, derived);
-    return derived;
-  };
-  // an answer that comes back after an account switch is dropped (iOS fb2323e): never show one
-  // account's address under another, and nothing is written for it
-  const stillActive = async () => (await activeAccountSecrets()).id === account.id;
-  // the address, and what the screen calls it ("Address #4", or the label you gave it)
-  const answer = async (index, address) => {
-    if (!(await stillActive())) return null;
-    const label = labelFor(await spendingState(account.id), index);
-    return { accountId: account.id, address, index, label, revealed: reveal };
-  };
-  // Rule 1: the pointer from last time, while it is still untouched - kept unless it's known used:
-  // an answer the busy API couldn't give moved it on, under a camera pointed at it, and the one
-  // copied was later handed out again (K iOS f5def5c8, audit 2026-12-05 M2; 1756bbed's "known unused
-  // only" undone)
-  if (state.receiveIndex != null && !isQuantumIndex(state.receiveIndex)) {
-    const address = await addressAt(state.receiveIndex);
-    if (address && (await addressUsedOrFunded(address)) !== true) {
+ *  switched meanwhile, or the address couldn't be worked out). Handed out as it's picked: a quantum
+ *  slot is claimed then (K 5d9bb760's reveal-after-a-moment went with the regular QR). */
+export async function freshReceive() {
+  const { account } = await activeState();
+  const pick = async () => {
+    const state = await spendingState(account.id);
+    // Derived from the recovery phrase every time (audit EXT-006): a cached address that doesn't
+    // match is replaced, never shown. Every derivation and write is this account's (IOS-109).
+    const addressAt = async (index) => {
+      const cached = (await cachedAddresses(account.id))?.spending?.[index];
+      const derived = (await spendingAddressRange(index, 1, account))[index];
+      if (derived && cached !== derived) await cacheSpendingAddress(account.id, index, derived);
+      return derived;
+    };
+    // an answer that comes back after an account switch is dropped (iOS fb2323e)
+    const stillActive = async () => (await activeAccountSecrets()).id === account.id;
+    const answer = async (index, address) => {
       if (!(await stillActive())) return null;
-      if (reveal) await revealWaitingSlot(account.id, state.receiveIndex);
-      return answer(state.receiveIndex, address);
+      const label = labelFor(await spendingState(account.id), index);
+      return { accountId: account.id, address, index, label, revealed: true };
+    };
+    // Rule 1
+    if (state.receiveIndex != null && isQuantumIndex(state.receiveIndex)) {
+      const address = await addressAt(state.receiveIndex);
+      if (!address) return null;
+      const spent = state.qSpent.includes(String(address).toLowerCase());
+      if (!spent && (await addressUsedOrFunded(address)) !== true) {
+        if (!(await stillActive())) return null;
+        await markReceiveHandedOut(account.id, state.receiveIndex);
+        return answer(state.receiveIndex, address);
+      }
     }
-  }
-  // Rule 2: the lowest regular slot never used that nothing else handed out - picked again when
-  // another window handed it out while this one checked it
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const index = await lowestUnusedRegularIndex(account);
-    const address = await addressAt(index);
-    if (!address || !(await stillActive())) return null;
-    if (!reveal) { holdFreshSlot(FRESH_SLOT_PURPOSE.receive, index, account.id); return answer(index, address); }
-    const revealed = await revealWaitingSlot(account.id, index, { extra: { receiveIndex: index }, picked: {} });
-    if (revealed !== null) return answer(index, address);
-  }
-  return null;
+    // Rule 2
+    if (!(await stillActive())) return null;
+    const { index, address } = await claimFreshQuantumSlot(account, { shown: false });
+    if (!address) return null;
+    await markReceiveHandedOut(account.id, index, { pointer: true });
+    return answer(index, address);
+  };
+  const locks = globalThis.navigator?.locks;
+  return locks?.request ? locks.request(`kapay-receive-${account.id}`, pick) : pick();
 }
 
-/** Hands out the address `picked` by freshReceive({ reveal: false }): the pointer moves to it and it's
- *  watched, off Manage Addresses until it's paid. -> whether it is this account's to show; false when
- *  another window handed it out meanwhile (pick again). */
-export async function revealReceive(picked) {
-  if (!picked || picked.revealed) return true;
-  const state = await spendingState(picked.accountId);
-  const own = picked.index === state.receiveIndex;
-  const revealed = await revealWaitingSlot(picked.accountId, picked.index, own ? {} : { extra: { receiveIndex: picked.index }, picked: { except: FRESH_SLOT_PURPOSE.receive } });
-  if (revealed === null) return false;
-  picked.revealed = true;
-  return true;
+/** Receive's slot noted as handed out for good, and (`pointer`) the pointer moved to it. A regular
+ *  pointer it replaces is kept as handed out too, so a regular address once shown is never given out
+ *  again (K iOS cf8b57dd retireRegularReceivePointer). */
+async function markReceiveHandedOut(accountId, index, { pointer = false } = {}) {
+  await withSpendingLock(accountId, async () => {
+    const state = await spendingState(accountId);
+    const handedOut = new Set(state.receiveHandedOut);
+    handedOut.add(index);
+    if (state.receiveIndex != null && !isQuantumIndex(state.receiveIndex)) handedOut.add(state.receiveIndex);
+    const patch = {};
+    if (handedOut.size !== state.receiveHandedOut.length) patch.receiveHandedOut = [...handedOut];
+    if (pointer && state.receiveIndex !== index) patch.receiveIndex = index;
+    if (Object.keys(patch).length) await writeSpendingState(accountId, patch);
+  });
 }
 
 /** freshReceive's address alone. */
@@ -2537,15 +2459,6 @@ export async function scanIdentityAddresses(start = 0, count = 50) {
 // --- Website connect --------------------------------------------------------------------------
 
 /** The chatting address and public key a website sees for an account. */
-/** A regular spending address of an account, with its public key (Trestly's connect, where the
- *  address is picked): derived from that account's words, never from a cache. */
-export async function spendingIdentityFor(accountId, index) {
-  if (!Number.isInteger(index) || index < 0 || isQuantumIndex(index)) throw new Error("Only a regular address can be connected here.");
-  const from = await sourceWallet({ kind: "spending", index, accountId });
-  const k = await kaspa();
-  return { address: from.address, publicKey: String(new k.PrivateKey(from.privateKeyHex).toPublicKey().toString()) };
-}
-
 export async function identityFor(accountId) {
   const from = await sourceWallet({ kind: "main", accountId });
   const k = await kaspa();

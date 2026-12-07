@@ -1,29 +1,46 @@
 /* The Wallet tab (K iOS a512e744 WalletView), see wallet-home.js */
-.assets-row { flex-direction: row; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 16px; color: var(--text); text-align: left; }
-.assets-icons { display: inline-flex; flex: none; }
-.assets-icons > :first-child { position: relative; z-index: 1; }
-.assets-icons > :last-child { margin-left: -12px; }
-/* what a tap leads to (K iOS 5cea3c5d), a caption under the name */
-/* the worth keeps its room; the caption takes what's left, onto a second line when it must */
-.assets-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
-.assets-row .assets-worth { flex: 0 0 auto; max-width: 50%; }
-.assets-hint { font-size: 12px; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; }
-.assets-worth { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.assets-row .chev { flex: none; color: var(--muted); }
+/* The Kaspa row (K iOS ea45b47c): "Kaspa" and its worth, the balance on its own line, the caption under it */
+.kaspa-row { flex-direction: row; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; color: var(--text); text-align: left; }
+.kaspa-coin { display: inline-flex; flex: none; width: var(--kaspa-coin, 40px); height: var(--kaspa-coin, 40px); }
+.kaspa-coin img { width: 100%; height: 100%; border-radius: 50%; }
+.kaspa-row-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.kaspa-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.kaspa-row-worth { min-width: 0; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kaspa-row-amount { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kaspa-row-hint { font-size: 12px; color: var(--muted); }
+.kaspa-row .chev { flex: none; color: var(--muted); }
 
-.wallet-squares { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-/* three squares since Cold Storage moved to the K app: the last one alone takes the row */
+/* Portfolio, Your Usernames and Buy/Sell History, two across in K's green (K iOS 52d9b709 WalletSquare,
+   K-Desktop ca7b26f, owner 2026-12-07: "looks nicer and pops more"): a green wash and edge, the icon in a
+   glowing circle, the figure big over the name, the icon again big and faint in the corner, sinking when
+   pressed. The last one alone takes the row. */
+.wallet-squares { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .wallet-squares > .wallet-square:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .wallet-square {
-  display: flex; flex-direction: column; align-items: stretch; gap: 1px; min-width: 0; min-height: 116px; padding: 12px 14px;
-  border-radius: 18px; background: rgba(44, 44, 46, .72); border: .8px solid rgba(255, 255, 255, .18); color: var(--text); text-align: left; font-weight: 400;
+  position: relative; isolation: isolate; overflow: hidden;
+  display: flex; flex-direction: column; align-items: flex-start; box-sizing: border-box; min-width: 0; min-height: 124px; margin: 0; padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--kaspa) 42%, transparent); border-radius: 22px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--kaspa) 30%, transparent), color-mix(in srgb, var(--kaspa) 4%, transparent)), #141414;
+  box-shadow: 0 6px 12px color-mix(in srgb, var(--kaspa) 14%, transparent);
+  color: var(--text); text-align: left; font-weight: 400;
+  transition: transform .25s cubic-bezier(.3, 1.4, .5, 1), filter .2s;
 }
-.wallet-square:hover { background: rgba(58, 58, 60, .72); }
-.wallet-square-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: auto; }
-.wallet-square-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 50%; background: rgba(112, 199, 186, .18); color: var(--kaspa); }
-.wallet-square-icon svg { width: 19px; height: 19px; }
-.wallet-square-title { margin-top: 10px; font-size: 15px; font-weight: 600; line-height: 1.2; }
-.wallet-square-detail { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wallet-square:hover { filter: brightness(1.08); }
+.wallet-square:active { transform: scale(.96); filter: brightness(.96); }
+.wallet-square-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; width: 100%; margin-bottom: auto; padding-bottom: 10px; }
+.wallet-square-icon {
+  flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%;
+  background: linear-gradient(135deg, var(--kaspa), color-mix(in srgb, var(--kaspa) 72%, transparent)); color: #000;
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--kaspa) 55%, transparent);
+}
+.wallet-square-icon svg { width: 18px; height: 18px; stroke-width: 2.5; }
+.wallet-square-arrow { display: grid; color: color-mix(in srgb, var(--kaspa) 85%, transparent); }
+.wallet-square-arrow svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.wallet-square-ghost { position: absolute; z-index: -1; right: -14px; bottom: -14px; display: grid; color: color-mix(in srgb, var(--kaspa) 10%, transparent); transform: rotate(-12deg); pointer-events: none; }
+.wallet-square-ghost svg { width: 84px; height: 84px; stroke-width: 2; }
+/* its line is kept with nothing to say, so the squares stay level */
+.wallet-square-detail { min-height: 25px; max-width: 100%; font-size: 20px; font-weight: 700; line-height: 25px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wallet-square-title { max-width: 100%; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Transact sits over the page's end; the page scrolls clear of it */
 .profile:has(.transact-bar) .profile-body { padding-bottom: 84px; }

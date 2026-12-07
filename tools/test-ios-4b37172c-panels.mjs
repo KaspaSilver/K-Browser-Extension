@@ -3,9 +3,10 @@
 // confirmation, a transaction row - is the panel in the middle (askInPanel, iOS panelQuestion), Cancel
 // last. The wallet's part: a transaction's actions (Manage Addresses), Portfolio's gear
 // and Move to Portfolio, Buy/Sell History's Delete, Log Out, the sign-in screen's account pencil,
-// Manage Name, the bell's Clear All and Delete, a contact's Delete, and kUSDT's address menus. Kept as
-// sheets, as iOS keeps them: Delete Account's warning, the Buy flow's sheet, Send's "What are you
-// sending?" and the Discover sheets' progress (content, not a choice).
+// Manage Name, the bell's Clear All and Delete, and a contact's Delete. Kept as sheets, as iOS keeps
+// them: Delete Account's warning, the fund button's Buy Kaspa sheet and Discover's progress (content,
+// not a choice). kUSDT's menus, its "What are you sending?" and the card buy's sheet left with Trestly
+// (K iOS cf8b57dd).
 // Run: node tools/test-ios-4b37172c-panels.mjs
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -131,11 +132,8 @@ await check("Buy/Sell History's Delete, Log Out, the bell, a contact's Delete: a
   assert.match(read("src/address-book.js"), /\$\("#ab-delete"\)\.onclick = \(\) => askInPanel\(\{\n\s+title: `Delete \$\{entryName\(entry\)\} from your contacts\?`,/);
 });
 
-await check("the sign-in screen's pencil, kUSDT's ⋮ and Address Actions, Manage Name: the panel beside the button", () => {
+await check("the sign-in screen's pencil and Manage Name: the panel beside the button", () => {
   assert.match(read("src/onboarding.js"), /button\.onclick = \(\) => openActionPanel\(button, \{\n\s+label: account\.name, align: "end", below: "auto",/);
-  const kusdt = read("src/kusdt-screens.js");
-  assert.match(kusdt, /rowMenu\(card\.dataset\.open, event\.target\.closest\("\[data-menu\]"\)\)/);
-  assert.match(kusdt, /\$\("#kusdt-page-options"\)\.onclick = \(event\) => openActionPanel\(event\.currentTarget, \{\n\s+label: "Address Actions", align: "end", below: true,/);
   const live = read("src/kachat-live.js");
   assert.match(live, /openActionPanel\(\$\("#kl-manage"\), \{\n\s+label: "Manage Name", below: "auto",\n\s+question: note \? \{ title: info\.display, note \} : null,/);
   assert.match(live, /items: \(\) => tiles\.filter\(\(t\) => !t\.disabled\)\.map/, "a panel has no greyed-out row");
@@ -143,16 +141,14 @@ await check("the sign-in screen's pencil, kUSDT's ⋮ and Address Actions, Manag
   assert.doesNotMatch(read("src/styles.css"), /\.tile-sheet/);
 });
 
-await check("half sheets are left only for content: Delete Account's warning, Buy, What are you sending?, Discover's progress, an offer", () => {
+await check("half sheets are left only for content: Delete Account's warning, Buy Kaspa, Discover's progress, an offer", () => {
   const left = {};
   for (const file of readdirSync(new URL("src/", root)).filter((f) => f.endsWith(".js") && f !== "ui.js")) {
     const count = (read(`src/${file}`).match(/showSheet\(/g) || []).length;
     if (count) left[file] = count;
   }
-  assert.deepEqual(left, { "delete-account.js": 1, "manage.js": 1, "kusdt-screens.js": 2, "popup.js": 1, "kachat-live.js": 1, "buy-kaspa.js": 1 });
+  assert.deepEqual(left, { "delete-account.js": 1, "manage.js": 1, "popup.js": 1, "kachat-live.js": 1 });
   assert.match(read("src/manage.js"), /actionsSheet = showSheet\(\{ title: "Discover Addresses"/);
-  assert.match(read("src/kusdt-screens.js"), /actions = showSheet\(\{ title: `Discover \$\{SYMBOL\} Addresses`/);
-  assert.match(read("src/kusdt-screens.js"), /headerHtml: '<div class="kusdt-sheet-question">What are you sending\?<\/div>'/);
 });
 
 if (failures.length) {

@@ -1,18 +1,15 @@
-// Audit 2026-12-05, Swap (S1-S6): src/swaps.js's real screens driven by clicks on a small page
-// (tools/mini-dom.mjs, as tools/test-ios-5d9bb760-swap.mjs does), the pure rules in
-// src/swap-sell-from.js and src/swap-extra-id.js, and src/swap-kusdt.js's trade lock (in a child
-// process of its own: the screens' run stubs that module).
+// Audit 2026-12-05, Swap (S1-S5): src/swaps.js's real screens driven by clicks on a small page
+// (tools/mini-dom.mjs, as tools/test-ios-5d9bb760-swap.mjs does) and the pure rules in
+// src/swap-sell-from.js and src/swap-extra-id.js.
 // - S1 a sale's Max is what an ordinary send can pay; ChangeNOW asking for more: no Review by itself
 // - S2 Send KAS from K reads the order as saved (another window's send counts)
 // - S3 a new amount takes Swap out of "success" at once
 // - S4 a refund address answered must be the one sent; well under the quote: no Review by itself
 // - S5 Send KAS from K opens one Send Kaspa
-// - S6 one kUSDT trade per address across windows (a Web Lock)
+// (S6, one kUSDT trade per address across windows, went with kUSDT when Trestly closed, K iOS cf8b57dd.)
 // Run: node tools/test-audit-2026-12-05-swap.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { installPage, stubModules, settle, makeEvent } from "./mini-dom.mjs";
 
 const root = new URL("..", import.meta.url);
@@ -27,73 +24,6 @@ const finish = () => {
   console.log(`\n${passed} passed`);
   process.exit(0);
 };
-
-// --- S6, in its own process -------------------------------------------------------------------------
-if (process.argv.includes("--locks")) {
-  const check = async (name, fn) => {
-    try { await fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { failures.push(`${name}: ${error?.stack || error}`); }
-  };
-  stubModules(root, {
-    "src/wallet.js": {}, "src/bell.js": {},
-    "src/kusdt.js": { kusdtAccount: () => "kaspa:qowner", kusdt: () => ({}) },
-  });
-  const KT = await import("../src/swap-kusdt.js");
-  const { TRADE_CODE } = await import("../shared/engine/kusdt-trade.js");
-  const ADDRESS = "kaspa:qTrader";
-  await check("S6: a trade from an address another window is trading from is refused, nothing asked", async () => {
-    assert.ok(globalThis.navigator?.locks, "this node has Web Locks");
-    let release;
-    const held = new Promise((resolve) => { release = resolve; });
-    let otherHas;
-    const other = new Promise((resolve) => { otherHas = resolve; });
-    // the other window's trade, under way (letter case aside: one address)
-    const otherTrade = navigator.locks.request("kachat-kusdt-trade:kaspa:qtrader", async () => { otherHas(); await held; });
-    await other;
-    let asked = 0;
-    const error = await KT.runTrestlyTrade({
-      method: "kusdt_swap", params: {}, target: { address: ADDRESS, spendingIndex: null },
-      askApproval: async () => { asked += 1; return false; }, isClosed: () => false,
-    }).then(() => null, (e) => e);
-    assert.ok(error, "refused");
-    assert.equal(error.message, "Another kUSDT trade from this address is under way.");
-    assert.equal(error.message, KT.TRADE_UNDER_WAY_MESSAGE);
-    assert.equal(error.code, TRADE_CODE.busy);
-    assert.notEqual(error.maybeSent, true, "nothing went out");
-    assert.equal(asked, 0, "no approval shown");
-    // another address isn't held
-    assert.equal(await KT.withAddressTradeLock("kaspa:qsomeoneelse", async () => "ran"), "ran");
-    release();
-    await otherTrade;
-    // free again once it's done
-    assert.equal(await KT.withAddressTradeLock(ADDRESS, async () => "ran"), "ran");
-  });
-  await check("S6: the lock is held through the trade and let go after, a failure too", async () => {
-    let inside = null;
-    await KT.withAddressTradeLock(ADDRESS, async () => {
-      inside = await KT.withAddressTradeLock(ADDRESS, async () => "twice").then(() => "ran", (e) => e.message);
-    });
-    assert.equal(inside, KT.TRADE_UNDER_WAY_MESSAGE, "a second trade while the first runs is refused");
-    await assert.rejects(KT.withAddressTradeLock(ADDRESS, async () => { throw new Error("pool said no"); }), /pool said no/);
-    assert.equal(await KT.withAddressTradeLock(ADDRESS, async () => "ran"), "ran", "let go after a failure");
-  });
-  await check("S6: without Web Locks, no lock", async () => {
-    const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-    Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true, writable: true });
-    try {
-      assert.equal(await KT.withAddressTradeLock(ADDRESS, async () => "ran"), "ran");
-    } finally {
-      Object.defineProperty(globalThis, "navigator", saved);
-    }
-  });
-  await check("S6: runTrestlyTrade goes through the lock; approve.js and the native Swap both call it", () => {
-    const src = read("src/swap-kusdt.js");
-    assert.match(src, /export async function runTrestlyTrade\(args\) \{\n {2}return withAddressTradeLock\(args\.target\?\.address, \(\) => runTrestlyTradeNow\(args\)\);/);
-    assert.match(src, /\{ ifAvailable: true \}/);
-    assert.match(src, /return runTrestlyTrade\(\{ method: "kusdt_swap", params, target, native: true, askApproval, isClosed \}\);/);
-    assert.match(read("src/approve.js"), /await runTrestlyTrade\(\{/);
-  });
-  finish();
-}
 
 // --- the screens ---------------------------------------------------------------------------------------
 const page = installPage();
@@ -126,11 +56,6 @@ stubModules(root, {
     estimateMax: async ({ address }) => ({ amountSompi: (world.balances[address] ?? 0n) - 10_000n, totalSompi: world.balances[address] ?? 0n, feeSompi: 10_000n }),
     estimateFee: async ({ amountKas }) => { calls.feeAmounts.push(amountKas); return { policyKas: world.feeKas, sdkBaseKas: 0.000002, coinsLeftBehind: 0 }; },
     knownUsedState: async () => true, addressUsed: async () => true, explorerTxUrl: (t) => `https://explorer/${t}`,
-  },
-  "src/kusdt.js": { kusdt: () => ({ lastRefreshed: 1, error: null, followTrade() {}, heldHoldings: () => [] }), kusdtListedIndices: () => [] },
-  "src/swap-kusdt.js": {
-    swapTrade: () => ({ prepare: async () => ({ quote: "1000000" }) }), kusdtUnitsAt: () => 0n, kusdtHoldingsFresh: async () => {}, kusdtFromChoices: async () => [],
-    trestlyTermsUrl: () => "https://trestly.io/terms",
   },
   "src/manage.js": {}, "src/send.js": { showSend: (opts) => calls.sends.push(opts) }, "src/dock.js": {}, "src/send-pieces.js": {},
   "src/account-backup.js": {}, "src/portfolio.js": {},
@@ -300,11 +225,10 @@ await check("S3: a new amount puts Swap off at once, through the wait; no exchan
   assert.equal(creates().length, 0, "nothing made from the old quote");
   await quoted();
   assert.equal($("[data-swap-create]").disabled, false, "the new quote");
-  // execute() itself asks for a quote too, and the kUSDT path keeps its own pinned quote
+  // execute() itself asks for a quote too
   const src = read("src/swaps.js");
   assert.match(src, /if \(state\.estimate\.status !== "success"\) return;\n {4}const quotedToAmount = state\.estimate\.toAmount;/);
-  assert.match(src, /const reschedule = \(\) => \{\n {4}clearTimeout\(estimateTimer\);\n {4}const token = \+\+estimateToken;\n {4}state\.kusdtQuote = null;/);
-  assert.match(src, /const canSwap = state\.estimate\.status === "success" && !busy && \(!kusdt \|\| state\.kusdtQuote != null\)/);
+  assert.match(src, /const canSwap = state\.estimate\.status === "success" && !busy && hasPayout/);
 });
 
 await check("S4: a refund address answered that isn't the one sent: no deposit address, nothing filed", async () => {
@@ -403,13 +327,6 @@ await check("S5: a double click, or a click as the Review opens by itself, opens
   // a refused one (another account's address) lets the button work again
   const src = read("src/swaps.js");
   assert.match(src, /if \(sendingKas\) return;\n {4}sendingKas = true;\n {4}let opened = false;\n {4}try \{ opened = await openKasSend\(id\); \} finally \{ if \(!opened\) sendingKas = false; \}/);
-});
-
-// --- S6, in a process without the stubbed swap-kusdt.js --------------------------------------------------
-await check("S6 (child process): one kUSDT trade per address across windows", () => {
-  const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--locks"], { encoding: "utf8" });
-  process.stdout.write(out.split("\n").filter((l) => l.startsWith("ok - ")).map((l) => `  ${l}\n`).join(""));
-  assert.match(out, /4 passed/);
 });
 
 finish();

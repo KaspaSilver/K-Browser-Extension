@@ -1,6 +1,8 @@
 // The Wallet's Swap and Buy (K iOS 5d9bb760, 46bde0ad, owner 2026-12-01; K-Desktop d0adeed, 76e344e):
-// src/swaps.js's real screens, driven by clicks on a small page (tools/mini-dom.mjs). The wallet,
-// ChangeNOW and Trestly's pool answer from here; nothing reaches a network.
+// src/swaps.js's real screens, driven by clicks on a small page (tools/mini-dom.mjs). The wallet and
+// ChangeNOW answer from here; nothing reaches a network. Swap is ChangeNOW's order itself and Buy is
+// Buy Kaspa with Crypto since Trestly closed (K iOS cf8b57dd, owner 2026-12-07): kUSDT, its pool and
+// the debit card buy are gone, and past Trestly swaps still read in Buy/Sell History.
 // Run: node tools/test-ios-5d9bb760-swap.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,7 +18,7 @@ const TXID = "ab".repeat(32);
 
 // --- what the screens call ------------------------------------------------------------------------
 const calls = { reserved: 0, released: 0, sends: [], bell: [], notes: [] };
-const world = { balances: { [MAIN]: 5n * KAS, [OWN[0]]: 2n * KAS, [OWN[1]]: 50n * KAS }, units: {}, trade: null };
+const world = { balances: { [MAIN]: 5n * KAS, [OWN[0]]: 2n * KAS, [OWN[1]]: 50n * KAS } };
 const rows = () => [0, 1].map((index) => ({ index, address: OWN[index], label: `Address #${index + 1}`, balanceSompi: world.balances[OWN[index]], hidden: false, quantum: false, spent: false }));
 stubModules(root, {
   "src/vault.js": { readAccounts: async () => ({ activeAccountId: "a1", accounts: [{ id: "a1" }] }) },
@@ -33,12 +35,6 @@ stubModules(root, {
     // Max is what such a send can pay, audit 2026-12-05 S1: tools/test-audit-2026-12-05-swap.mjs)
     estimateMax: async ({ address }) => ({ amountSompi: (world.balances[address] ?? 0n) - 10_000n, totalSompi: world.balances[address] ?? 0n }),
     estimateFee: async () => ({ policyKas: 0.0001, sdkBaseKas: 0.000001, coinsLeftBehind: 0 }), knownUsedState: async () => true, addressUsed: async () => true, explorerTxUrl: (t) => `https://explorer/${t}`,
-  },
-  "src/kusdt.js": { kusdt: () => ({ lastRefreshed: 1, error: null, followTrade() {}, heldHoldings: () => [] }), kusdtListedIndices: () => [] },
-  "src/swap-kusdt.js": {
-    swapTrade: () => ({ prepare: async () => ({ quote: "1000000" }) }), kusdtUnitsAt: (a) => world.units[a] ?? 0n, kusdtHoldingsFresh: async () => {}, kusdtFromChoices: async () => [],
-    trestlyTermsUrl: () => "https://trestly.io/terms", runKusdtSwap: (args) => world.trade(args),
-    noteKusdtSwap: (n) => calls.notes.push(n), noteMaybeSentSwap: (n) => calls.bell.push(n),
   },
   "src/manage.js": {}, "src/send.js": { showSend: (opts) => calls.sends.push(opts) }, "src/dock.js": {}, "src/send-pieces.js": {},
   "src/account-backup.js": {}, "src/portfolio.js": { showAddSwapToPortfolio: (swap, opts) => calls.sends.push({ portfolio: swap.id, opts }) },
@@ -67,7 +63,6 @@ const START = await import("../src/swap-start.js");
 const SF = await import("../src/swap-sell-from.js");
 const HISTORY = await import("../src/swap-history.js");
 const { swapPortfolioCandidate } = await import("../src/swap-portfolio.js");
-const { showBuyStart } = await import("../src/buy-kaspa.js");
 
 let passed = 0;
 const failures = [];
@@ -90,12 +85,10 @@ const history = () => HISTORY.readSwapHistory(MAIN);
 const clear = () => { page.localStorage.clear(); agree(); requests.length = 0; answerCreate = goodAnswer("x1"); };
 
 // --- the pure rules --------------------------------------------------------------------------------
-await check("the words, Other Cryptos' coin picks, the delete titles", () => {
-  assert.equal(START.WALLET_SWAP_TEXT.question, "What do you want to swap?");
-  assert.deepEqual(START.walletSwapChoices().map((c) => [c.title, c.subtitle]), [
-    ["Kaspa with kUSDT", "Swap between Kaspa and kUSDT, right on one of your addresses."],
-    ["Kaspa with Other Cryptos", "Swap between Kaspa and Bitcoin, Ethereum, USDT and more."],
-  ]);
+await check("the words, the Swap's coin picks, the delete titles; no Swap or Buy question any more", () => {
+  assert.equal(START.WALLET_SWAP_TEXT.title, "Swap");
+  assert.equal(START.WALLET_SWAP_TEXT.question, undefined);
+  for (const gone of ["walletSwapChoices", "walletBuyChoices", "walletBuyNote", "WALLET_BUY_TEXT", "WALLET_SWAP_STARTS"]) assert.equal(START[gone], undefined, gone);
   const btc = { ticker: "btc" };
   const kas = { ticker: "kas" };
   // buying Kaspa: KAS is under You Get
@@ -135,34 +128,34 @@ await check("a finished order keeps the amounts that really moved (W5); a swap's
 });
 
 // --- the screens ------------------------------------------------------------------------------------
-await check("Swap asks what first; the agreements come before either swap, both boxes, and Cancel leaves", async () => {
+await check("Swap opens ChangeNOW's order behind its agreement alone, and Cancel leaves", async () => {
   page.localStorage.clear();
   let closed = 0;
   await swaps.showSwapStart({ onClose: () => { closed += 1; } });
   await settle();
-  assert.equal(title(), "Swap");
-  assert.match(text(), /What do you want to swap\?/);
-  assert.deepEqual(bar(), ["Cancel", "Swap", ""]);
-  await click('[data-start-choice="other"]');
-  assert.match(text(), /Before You Swap/);
-  assert.equal($("[data-swap-field]"), null, "no order before both are agreed to");
+  assert.equal(title(), "Before You Swap");
+  assert.deepEqual(bar(), ["Cancel", "Before You Swap", ""]);
+  assert.doesNotMatch(text(), /What do you want to swap\?|Trestly|kUSDT/);
+  assert.equal($("[data-swap-field]"), null, "no order before it's agreed to");
   assert.equal($("[data-swap-agree]").disabled, true);
-  const box = async (kind) => { const el = $(`[data-swap-terms="${kind}"]`); el.checked = true; el.dispatchEvent(makeEvent("change")); await settle(); };
-  await box("changenow");
-  assert.equal($("[data-swap-agree]").disabled, true, "one isn't enough");
-  await box("trestly");
+  assert.equal($('[data-swap-terms="trestly"]'), null);
+  const el = $('[data-swap-terms="changenow"]');
+  el.checked = true;
+  el.dispatchEvent(makeEvent("change"));
+  await settle();
   await click("[data-swap-agree]");
+  assert.equal(title(), "Swap");
   assert.ok($('[data-swap-field="send"]'));
+  assert.equal(page.localStorage.getItem(`kachat-swap-agreements-v2:${MAIN.toLowerCase()}`), "true", "kept under the key both agreements had");
   await click("[data-close]");
   assert.equal(closed, 1);
   assert.equal(requests.length, 0, "nothing was asked of ChangeNOW");
 });
 
-await check("Other Cryptos into Kaspa: the order, where it lands, then the exchange; its deposit; Done at the top right", async () => {
+await check("Swap into Kaspa: the order, where it lands, then the exchange; its deposit; Done at the top right", async () => {
   clear();
   await swaps.showSwapStart();
   await settle();
-  await click('[data-start-choice="other"]');
   assert.deepEqual(bar(), ["", "Swap", "Done"]);
   assert.match(text(), /You Pay.*USDC Coin.*You Get.*Kaspa/);
   await type('[data-swap-field="send"]', "20");
@@ -213,7 +206,8 @@ await check("selling Kaspa: a payout address, then From on the order, with Max; 
   await click('[data-swap-side="get"]');
   assert.equal(title(), "Choose a Coin");
   assert.match(text(), /What do you want to get\?/);
-  assert.equal($('[data-swap-choice="kusdt"]'), null, "kUSDT is its own Swap");
+  assert.equal($('[data-swap-choice="kusdt"]'), null, "no kUSDT");
+  assert.doesNotMatch(text(), /kUSDT/);
   await click('[data-swap-choice="kas:kas"]');
   assert.match(text(), /You Pay.*USDC Coin.*You Get.*Kaspa/);
   assert.equal($("[data-swap-sale-from]"), null, "buying Kaspa asks where it lands, later");
@@ -340,87 +334,40 @@ await check("a create still in flight when Swap closes only files its exchange; 
   assert.equal($(".swap-failure"), null);
 });
 
-await check("kUSDT: which address, KAS ⇄ kUSDT on it with a flip; the approval declines when Swap closes (M4)", async () => {
+await check("a lock or an account switch takes the panel away: onClose isn't called", async () => {
   clear();
-  let trade = null;
-  world.trade = (args) => new Promise((resolve, reject) => {
-    trade = args;
-    args.askApproval({ prepared: { side: "buy", feeAbout: "1000" }, from: "x" }).then((yes) => {
-      trade.answered = yes;
-      if (!yes) reject(Object.assign(new Error("declined"), { code: 4001 }));
-    });
-  });
-  await swaps.showSwapStart();
-  await settle();
-  await click('[data-start-choice="kusdt"]');
-  assert.match(text(), /Which address do you want to swap with\?/);
-  assert.match(text(), /Your Kaspa and kUSDT both come from and land on this address\./);
-  await settle(5);
-  await click("[data-swap-sell-continue]");
-  assert.deepEqual(bar(), ["Back", "Swap", "Done"]);
-  assert.match(text(), /You Pay.*Kaspa.*You Get.*kUSDT/);
-  await click("[data-swap-flip]");
-  assert.match(text(), /You Pay.*kUSDT.*You Get.*Kaspa/);
-  await click("[data-swap-flip]");
-  await type('[data-swap-field="send"]', "10");
-  await quoted();
-  await click("[data-swap-create]");
-  assert.equal(trade.target.address, OWN[0], "the first address that can pay");
-  assert.equal(panels().length, 2, "the approval is up");
-  panels()[0].querySelector(".panel-bar [data-close]").click();
-  await settle(5);
-  assert.equal(trade.answered, false);
-  assert.equal(trade.isClosed(), true);
-  assert.equal(await trade.askApproval({ prepared: {} }), false, "a requote's approval isn't shown either");
-  assert.equal(panels().length, 0);
-});
-
-await check("a lock or an account switch takes the panel away: the approval is declined, onClose isn't called", async () => {
-  clear();
-  let trade = null;
   let closed = 0;
-  world.trade = (args) => { trade = args; return args.askApproval({ prepared: { side: "buy" } }).then((yes) => { trade.answered = yes; throw Object.assign(new Error("x"), { code: 4001 }); }); };
-  await swaps.showSwap({ start: "swapKusdt", onClose: () => { closed += 1; } });
+  await swaps.showSwap({ start: "swapOther", onClose: () => { closed += 1; } });
   await settle(5);
-  await click("[data-swap-sell-continue]");
-  await type('[data-swap-field="send"]', "10");
-  await quoted();
-  await click("[data-swap-create]");
   for (const layer of panels()) layer.remove();
   await settle(5);
-  assert.equal(trade.answered, false);
   assert.equal(closed, 0);
 });
 
-await check("a kUSDT trade that may have gone out: said on the order, and a bell row for its account", async () => {
+await check("an amount is cleaned to 8 decimals as it's typed (L8)", async () => {
   clear();
-  calls.bell.length = 0;
-  world.trade = async () => { throw Object.assign(new Error("Trestly's pool didn't answer. It may have gone through."), { maybeSent: true, code: -32000 }); };
-  await swaps.showSwap({ start: "swapKusdt" });
+  await swaps.showSwap({ start: "swapOther" });
   await settle(5);
-  await click("[data-swap-sell-continue]");
-  await type('[data-swap-field="send"]', "10");
-  await quoted();
-  await click("[data-swap-create]");
-  await settle(5);
-  assert.match($(".swap-failure").textContent, /It may have gone through/);
-  assert.equal(calls.bell.length, 1);
-  assert.equal(calls.bell[0].owner, MAIN);
-  assert.match(calls.bell[0].summary, /^10 KAS/);
-  assert.match(read("src/swap-kusdt.js"), /bell\.recordFor\(owner, \{/);
-  assert.match(read("src/swap-kusdt.js"), /title: "Swap Outcome Unknown",[\s\S]{0,200}targetId: "kusdt",/);
-});
-
-await check("a kUSDT amount is capped at 6 decimals as it's typed (L8)", async () => {
-  clear();
-  await swaps.showSwap({ start: "swapKusdt" });
-  await settle(5);
-  await click("[data-swap-sell-continue]");
   await type('[data-swap-field="send"]', "1.123456789");
   assert.equal($('[data-swap-field="send"]').value, "1.12345678");
-  await click("[data-swap-flip]");
-  await type('[data-swap-field="send"]', "1.123456789");
-  assert.equal($('[data-swap-field="send"]').value, "1.123456");
+});
+
+await check("a past Trestly swap still reads: its row, and details with its Kaspa transaction, no ChangeNOW", async () => {
+  clear();
+  HISTORY.updateSwapHistory(MAIN, () => [{ id: TXID, fromTicker: "kas", fromNetwork: "kaspa", toTicker: "kusdt", toNetwork: "kaspa", fromAmount: "10", toAmount: "0.26", payinAddress: OWN[0], payoutAddress: OWN[0], status: "finished", createdAt: 1, provider: "trestly" }]);
+  await swaps.showSwap({ start: "history" });
+  await settle();
+  assert.match(text(), /10 KAS → 0\.26 kUSDT.*Trestly/);
+  await click(`[data-swap-open="${TXID}"]`);
+  await settle(5);
+  assert.equal(title(), "Swap Details");
+  assert.match(text(), /Swapped Through ?Trestly's kUSDT pool on Kaspa/);
+  assert.match(text(), new RegExp(TXID));
+  assert.doesNotMatch(text(), /ChangeNOW Exchange ID|View on ChangeNOW/);
+  const before = requests.length;
+  await click("[data-swap-refresh-detail]");
+  await settle(5);
+  assert.ok(requests.slice(before).every((r) => !/changenow|by-id/.test(r.url)), "the network is asked, never ChangeNOW");
 });
 
 await check("Buy/Sell History: Select, Select All, Delete after a question; a finished order's Add to Portfolio", async () => {
@@ -500,15 +447,15 @@ await check("the saved history: newest first, kept in memory while storage is fu
   assert.deepEqual(JSON.parse(page.localStorage.getItem(`kachat-swap-history-v1:${MAIN.toLowerCase()}`)).map((h) => h.id), ["n", "m"]);
 });
 
-await check("Buy: only the card purchases, Trestly's page in a tab; on testnet why not", async () => {
-  let closed = 0;
-  showBuyStart({ onClose: () => { closed += 1; } });
-  assert.match(text(), /What do you want to buy\?.*Buy Kaspa with Debit Card.*Buy kUSDT with Debit Card/);
-  await click('[data-start-choice="kusdtCard"]');
-  assert.deepEqual(page.tabs, ["https://trestly.io/buy"]);
-  assert.equal(closed, 1);
-  assert.deepEqual(START.walletBuyChoices(false), []);
-  assert.equal(START.walletBuyNote(false), "Buying with a debit card is only available on mainnet.");
+await check("Buy is Buy Kaspa with Crypto: what to pay with, no card and no kUSDT (K iOS cf8b57dd)", async () => {
+  clear();
+  await swaps.showSwap({ start: "buy" });
+  await settle();
+  assert.equal(title(), "Buy Kaspa");
+  assert.match(text(), /What do you want to pay with\?/);
+  assert.doesNotMatch(text(), /kUSDT|Debit Card/);
+  assert.ok($('[data-swap-choice-group="usdc"]'), "USD Coin folded by network");
+  assert.equal(page.tabs?.length || 0, 0, "no Trestly page opens");
 });
 
 if (failures.length) {

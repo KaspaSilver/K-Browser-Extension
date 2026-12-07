@@ -89,7 +89,8 @@ async function begin(balances) {
 
 await check("M2: Receive keeps last time's address unless it's known used; an unanswered check keeps it", () => {
   const wallet = read("src/wallet.js");
-  assert.match(wallet, /if \(address && \(await addressUsedOrFunded\(address\)\) !== true\) \{/);
+  // on the quantum chain since K iOS cf8b57dd; the same rule
+  assert.match(wallet, /if \(!spent && \(await addressUsedOrFunded\(address\)\) !== true\) \{/);
   assert.doesNotMatch(wallet, /addressUsedOrFunded\(address\)\) === false\) \{\n\s+if \(!\(await stillActive/);
 });
 

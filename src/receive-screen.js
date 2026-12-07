@@ -2,16 +2,16 @@
 // 2026-12-01): the QR right away. A fresh address shows first; two buttons switch between Fresh Address
 // and the Chatting Address; Done at the bottom.
 //
-// The fresh address is worked out once per open, and only counts as handed out - watched for payments,
-// off Manage Addresses until it's paid, never offered again elsewhere - once it has been on screen for a
-// second or was copied (wallet.revealReceive). Another window that took it meanwhile: a new one is
-// worked out. The chatting address comes from the recovery phrase, not only the cache (EXT-006).
+// The fresh address - quantum-protected since K iOS cf8b57dd - is worked out once per open and counts as
+// handed out at once: a quantum slot is claimed when it's picked (watched for payments, off Manage
+// Addresses until it's paid, never offered again elsewhere), so the bell starts from it straight away.
+// The chatting address comes from the recovery phrase, not only the cache (EXT-006).
 
 import * as wallet from "./wallet.js";
 import { esc, render, $, app, ICONS, copyText, groupedKas, RECEIVE_NOTES, receiveNoteHtml } from "./ui.js";
 import { choicePillsHtml } from "./send-steps.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
-import { RECEIVE_PAGES, RECEIVE_REVEAL_MS } from "./receive-waiting.js";
+import { RECEIVE_PAGES } from "./receive-waiting.js";
 import { noteFreshAddress } from "./bell.js";
 
 let openSeq = 0;
@@ -19,24 +19,22 @@ let openSeq = 0;
 /** `main`: the chatting address; `mainBalance`: its balance in sompi, null when unknown. */
 export function showReceive({ accountId, main, mainBalance = null, onClose }) {
   const mine = ++openSeq;
-  const state = { page: "fresh", fresh: null, failed: false, freshBalance: null, chatting: null, revealTimer: null };
+  const state = { page: "fresh", fresh: null, failed: false, freshBalance: null, chatting: null };
   const here = () => mine === openSeq && app.dataset.screen === "receive";
   const close = () => {
     openSeq += 1;
-    clearTimeout(state.revealTimer);
-    wallet.releaseFreshSlot(wallet.FRESH_SLOT_PURPOSE.receive, accountId);
     onClose?.();
   };
 
   const pageOf = () => (state.page === "chatting"
     ? state.chatting && {
       heading: "Chatting Address", address: state.chatting, balance: mainBalance,
-      privacy: RECEIVE_NOTES.chatting, notes: [RECEIVE_NOTES.kaspaAndKusdt, RECEIVE_NOTES.chattingUse],
+      privacy: RECEIVE_NOTES.chatting, notes: [RECEIVE_NOTES.kaspaOnly, RECEIVE_NOTES.chattingUse],
     }
-    // a regular address (KaPay iOS e188209): it takes kUSDT as well as Kaspa
+    // a quantum-protected address (K iOS cf8b57dd, K-Desktop b9fb0de receiveNotesFor("wallet")): Kaspa only
     : state.fresh && {
       heading: "Receive Kaspa", label: state.fresh.label, address: state.fresh.address, balance: state.freshBalance,
-      privacy: RECEIVE_NOTES.fresh, notes: [RECEIVE_NOTES.kaspaAndKusdt, RECEIVE_NOTES.receiveUse],
+      privacy: RECEIVE_NOTES.fresh, notes: [RECEIVE_NOTES.kaspaOnly, RECEIVE_NOTES.quantum, RECEIVE_NOTES.receiveUse],
     });
 
   const paint = () => {
@@ -70,41 +68,18 @@ export function showReceive({ accountId, main, mainBalance = null, onClose }) {
       copyShown(page.address);
     };
     if (page) drawKaspaQr($("#qr"), page.address, { dark: "#000000", light: "#ffffff" }).catch(() => { /* the address text is still there */ });
-    scheduleReveal();
   };
 
-  /** Copied: handed out now, before it's on the clipboard, so what's copied is really this account's. */
-  const copyShown = async (address) => {
-    if (state.page === "fresh" && !(await handOut())) return;
-    copyText(address);
-  };
-
-  // on screen a moment: handed out; leaving it sooner reveals nothing
-  const scheduleReveal = () => {
-    clearTimeout(state.revealTimer);
-    if (state.page !== "fresh" || !state.fresh || state.fresh.revealed) return;
-    state.revealTimer = setTimeout(() => { if (here() && state.page === "fresh") handOut(); }, RECEIVE_REVEAL_MS);
-  };
-  let handing = null;
-  const handOut = () => (handing ??= (async () => {
-    const picked = state.fresh;
-    if (!picked) return false;
-    let ok = false;
-    try { ok = await wallet.revealReceive(picked); } catch { ok = false; }
-    // handed out: a payment before the bell's first look at it still rings (audit 2026-12-05 C1)
-    if (ok) { noteFreshAddress(main, picked.address); return true; }
-    // another window handed it out: a QR nobody should be paid on goes, and a new one is worked out
-    if (here() && state.fresh === picked) { state.fresh = null; paint(); loadFresh(); }
-    return false;
-  })().finally(() => { handing = null; }));
+  const copyShown = (address) => copyText(address);
 
   const loadFresh = async () => {
     state.failed = false;
-    wallet.releaseFreshSlot(wallet.FRESH_SLOT_PURPOSE.receive, accountId);
     let fresh = null;
-    try { fresh = await wallet.freshReceive({ reveal: false }); } catch { fresh = null; }
-    if (!here()) { if (mine !== openSeq) wallet.releaseFreshSlot(wallet.FRESH_SLOT_PURPOSE.receive, accountId); return; }
-    if (!fresh?.address || fresh.accountId !== accountId) { state.failed = true; paint(); return; }
+    try { fresh = await wallet.freshReceive(); } catch { fresh = null; }
+    if (!fresh?.address || fresh.accountId !== accountId) { if (here()) { state.failed = true; paint(); } return; }
+    // handed out: a payment before the bell's first look at it still rings (audit 2026-12-05 C1)
+    if (fresh.revealed) noteFreshAddress(main, fresh.address);
+    if (!here()) return;
     state.fresh = fresh;
     paint();
     try { state.freshBalance = (await wallet.balancesFor([fresh.address]))[fresh.address] ?? null; } catch { return; }

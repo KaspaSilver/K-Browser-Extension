@@ -1,21 +1,18 @@
-// K iOS 30eefd5b / 5d9bb760 / 46bde0ad (K-Desktop a66a817, d0adeed, 76e344e): the bell, kUSDT and
-// usernames.
-// - an address whose notifications are off stays out of the bell entirely, Kaspa and kUSDT alike;
+// K iOS 30eefd5b / 5d9bb760 / 46bde0ad (K-Desktop a66a817, d0adeed, 76e344e): the bell and usernames
+// (their kUSDT parts left with Trestly, K iOS cf8b57dd).
+// - an address whose notifications are off stays out of the bell entirely;
 // - a balance increase the history doesn't explain is checked against the coins: seen ones file
 //   nothing, a new coin's transaction is read and filed as Received, own change never is;
-// - a "Received kUSDT" row's id comes from its coins, and the wallet hands each holding's address over;
-// - kUSDT Address Visibility's right side, the swipe to hide and the Open Trestly pill;
 // - Username Fees, and the bell's 3 days / 1 day before a name expires.
 // src/bell.js runs for real with its screen and wallet modules stood in for; the rest are the pure
 // helpers evaluated and source checks.
-// Run: node tools/test-ios-46bde0ad-kusdt-bell.mjs
+// Run: node tools/test-ios-46bde0ad-bell.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { clockAhead, kusdtBellId, listsInBell, spendsOwnFunds, stableNotificationHash, unattributedCoinReceipts } from "../src/bell-receipts.js";
+import { clockAhead, listsInBell, spendsOwnFunds, stableNotificationHash, unattributedCoinReceipts } from "../src/bell-receipts.js";
 import { dueExpiryReminder } from "../src/kachat-expiry-reminders.js";
 import { feeKasText, NO_FIGURE } from "../src/kachat-fee-text.js";
-import { visibilityBalanceTags, visibilityKnownUsed, kusdtFeeText, makeHolding } from "../shared/ui/kusdt-wallet.js";
 import { Failure } from "../shared/engine/kachat-names/codec.js";
 
 const root = new URL("..", import.meta.url);
@@ -153,7 +150,7 @@ await check("a new coin the history doesn't have is read and filed as Received, 
   assert.deepEqual(net.txReads, [id(3)], "a block reward's transaction isn't asked for");
 });
 
-await check("own change is never news: by its inputs, by a lookup of an unresolved one, or noted when sent", async () => {
+await check("own change is never news: by its inputs, or by a lookup of an unresolved one", async () => {
   await begin({ [S1]: 0n });
   net.balances[S1] = 100_000_000n;
   net.txs[id(4)] = tx(id(4), { from: MAIN });
@@ -164,19 +161,7 @@ await check("own change is never news: by its inputs, by a lookup of an unresolv
   net.txs[id("e")] = tx(id("e"), { to: MAIN });
   net.coins[S1] = [id(4), id(5)];
   await look();
-  // a kUSDT combine: its coins sit at their contract address, so no input is yours
-  bell.noteOwnTransaction(MAIN, id(6).toUpperCase());
-  net.balances[S1] = 300_000_000n;
-  net.history[S1] = [tx(id(6), { from: "kaspa:pcontract" })];
-  await look();
   assert.deepEqual(titles(), []);
-  // noted while a look is under way
-  net.balances[S1] = 400_000_000n;
-  net.history[S1] = [tx(id(7), { from: "kaspa:pcontract" })];
-  net.onHistory = (a) => { if (a === S1) bell.noteOwnTransaction(MAIN, id(7)); };
-  await look();
-  assert.deepEqual(titles(), []);
-  assert.ok(JSON.parse(memory.get(`kachat_bell_handled:mainnet:${MAIN}`)).includes(id(6)), "kept through the look's own save");
 });
 
 await check("a coin whose transaction can't be read leaves one neutral row, for what wasn't covered", async () => {
@@ -237,7 +222,7 @@ await check("an address whose notifications are off stays out of the bell, and n
   assert.ok(entries()[0].id.includes(id(3)));
 });
 
-await check("Cold Storage with Alerts Off is out of the bell, unless the address is a spending one too", async () => {
+await check("an address passed in quiet is out of the bell, unless it's listed plainly too", async () => {
   const list = [...addresses, { address: COLD, label: "Cold storage (A)", quiet: true }, { address: S1, label: "Cold storage (A)", quiet: true }];
   await begin({ [S1]: 0n, [COLD]: 0n }, list);
   net.balances = { [S1]: 100_000_000n, [COLD]: 100_000_000n };
@@ -257,32 +242,6 @@ await check("the chatting address files plain transfers only, never a balance in
   await look();
   assert.deepEqual(titles(), []);
   assert.equal(net.coinReads, 0);
-});
-
-await check("kUSDT: a holding's own switch, and the same coins are the same row", async () => {
-  await begin();
-  assert.equal(bell.addressListsInBell(MAIN, S1), true);
-  bell.setReceiveSwitch(MAIN, S1, false);
-  assert.equal(bell.addressListsInBell(MAIN, S1.toUpperCase()), false);
-  assert.equal(bell.addressListsInBell(MAIN, MAIN), true);
-  const a = kusdtBellId([`${id(1)}:0`, `${id(2)}:1`], 1);
-  assert.equal(a, kusdtBellId([`${id(2)}:1`, `${id(1)}:0`], 2), "in any order, at any time");
-  assert.notEqual(a, kusdtBellId([`${id(1)}:0`], 1));
-  assert.equal(kusdtBellId(null, 42), "kusdt-42");
-  assert.equal(stableNotificationHash(""), "cbf29ce484222325", "FNV-1a, as K and Desktop");
-  const row = { id: a, source: "wallet", title: "Received 1.00 kUSDT", targetId: "kusdt", account: MAIN };
-  bell.record(row);
-  bell.record({ ...row, title: "again" });
-  assert.deepEqual(titles(), ["Received 1.00 kUSDT"]);
-  bell.removeEntry(a);
-  bell.record(row);
-  assert.deepEqual(titles(), [], "deleted, it stays gone");
-  bell.record({ ...row, id: "other", account: "kaspa:qanother" });
-  assert.deepEqual(titles(), [], "never in another account's bell");
-  const kusdt = read("src/kusdt.js");
-  assert.match(kusdt, /listsInBell: \(address\) => bell\.addressListsInBell\(ctx\.main, address\),/);
-  assert.match(kusdt, /bell\.record\(\{ id: kusdtBellId\(outpoints, stamp\), source: "wallet"/);
-  assert.match(kusdt, /markOwnTransaction: \(txid\) => bell\.noteOwnTransaction\(ctx\.main, txid\),/);
 });
 
 await check("the pure look: five reads at most, at or below the floor is old, an account switch stops it", async () => {
@@ -307,52 +266,14 @@ await check("the pure look: five reads at most, at or below the floor is old, an
   assert.equal(await spendsOwnFunds(tx(id(1), { unresolved: true }), new Set([MAIN])), null, "unknown isn't own");
 });
 
-// --- kUSDT's screens ---------------------------------------------------------------------------------
+// --- helpers ---------------------------------------------------------------------------------------
 
-const screens = read("src/kusdt-screens.js");
 const between = (text, start, end) => {
   const from = text.indexOf(start);
   const to = text.indexOf(end, from + start.length);
   assert.ok(from >= 0 && to > from, `markers found: ${start}`);
   return text.slice(from, to);
 };
-
-await check("kUSDT Address Visibility: the kUSDT it holds, else Used / Unused, … while checking; never KAS or a guessed 0", () => {
-  const empty = makeHolding(3, "kaspa:q3", 0n, 0);
-  assert.equal(visibilityKnownUsed(empty), null);
-  assert.equal(visibilityKnownUsed(empty, { usedIndices: new Set([3]) }), true);
-  assert.equal(visibilityKnownUsed(makeHolding(3, "kaspa:q3", 5n, 1)), true);
-  assert.equal(visibilityKnownUsed(makeHolding(null, MAIN, 0n, 0)), true, "the Chatting Address is always used");
-  assert.deepEqual(visibilityBalanceTags({ units: null, used: null }), [{ kind: "checking" }]);
-  assert.deepEqual(visibilityBalanceTags({ units: 0n, used: false }), [{ kind: "unused" }]);
-  assert.deepEqual(visibilityBalanceTags({ units: 5n, used: null }), [{ kind: "kusdt", units: 5n }]);
-  const html = new Function("esc", "formatKusdt", `${between(screens, "function visibilityTagsHtml(", "\n}\n")}\n}; return visibilityTagsHtml;`)(String, (u) => `${u} kUSDT`);
-  assert.equal(html([{ kind: "kusdt", units: 5n }]), '<span class="accent tiny">5 kUSDT</span>');
-  assert.match(html([{ kind: "used" }]), /used-badge used">Used</);
-  assert.match(html([{ kind: "unused" }]), />Unused</);
-  assert.match(html([{ kind: "checking" }]), />…</);
-  const view = between(screens, "function openVisibility(", "// --- §8");
-  assert.match(view, /units: w\.heldHoldings\(\) == null \? null : h\.units/, "an amount not known isn't 0");
-  assert.match(view, /new IntersectionObserver\(/, "only rows on screen ask");
-  assert.match(view, /while \(asking\.size < 5 /);
-  assert.match(view, /if \(answer === true \|\| answer === false\) probed\.set/, "a failed read is no answer");
-  assert.match(view, /if \(rows\) watchRows\(rows\);/, "again on every repaint, so when the live list lands too");
-  assert.doesNotMatch(view, /KAS/);
-});
-
-await check("Manage kUSDT: swipe left to hide, never the Chatting Address; Open Trestly beside Bridged by Trestly", () => {
-  const manage = between(screens, "export function openManageKusdt(", "// --- §7 kUSDT Address Visibility");
-  assert.match(manage, /return chatting \? card : `\s+<div class="swipe-wrap" data-swipe=/);
-  assert.match(manage, /bindSwipeToHide\(wrap, \{ onHide: \(\) => hideHolding\(id\) \}\)/);
-  assert.match(manage, /if \(!h \|\| h\.spendingIndex == null\) return;/);
-  assert.match(manage, /if \(swipes\.get\(card\.dataset\.open\)\?\.wasSwiped\(\)\) return;/);
-  assert.match(manage, /action: \(\) => hideHolding\(id\),/, "the ⋮'s Hide Address is the same");
-  const pills = between(manage, '<div class="kusdt-pills">', "</div>");
-  assert.match(pills, /id="kusdt-about">Bridged by /);
-  assert.match(pills, /id="kusdt-open-trestly">.*Open Trestly/);
-  assert.match(manage, /\$\("#kusdt-open-trestly"\)\.onclick = \(\) => openExternal\(kusdtDeployment\(NETWORK\)\.siteUrl\);/);
-  assert.equal(kusdtFeeText(2_345_678n), "0.02345678 KAS", "a fee is shown whole (L39)");
-});
 
 // --- Usernames ------------------------------------------------------------------------------------------
 

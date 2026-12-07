@@ -67,9 +67,7 @@
     "https://*.kaspa.red/*",
     "https://*.kaspa.stream/*",
     "https://*.kaspa.blue/*",
-    "https://indexer.kachat.app/*",
-    "https://api.trestly.io/*",
-    "https://testnet.trestly.io/*"
+    "https://indexer.kachat.app/*"
   ],
   "optional_host_permissions": [
     "https://*/*"

@@ -1,7 +1,7 @@
 // The bell's "expires in 3 days" and "expires tomorrow" rows (K iOS 5d9bb760, audit 2026-12-01 M9;
 // K-Desktop d0adeed): when they're due comes from shared/engine/kachat-names/reminders.js, which
 // leaves both out where they'd land on renewal opening (testnet's short clock). Pure, so
-// tools/test-ios-46bde0ad-kusdt-bell.mjs runs it.
+// tools/test-ios-46bde0ad-bell.mjs runs it.
 
 import { wantedReminders } from "../shared/engine/kachat-names/reminders.js";
 

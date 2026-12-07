@@ -1,4 +1,4 @@
-// Username Fees' figures as text - no imports, so tools/test-ios-46bde0ad-kusdt-bell.mjs runs it.
+// Username Fees' figures as text - no imports, so tools/test-ios-46bde0ad-bell.mjs runs it.
 
 /** A figure the source couldn't tell (K iOS 5d9bb760, audit 2026-12-01 M10). */
 export const NO_FIGURE = "–";

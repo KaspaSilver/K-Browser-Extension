@@ -10,7 +10,7 @@ import { swapSourceTxId } from "../shared/ui/swap-quote.js";
 
 const TXID = /^[0-9a-f]{64}$/i;
 
-/** A swap's Kaspa transactions (K kaspaTxIds(of:)): a Trestly trade's own id, and the deposit K
+/** A swap's Kaspa transactions (K kaspaTxIds(of:)): a past Trestly trade's own id, and the deposit K
  *  paid (kasSendTxId; "sent" when K doesn't know it isn't one). */
 export function swapKaspaTxIds(swap) {
   const ids = [];

@@ -284,10 +284,9 @@ await check("the one-time tidy hides only empty used addresses, once, and waits 
   assert.equal(await b.tidyEmptyUsedOnce("a", rows.map((r) => ({ ...r, used: true })), new Set()), false, "once");
 });
 
-await check("the tidy runs only on live balances, with every name lookup answered and kUSDT read", () => {
+await check("the tidy runs only on live balances, with every name lookup answered", () => {
   const manage = read("src/manage.js");
   assert.match(manage, /if \(!list\?\.live \|\| state\.error \|\| list\.state\?\.tidied\) return;/);
-  assert.match(manage, /if \(kusdtAccount\(\) !== state\.chatting\?\.address \|\| !kusdt\(\)\.lastRefreshed\) return;/);
   assert.match(manage, /if \(!names\.complete\) return;/);
 });
 

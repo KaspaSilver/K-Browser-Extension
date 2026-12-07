@@ -157,16 +157,8 @@ await check("C1: a starting point written while a look runs survives the look's 
 // --- C3 ---------------------------------------------------------------------------------------------
 
 await check("C3: own change among the newest transactions no longer hides a payment: the coins find it", async () => {
-  await begin({ [S1]: 0n });
-  // a kUSDT combine's KAS change, noted as yours, is the newest transaction
-  bell.noteOwnTransaction(MAIN, id(6));
-  net.balances[S1] = 300_000_000n;
-  net.history[S1] = [tx(id(6), { from: "kaspa:pcontract" })];
-  net.coins[S1] = [id(6), id(7)];
-  net.txs[id(7)] = tx(id(7), { amount: 200_000_000 });
-  await look();
-  assert.deepEqual(titles(), ["Received 2 KAS"]);
-  // own by its inputs: the same
+  // own change, by its inputs, is the newest transaction (a kUSDT combine's, noted as yours, was too
+  // until Trestly closed, K iOS cf8b57dd)
   await begin({ [S1]: 0n });
   net.balances[S1] = 150_000_000n;
   net.history[S1] = [tx(id(4), { from: MAIN, amount: 50_000_000 })];
@@ -274,7 +266,8 @@ const slice = (text, from, to) => {
 // --- C1 call sites -----------------------------------------------------------------------------------
 
 await check("C1: Receive, a payment request and Generate note the address", () => {
-  assert.match(receive, /if \(ok\) \{ noteFreshAddress\(main, picked\.address\); return true; \}/);
+  // Receive's quantum slot is handed out as it's picked (K iOS cf8b57dd)
+  assert.match(receive, /if \(fresh\.revealed\) noteFreshAddress\(main, fresh\.address\);/);
   assert.match(request, /state\.fresh = reserved;\n[\s\S]{0,200}noteFreshAddress\(signer\?\.address \|\| null, reserved\.address\);/);
   const generate = slice(manage, "async function generate({ quantum })", "\n  }\n");
   assert.match(generate, /await load\(\);[\s\S]*noteFreshAddress\(state\.chatting\?\.address \|\| null, made\.address\)/);

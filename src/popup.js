@@ -42,9 +42,6 @@ import { NETWORK, NETWORK_MIRROR_KEY, IS_TESTNET, syncNetworkMirror } from "./ne
 
 import { showPortfolio } from "./portfolio.js";
 import { showCameraPermissionPage } from "./camera.js";
-import { startKusdt, kusdtCardHtml, watchKusdtCard, openWalletSend, openManageKusdt } from "./kusdt-screens.js";
-import { kusdt, kusdtListedIndices } from "./kusdt.js";
-import { kaspaCoinIconHtml } from "./kusdt-icons.js";
 import { logWarn } from "./log.js";
 import { revealedSpendingIndices } from "../shared/engine/quantum.js";
 import {
@@ -52,7 +49,7 @@ import {
 } from "./receive-waiting.js";
 import { showReceive } from "./receive-screen.js";
 import { bindActionPanel, askInPanel } from "./action-panel.js";
-import { HOME_ICONS, assetsWorthText, assetsRowHtml, squareHtml, transactPillHtml } from "./wallet-home.js";
+import { HOME_ICONS, kaspaRowHtml, squareHtml, transactPillHtml } from "./wallet-home.js";
 import { savedHistoryCount } from "./swap-history.js";
 import { walletPriceCardHtml, bindWalletPriceCard, portfoliosWorthText } from "./portfolio-price-card.js";
 
@@ -83,8 +80,8 @@ async function boot() {
 }
 
 // The Wallet tab's screens keep the dock; sheets and full-screen flows (send, keys, QR) don't.
-dock.showsDock("home", "assets", "manage-chat", "manage-list", "manage-spending", "domains", "domain-detail",
-  "licenses", "kachat-name", "identity-picker", "identity-detail", "kusdt-manage", "kusdt-address");
+dock.showsDock("home", "manage-chat", "manage-list", "manage-spending", "domains", "domain-detail",
+  "licenses", "kachat-name", "identity-picker", "identity-detail");
 dock.registerTab("profile", () => showHome());
 dock.registerTab("portfolio", () => showPortfolio());
 // the .kachat marketplace, its own tab right of Wallet
@@ -102,11 +99,11 @@ addressBook.setAddressBookSend((address, onClose) => {
   if (main) showSend({ source: { kind: "main" }, fromAddress: main, recipient: address, onClose });
 });
 
-// An address a send emptied stays on Manage Addresses when it holds a .kachat name or Manage kUSDT lists
-// it (K iOS 46bde0ad mustKeepReplacedAddressShown). Kept too when either can't be told: another account's,
-// kUSDT not read yet, a names lookup that failed.
-wallet.setKeepsReplacedShown(async ({ accountId, index, address }) => {
-  if (accountId !== homeState?.account?.id || !kusdt().lastRefreshed || kusdtListedIndices().has(Number(index))) return true;
+// An address a send emptied stays on Manage Addresses when it holds a .kachat name (K iOS 46bde0ad
+// mustKeepReplacedAddressShown; kUSDT kept one too, until Trestly closed, K cf8b57dd). Kept too when
+// that can't be told: another account's, a names lookup that failed.
+wallet.setKeepsReplacedShown(async ({ accountId, address }) => {
+  if (accountId !== homeState?.account?.id) return true;
   const registry = kachatRegistry();
   if (!registry) return false;
   const names = await registry.readOwnersOfNames([address]);
@@ -205,10 +202,9 @@ async function followAccountSwitch() {
 // Section for section as WalletView lays it out since K iOS a512e744 (K-Desktop 032e31d, owner
 // 2026-12-02): the toolbar (connection dot, the whole hot wallet's balance in the middle - Tap To Fund
 // Your Chatting Address while the chatting balance is 0 - the bell, then expand and lock), the backup
-// banner while it's owed and the pinned "Wallet" title; then Kaspa's price, the Assets row (opening a row
-// for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Portfolio, Your Usernames and
-// Buy/Sell History as squares. Send, Receive, Request Payment, Swap and Buy with Debit Card rise out
-// of Transact, the pill at the bottom (wallet-home.js). Portfolio keeps its dock item here, as on
+// banner while it's owed and the pinned "Wallet" title; then Kaspa's price, the Kaspa row (opening
+// Manage Addresses), Backup Hygiene when it's due, and Portfolio, Your Usernames and Buy/Sell History
+// as squares. Send, Receive, Request Payment, Swap and Buy rise out of Transact, the pill at the bottom (wallet-home.js). Portfolio keeps its dock item here, as on
 // K-Desktop's computer layout. Cold Storage is in the K app since 2026-12-07 (Help & About links it). Contacts, which K opens from Chats, is a row
 // under the squares: there are no chats here.
 //
@@ -267,59 +263,6 @@ async function showHome() {
   refreshHome();
   const s = homeState;
   followOwedConnections().catch(() => {});
-  // kUSDT for this account: its addresses, then a look at its balances (K-Desktop initKusdt)
-  startKusdt().then(() => {
-    if (epoch !== accountEpoch) return;
-    kusdt().refreshIfStale().catch(() => {});
-    paintKusdtCard();
-  });
-}
-
-/** Repaints what kUSDT's balance shows in place: the Assets row's worth, or Assets' kUSDT row. */
-function paintKusdtCard() {
-  const worth = document.querySelector("#assets-worth");
-  if (worth && homeState) worth.textContent = assetsWorth(homeState);
-  const card = document.querySelector("#kusdt-card");
-  if (!card || app.dataset.screen !== "assets") return;
-  card.outerHTML = kusdtCardHtml();
-  const fresh = document.querySelector("#kusdt-card");
-  if (fresh) fresh.onclick = () => openManageKusdt({ onBack: showAssets });
-}
-watchKusdtCard(paintKusdtCard);
-function openKusdtManage() { openManageKusdt({ onBack: showHome }); }
-const assetsWorth = (s) => assetsWorthText({ kaspaSompi: s.balances?.total ?? null, units: kusdt().balance(), price: s.price });
-
-/** Assets (K iOS a512e744 WalletAssetsView): what the account holds, a row each. Kaspa (chatting and
- *  spending together, hidden addresses too) opens Manage Addresses, kUSDT opens Manage kUSDT. */
-function showAssets() {
-  const s = homeState;
-  if (!s) return showHome();
-  const total = s.balances?.total ?? null;
-  const fiat = total != null && !IS_TESTNET ? wallet.formatFiat(total, s.price) : "";
-  render(`
-    ${navHeader({ title: "Assets", backLabel: "Wallet" })}
-    <section class="screen">
-      <div class="wallet-balance-list">
-        <button class="wallet-balance-row" id="total-balance" aria-label="Kaspa balance, open Manage Addresses">
-          <span class="wallet-balance-row-icon">${kaspaCoinIconHtml(36)}</span>
-          <span class="wallet-balance-row-name">Kaspa</span>
-          <span class="wallet-balance-row-figures">
-            <span class="wallet-balance-row-amount">${total != null ? `${esc(wallet.formatKas(total, 8))} KAS` : "--"}</span>
-            ${fiat ? `<span class="wallet-balance-row-worth">${esc(fiat)}</span>` : ""}
-          </span>
-          ${ICONS.chevron}
-        </button>
-        ${kusdtCardHtml()}
-      </div>
-    </section>`, "assets");
-  dock.remember(showAssets);
-  $("#back").onclick = showHome;
-  $("#kusdt-card").onclick = () => openManageKusdt({ onBack: showAssets });
-  $("#total-balance").onclick = () => showManageAddresses({
-    onBack: showAssets,
-    onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null,
-  });
-  kusdt().refreshIfStale().catch(() => {});
 }
 
 // --- Expired .kachat names (iOS 6ac48a7): a dismissible banner while any is in its grace period ---
@@ -397,7 +340,7 @@ function paintHome() {
       <section class="profile-body">
         ${graceBannerHtml(s)}
         ${walletPriceCardHtml()}
-        ${assetsRowHtml(assetsWorth(s))}
+        ${kaspaRowHtml({ amount: totalSompi != null ? `${wallet.formatKas(totalSompi, 8)} KAS` : "--", worth: totalSompi != null && !IS_TESTNET ? wallet.formatFiat(totalSompi, s.price) : "" })}
         ${s.scanning ? '<p class="muted small center-text wallet-scanning"><span class="spinner small-spin"></span> Scanning your addresses for balances…</p>' : ""}
         ${hygieneCardHtml()}
         ${IS_TESTNET && main ? faucetCardHtml(main) : ""}
@@ -428,23 +371,26 @@ function paintHome() {
   if (expand) expand.onclick = async () => { await ext.tabs.create({ url: ext.runtime.getURL("popup.html?view=tab") }); window.close(); };
 
   const back = () => dock.returnToTab();
-  // Send: Kaspa or kUSDT (K-Desktop openWalletSend, KaPay iOS 3d126db SendAssetChooser)
+  // Send is Kaspa (kUSDT was a choice too, until Trestly closed, K iOS cf8b57dd)
   const sendKaspa = () => { if (main) showSend({ source: { kind: "main" }, fromAddress: main, navTitle: "Send Kaspa", onClose: back }); };
-  // Transact (K iOS a512e744 actionsMenu). Receive shows the QR at once (K 5d9bb760); Swap is kUSDT on
-  // Trestly's pool or another coin through ChangeNOW, either way round; Buy is by debit card.
+  // Transact (K iOS a512e744 actionsMenu). Receive shows the QR at once (K 5d9bb760); Swap and Buy are
+  // ChangeNOW's: Kaspa with another coin either way round, and Buy Kaspa with Crypto (K iOS cf8b57dd).
   bindActionPanel($("#transact"), {
     label: "Transact",
     items: () => [
-      { title: "Send", icon: HOME_ICONS.send, disabled: !main, action: () => openWalletSend({ kaspaTotalSompi: homeState?.balances?.total ?? null, onKaspa: sendKaspa, onBack: back }) },
+      { title: "Send", icon: HOME_ICONS.send, disabled: !main, action: sendKaspa },
       { title: "Receive", icon: HOME_ICONS.receive, disabled: !main, action: () => showReceive({ accountId: s.account.id, main, mainBalance: homeState?.balances?.main ?? null, onClose: back }) },
       { title: "Request Payment", icon: HOME_ICONS.request, action: () => showRequestPayment() },
       { title: "Swap", icon: HOME_ICONS.swap, action: () => import("./swaps.js").then((m) => m.showSwapStart({ onClose: back })) },
-      { title: "Buy with Debit Card", icon: HOME_ICONS.card, action: () => import("./buy-kaspa.js").then((m) => m.showBuyStart({ onClose: back })) },
+      { title: "Buy", icon: HOME_ICONS.cart, action: () => import("./swaps.js").then((m) => m.showSwap({ start: "buy", onClose: back })) },
     ],
   });
   // the card also keeps the Portfolio square's figure: what every portfolio is worth
   bindWalletPriceCard({ onBack: showHome, worthEl: $("#portfolio .wallet-square-detail") });
-  $("#assets").onclick = showAssets;
+  $("#kaspa-row").onclick = () => showManageAddresses({
+    onBack: showHome,
+    onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null,
+  });
   $("#portfolio").onclick = () => dock.selectTab("portfolio");
   $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
   $("#address-book").onclick = () => addressBook.showAddressBook({ onBack: showHome });
@@ -488,9 +434,7 @@ function openFundChattingAddress(s) {
   const sheet = showSheet({
     title: "Buy Kaspa",
     rows: [
-      { label: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin.", icon: SHEET_ICON.crypto, onClick: () => { import("./swaps.js").then((m) => m.showSwap({ start: "buy" })); } },
-      // Trestly sells by card on mainnet only
-      IS_TESTNET ? null : { label: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it.", icon: SHEET_ICON.card, onClick: () => { import("./buy-kaspa.js").then((m) => m.openDebitCardBuy()); } },
+      { label: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like Bitcoin or USDC.", icon: SHEET_ICON.crypto, onClick: () => { import("./swaps.js").then((m) => m.showSwap({ start: "buy" })); } },
       { label: FUND_RECEIVE_OPTION.title, subtitle: FUND_RECEIVE_OPTION.subtitle, icon: ICONS.qr, onClick: () => { openChattingQr(s, back); } },
     ].filter(Boolean),
   });
@@ -559,7 +503,7 @@ async function openChattingQr(s, onBack) {
     address: (await wallet.identityFor(s.account.id).catch(() => null))?.address || main,
     balanceSompi: s.balances?.main ?? null,
     privacy: RECEIVE_NOTES.chatting,
-    notes: [RECEIVE_NOTES.kaspaAndKusdt, RECEIVE_NOTES.chattingUse],
+    notes: [RECEIVE_NOTES.kaspaOnly, RECEIVE_NOTES.chattingUse],
     onBack,
   });
 }
@@ -594,8 +538,8 @@ function openBell() {
     openWallet: (address) => {
       const s = homeState;
       const main = s?.addresses?.main;
-      // "Received X kUSDT" opens Manage kUSDT (K-Desktop)
-      if (address === "kusdt") { openKusdtManage(); return; }
+      // an old "Received X kUSDT" row opens the Wallet (kUSDT left with Trestly, K-Desktop b9fb0de)
+      if (address === "kusdt") { showHome(); return; }
       if (!address) { dock.selectTab("portfolio"); return; }
       if (main && address === main.toLowerCase()) {
         showManageAddress({ address: main, onBack: showHome, onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null });

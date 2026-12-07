@@ -1,6 +1,6 @@
 // The release audit before the Chrome Web Store (2026-11-30): a lone bottom button keeps its colour
-// and Back Up Account's buttons stay in the popup; Trestly's pool deposit right after its swap waits
-// for the node to drop the swap's coins; a regular-address connection can't send or sign; approvals
+// and Back Up Account's buttons stay in the popup; a regular-address connection can't send or sign
+// (Trestly's pool deposit wait left with Trestly, K iOS cf8b57dd); approvals
 // are capped across sites and arm after 1 s; the unused kaspa.ws permission is gone; the paste hint
 // names Ctrl+V too.
 // Run: node tools/test-release-audit-2026-11-30.mjs
@@ -19,7 +19,6 @@ function check(name, fn) {
 
 const css = read("src/styles.css");
 const backupCss = read("src/account-backup.css");
-const swap = read("src/swap-kusdt.js");
 const background = read("src/background.js");
 const manifest = JSON.parse(read("public/manifest.json"));
 
@@ -37,12 +36,6 @@ check("Back Up Account is as tall as the popup, so its buttons are never below t
 check("Buy/Sell's agreements keep Continue in view", () => {
   assert.match(read("src/swaps.js"), /<div class="swap-foot">\n\s+<button class="big" data-swap-agree/);
   assert.match(read("src/swaps.css"), /\.swap-foot \{ position: sticky; bottom: 0;/);
-});
-
-check("a trade waits for the node to drop coins a send or trade just spent before refusing them", () => {
-  assert.match(swap, /export const HELD_WAIT_MS = 20_000;/);
-  assert.match(swap, /for \(let waited = 0; coinsInUseReason\(keys\) && waited < HELD_WAIT_MS; waited \+= HELD_POLL_MS\) \{/);
-  assert.match(swap, /keys = await wallet\.outpointsAt\(address\);\n\s+\}\n\s+return keys;/);
 });
 
 check("a regular-address connection is refused sends and signatures before anything opens", () => {
@@ -72,7 +65,7 @@ check("Paste can read the clipboard: clipboardRead is asked for at install (owne
 });
 
 check("the paste fallback names Ctrl+V as well as ⌘V", () => {
-  for (const file of ["src/send.js", "src/kusdt-screens.js", "src/kachat-live.js", "src/address-book.js"]) {
+  for (const file of ["src/send.js", "src/kachat-live.js", "src/address-book.js"]) {
     const text = read(file);
     assert.doesNotMatch(text, /paste with ⌘V instead/, file);
     assert.match(text, /paste with ⌘V or Ctrl\+V instead/, file);

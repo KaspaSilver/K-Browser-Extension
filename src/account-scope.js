@@ -75,6 +75,10 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
       `kachat-names-notifier-v1:${key}`,
       `kachat-held-payments-v1:${key}`,          // shared/engine/sync.js
       `kachat_market_addresses.${key}`,          // shared/engine/kachat-names/actions.js
+      // the old kUSDT records (shared/engine/kusdt-store.js until kUSDT left K, K iOS cf8b57dd): its
+      // history and lists, still removed with the account (K-Desktop b9fb0de)
+      ...["activity", "seen", "unknown", "expected", "hidden", "shown"].map((kind) => `token_${kind}_kusdt_${each}`),
+      `token_indices_${each}`,
     );
   }
   // faucet.js: when each address last claimed testnet coins (an address another account still
