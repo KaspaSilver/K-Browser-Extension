@@ -1370,6 +1370,7 @@ function showAccount({ accountId, onBack }) {
       amountHtml: esc(cardKasText(entry.balanceSompi)),
       worth: unread ? "" : fiatTextFor(entry.balanceSompi, repaintIfHere),
       used: usedOf(entry),
+      holds: entry.balanceSompi > 0n,
       extraHtml: domainOwners.get(entry.address) ? '<span class="domain-tag">Contains username</span>' : "",
       buttons: [
         { action: "copy", icon: "copy", title: "Copy" },

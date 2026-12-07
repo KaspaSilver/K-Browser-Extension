@@ -43,7 +43,7 @@ export function assetsRowHtml(worth) {
   return `
     <button class="wallet-balance-list assets-row" id="assets">
       <span class="assets-icons">${kaspaCoinIconHtml(36)}${kusdtCoinIconHtml(36)}</span>
-      <span class="wallet-balance-row-name">Assets</span>
+      <span class="assets-copy"><span class="wallet-balance-row-name">Assets</span><span class="assets-hint">Tap to Manage Addresses</span></span>
       <span class="assets-worth" id="assets-worth">${esc(worth)}</span>
       ${ICONS.chevron}
     </button>`;

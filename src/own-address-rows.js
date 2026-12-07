@@ -40,6 +40,7 @@ export function ownAddressSpendingRows(rows, { excludeQuantum = false } = {}) {
   return ownAddressSpendingOrder(shown).map((r) => ({
     key: `spending-${r.index}`, title: r.label, address: r.address, balanceSompi: r.balanceSompi,
     source: { kind: "spending", index: r.index, address: r.address, label: r.label },
+    quantum: Boolean(r.quantum), spent: Boolean(r.spent),
     quantumTag: ownAddressQuantumTagHtml({ quantum: Boolean(r.quantum), spent: Boolean(r.spent), funded: funded(r) }),
     blocked: Boolean(excludeQuantum && r.quantum),
   }));

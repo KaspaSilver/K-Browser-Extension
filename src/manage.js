@@ -171,10 +171,13 @@ const CHEVRON_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6
  * @param {string} [o.leadHtml]   before the name: an account's lock
  * @param {string} [o.cornerHtml] the top right instead of a ⋮: an account's trash, an address's Hide
  * @param {boolean} [o.showsUsage] false on an account's card: no Used / Unused
+ * @param {boolean} [o.holds]     it holds a balance: then no Used / Unused, it's plainly used (K iOS 3ec67648)
  * @param {string} [o.footer]     "Tap to View Addresses" on an account's card
  */
-export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = null, amountHtml, worth = "", used = null, extraHtml = "", notifyTagHtml = "", buttons, leadHtml = "", cornerHtml = "", showsUsage = true, footer = "Tap to View History" }) {
-  const usage = used === true ? '<span class="ac-usage used">Used</span>' : used === false ? '<span class="ac-usage unused">Unused</span>' : '<span class="ac-usage checking">Checking</span>';
+export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = null, amountHtml, worth = "", used = null, extraHtml = "", notifyTagHtml = "", buttons, leadHtml = "", cornerHtml = "", showsUsage = true, holds = false, footer = "Tap to View History" }) {
+  // Used / Unused only on an empty address: one holding a balance is plainly used (K iOS 3ec67648,
+  // owner 2026-12-06) - Manage Addresses, Cold Storage and Manage kUSDT alike
+  const usage = holds ? "" : used === true ? '<span class="ac-usage used">Used</span>' : used === false ? '<span class="ac-usage unused">Unused</span>' : '<span class="ac-usage checking">Checking</span>';
   return `
     <div class="managed-card" ${attrs} role="button" tabindex="0">
       <div class="ac-head">${leadHtml}<span class="ac-name">${esc(name)}</span>${menuAttr ? `<button type="button" class="icon plain ac-menu" ${menuAttr} aria-label="More for ${esc(name)}">${SF.ellipsisV}</button>` : ""}${cornerHtml}</div>
@@ -1084,6 +1087,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
       amountHtml: esc(addressCardKasText(state.chatting.balance)),
       worth: chattingUnread ? "" : fiatTextFor(state.chatting.balance, repaint),
       used: state.used.get(state.chatting.address) === true ? true : state.used.get(state.chatting.address) === false ? false : null,
+      holds: state.chatting.balance > 0n,
       notifyTagHtml: notifyTag(state.chatting.address),
       extraHtml: contains(state.chatting.address),
       buttons: [
@@ -1126,6 +1130,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
               amountHtml: esc(addressCardKasText(row.balanceSompi)),
               worth: fiatTextFor(row.balanceSompi, repaint),
               used: usedOf(row),
+              holds: row.balanceSompi > 0n,
               notifyTagHtml: notifyTag(row.address),
               extraHtml: contains(row.address),
               buttons: [

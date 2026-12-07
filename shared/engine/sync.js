@@ -324,6 +324,7 @@ export async function testKasiaIndexer(indexerUrl = DEFAULT_KASIA_INDEXER_URL) {
   const response = await fetch(`${baseUrl}/metrics`, {
     headers: { Accept: "application/json" },
     cache: "no-store",
+    signal: timeoutSignal(SYNC_READ_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`Indexer health check failed (${response.status}).`);
   const metrics = await response.json();
@@ -594,6 +595,9 @@ export async function syncConversationFromIndexerWithLegacyAliases({ legacyAlias
 // "Building" (the send waits on the probe) and the inbox sweep forever: these give up (audit 2026-11-13).
 const INBOX_PROBE_TIMEOUT_MS = 8_000;
 const INBOX_PAGE_TIMEOUT_MS = 15_000;
+/** Every read the sync makes ends: one that hung held the whole sweep, so no chat got new messages (audit 2026-12-07
+ *  H2), and it never counted as an indexer failure. */
+const SYNC_READ_TIMEOUT_MS = 20_000;
 function timeoutSignal(ms) {
   return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
 }
@@ -641,7 +645,7 @@ async function resolveHandshakeSenderFromTransaction(txid, receiver) {
   try {
     const url = new URL(`${getEndpoint("kaspaApi")}/transactions/${encodeURIComponent(txid)}`);
     url.searchParams.set("resolve_previous_outpoints", "light");
-    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
     if (!response.ok) return "";
     const transaction = await response.json();
     const inputs = Array.isArray(transaction?.inputs) ? transaction.inputs : [];
@@ -737,7 +741,7 @@ async function fetchHandshakeTransactionsFromKaspaRest({ walletAddress, cursor =
   url.searchParams.set("limit", String(Math.max(1, Math.min(100, Number(limit) || 100))));
   url.searchParams.set("offset", "0");
   url.searchParams.set("resolve_previous_outpoints", "light");
-  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`Kaspa REST handshake scan failed (${response.status}).`);
   const transactions = await response.json();
   if (!Array.isArray(transactions)) throw new Error("Kaspa REST returned an unexpected transaction response.");
@@ -960,7 +964,7 @@ async function fetchSelfStashTransactionsFromChain({ walletAddress, cursor = 0, 
   url.searchParams.set("limit", String(Math.max(1, Math.min(100, Number(limit) || 100))));
   url.searchParams.set("offset", "0");
   url.searchParams.set("resolve_previous_outpoints", "light");
-  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`Kaspa REST self-stash scan failed (${response.status}).`);
   const transactions = await response.json();
   if (!Array.isArray(transactions)) throw new Error("Kaspa REST returned an unexpected transaction response.");
@@ -1009,7 +1013,7 @@ export async function fetchSavedHandshakeNotes({ walletAddress, privateKeyHex, d
   }
   for (let page = 0; page < maxPages; page += 1) {
     const query = new URLSearchParams({ owner: walletAddress, scope: scopeHex, limit: String(limit), block_time: String(blockTime) });
-    const response = await fetch(`${baseUrl}/self-stash/by-owner?${query.toString()}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const response = await fetch(`${baseUrl}/self-stash/by-owner?${query.toString()}`, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`Saved contact read-back failed (${response.status}).`);
     const rows = await response.json();
     if (!Array.isArray(rows)) throw new Error("The indexer returned an unexpected saved-contact response.");
@@ -1154,7 +1158,11 @@ export async function syncConversationPreview({ conversationId, contact, walletA
 
 
 const paymentPageCache = new Map(); // url -> { at, promise }
-const PAYMENT_PAGE_TTL_MS = 4000;
+// Half a minute, and dropped at once when the wallet's balance changes (invalidatePaymentPages): at 4 s, a chat left open
+// re-read the wallet's last 100 full transactions about 15 times a minute (audit 2026-12-07 M14).
+const PAYMENT_PAGE_TTL_MS = 30_000;
+/** The wallet moved (its balance changed): the next payment scan reads afresh. */
+export function invalidatePaymentPages() { paymentPageCache.clear(); }
 
 // --- Received-payment signature check (iOS 5806362 + 8116ab9, ChatService.verifyIncomingPaymentSignatures) ---
 // A payment read from the REST API is shown only once its signatures check out. One that cannot be
@@ -1212,7 +1220,7 @@ const restTxCache = new Map(); // url -> { at, promise }
 function fetchRestJsonCached(url) {
   const cached = restTxCache.get(url);
   if (cached && Date.now() - cached.at < 30_000) return cached.promise;
-  const promise = fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" })
+  const promise = fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) })
     .then((response) => (response.ok ? response.json() : null))
     .catch(() => null);
   restTxCache.set(url, { at: Date.now(), promise });
@@ -1435,7 +1443,12 @@ export async function sentPaymentMemoFromPayload(payloadHex, recipientAddress, d
  * only the coins: `lookupIndexerSender(txid, walletAddress, blockTime)` (default: the KaChat
  * indexer's /payments/by-receiver) must name the same sender too (IOS-096).
  */
-export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null } = {}) {
+/** A chat payment's payload roots, and a KaPosts tip's, hex as the REST API serves them (ui/app.js CHAT_PAYMENT_HEX_PREFIXES). */
+const SENT_PAYMENT_PAYLOAD_PREFIXES = ["kchat:1:pay:", "ciph_msg:1:pay:", "ciph_msg:pay:", "kchat:1:tip:"].map((value) => textToHex(value));
+/** Any other KaChat or Kasia payload: a message's own transaction, never a payment row. */
+const SENT_MESSAGE_PAYLOAD_PREFIXES = ["kchat:", "ciph_msg:"].map((value) => textToHex(value));
+
+export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, decryptSent = null, includeSent = false, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null } = {}) {
   if (!conversationId) throw new Error("conversationId is required for payment sync.");
   if (!contact?.address?.startsWith(ADDRESS_PREFIX)) throw new Error("A kaspa: contact address is required for payment sync.");
   if (!walletAddress?.startsWith(ADDRESS_PREFIX)) throw new Error("Load a wallet before syncing payments.");
@@ -1467,7 +1480,7 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     transactions = await cachedPage.promise;
   } else {
     const promise = (async () => {
-      const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+      const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
       if (!response.ok) throw new Error(`Kaspa REST payment scan failed (${response.status}).`);
       return normalizeTransactions(await response.json());
     })();
@@ -1505,6 +1518,28 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     // No inputs (a block reward): never a chat payment, and nothing in it can be checked (IOS-094).
     if (!inputs.length) { if (isHeld) releaseHeldPayment(walletAddress, txid); continue; }
     const inputAddresses = inputs.map(addressFromInput).filter((value) => value.startsWith(ADDRESS_PREFIX));
+    // What this wallet paid them from another device (K fetchOutgoingPayments, every sync): its row, with its memo read back
+    // with the seed, as the account restore files it (owner, 2026-12-07: a gift sent from the phone never showed here).
+    // Never one of ours this device has (known), and never a message's own transaction (a handshake): only a payment.
+    if (includeSent && inputAddresses.some((address) => address.toLowerCase() === walletAddress.toLowerCase())) {
+      const sentSompi = restPaymentSompiTo(tx, contact.address);
+      const payload = String(tx?.payload || "").toLowerCase();
+      const chatPayment = SENT_PAYMENT_PAYLOAD_PREFIXES.some((prefix) => payload.startsWith(prefix));
+      const message = !chatPayment && SENT_MESSAGE_PAYLOAD_PREFIXES.some((prefix) => payload.startsWith(prefix));
+      if (sentSompi > 0n && !message && !isHeld) {
+        const amountKas = kasTextFromSompi(sentSompi);
+        let memo = "";
+        if (chatPayment && decryptSent) { try { memo = await sentPaymentMemoFromPayload(tx?.payload, contact.address, decryptSent); } catch { memo = ""; } }
+        messages.push({
+          id: `payment-${txid}`, conversationId, contactId: contact.id, direction: "outgoing",
+          text: memo ? `Sent ${amountKas} ${KAS_UNIT} — ${memo}` : `Sent ${amountKas} ${KAS_UNIT}`, sender: walletAddress, receiver: contact.address,
+          status: "confirmed", txid, confirmations: 1, network: NETWORK, messageType: "payment",
+          paymentAmountKas: amountKas, transport: "kaspa-payment", createdAt, updatedAt: Date.now(),
+        });
+        known.add(txid);
+      }
+      continue;
+    }
     if (!inputAddresses.includes(contact.address)) continue;
 
     // What it pays us, by script, never by the unsigned label (IOS-098).

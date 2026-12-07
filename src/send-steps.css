@@ -106,6 +106,8 @@ body.tab .ss-key { height: 54px; }
 .ss-source-check svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 /* A quantum row where quantum ones can't be used (K 09c9e601): dimmed, a lock, and why at full strength. */
 .ss-source-copy .quantum-tag { align-self: flex-start; }
+/* the quantum tag's slot, filled again when the chain says it spent (K iOS 5cea3c5d): no box of its own */
+.ss-source-copy [data-quantum] { display: contents; }
 .ss-source-row.blocked { cursor: default; }
 .ss-source-row.blocked .ss-source-name, .ss-source-row.blocked .ss-source-balance, .ss-source-row.blocked .mono { opacity: .45; }
 .ss-source-check.locked { border: 0; color: var(--muted); }

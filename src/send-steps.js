@@ -65,7 +65,7 @@ import { sompiFromUserText } from "./amounts.js";
 import { trimmedKas } from "./send-pieces.js";
 import { applyKeypadKey, usesCommaDecimal, keypadKeyForKeyboard, keypadFontSize, keypadDisplayText } from "./keypad.js";
 import { swipeUpThreshold, swipeUpEnding, tapBarTitle, TAP_SLOP_PX, tapRiseMs, tapRiseLift } from "./swipe-up.js";
-import { ownAddressSpendingRows, QUANTUM_NOT_USABLE_HERE } from "./own-address-rows.js";
+import { ownAddressSpendingRows, ownAddressQuantumTagHtml, QUANTUM_NOT_USABLE_HERE } from "./own-address-rows.js";
 import "./send-steps.css";
 
 export { applyKeypadKey, keypadKeyForKeyboard, keypadFontSize, keypadDisplayText, usesCommaDecimal };
@@ -330,6 +330,13 @@ export function reviewCardHtml(rows) {
 
 // --- Your addresses on the screen (OwnAddressList) ----------------------------------------------
 
+/** Used / Unused only on an empty address: one holding a balance is plainly used, and one whose
+ *  balance couldn't be read says neither (K iOS 3ec67648, 1e8a5e22 audit 2026-12-06 L2). */
+export function showsUsedTag(balanceSompi) {
+  if (balanceSompi == null) return false;
+  try { return BigInt(balanceSompi) === 0n; } catch { return false; }
+}
+
 function usedTagHtml(used) {
   if (used === true) return '<span class="ss-used used">Used</span>';
   if (used === false) return '<span class="ss-used unused">Unused</span>';
@@ -391,14 +398,36 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
     return `
       <button type="button" class="ss-source-row${current ? " current" : ""}${r.blocked ? " blocked" : ""}" role="option" aria-selected="${current}"${r.blocked ? ' aria-disabled="true"' : ""} data-source-key="${esc(r.key)}" data-source-address="${esc(r.address)}">
         <span class="ss-source-copy">
-          <span class="ss-source-name"><span class="ellipsis">${esc(r.title)}</span><span data-used="${esc(r.key)}">${usedTagHtml(used.get(r.address))}</span></span>
-          ${r.quantumTag || ""}
+          <span class="ss-source-name"><span class="ellipsis">${esc(r.title)}</span><span data-used="${esc(r.key)}">${showsUsedTag(r.balanceSompi) ? usedTagHtml(used.get(r.address)) : ""}</span></span>
+          <span data-quantum="${esc(r.key)}">${r.quantumTag || ""}</span>
           <span class="mono tiny muted">${esc(short(r.address))}</span>
           ${r.blocked ? `<span class="ss-blocked-note" role="note">${ICON.warning}<span>${esc(QUANTUM_NOT_USABLE_HERE)}</span></span>` : ""}
         </span>
         <span class="ss-source-balance${funded ? "" : " muted"}">${esc(balance)}</span>
         <span class="ss-source-check${r.blocked ? " locked" : ""}" aria-hidden="true">${current ? ICON.check : r.blocked ? ICON.lock : ""}</span>
       </button>`;
+  };
+
+  // The chain's word on each quantum row still read as Quantum Protected, as Manage Addresses asks
+  // it: a spend made on another device or before a restore put its key on chain too (K iOS
+  // 5cea3c5d). At most 4 at once (1e8a5e22 audit 2026-12-06 L1); a spend found is kept for good.
+  const checkQuantum = async (accountId) => {
+    const toCheck = rows.filter((r) => r.source?.kind !== "chatting" && r.quantum && !r.spent);
+    let next = 0;
+    const worker = async () => {
+      while (next < toCheck.length && alive()) {
+        const r = toCheck[next++];
+        const spent = await wallet.quantumSpentState(r.address, accountId).catch(() => null);
+        if (!alive() || spent !== true) continue;
+        for (const row of rows.filter((x) => x.address === r.address && x.quantum)) {
+          row.spent = true;
+          row.quantumTag = ownAddressQuantumTagHtml({ quantum: true, spent: true, funded: BigInt(row.balanceSompi || 0n) > 0n });
+          const slot = list.querySelector(`[data-quantum="${CSS.escape(row.key)}"]`);
+          if (slot) slot.innerHTML = row.quantumTag;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, toCheck.length) }, worker));
   };
 
   /** Paints `chatting` and the spending `entries` (wallet.spendingList()'s rows, or the saved ones). */
@@ -430,6 +459,7 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
     const mainBalance = mainRead?.[main] != null ? BigInt(mainRead[main]) : (main ? (await wallet.cachedBalances(view.activeAccountId))?.main ?? null : null);
     if (!alive()) return;
     paint(main, mainBalance, spendingList.rows);
+    void checkQuantum(spendingList.accountId ?? view.activeAccountId).catch(() => {});
     // Used: a balance means used, else what is already known; the rest are looked up below.
     const toProbe = [];
     for (const r of rows) {
@@ -441,7 +471,7 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
     if (!alive()) return;
     for (const r of rows) {
       const slot = list.querySelector(`[data-used="${CSS.escape(r.key)}"]`);
-      if (slot) slot.innerHTML = usedTagHtml(used.get(r.address));
+      if (slot) slot.innerHTML = showsUsedTag(r.balanceSompi) ? usedTagHtml(used.get(r.address)) : "";
     }
     // Eight at a time, like iOS (a burst gets rate-limited).
     let next = 0;
@@ -453,7 +483,7 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
         if (answer === true || answer === false) {
           used.set(r.address, answer);
           const slot = list.querySelector(`[data-used="${CSS.escape(r.key)}"]`);
-          if (slot) slot.innerHTML = usedTagHtml(answer);
+          if (slot) slot.innerHTML = showsUsedTag(r.balanceSompi) ? usedTagHtml(answer) : "";
         }
       }
     };

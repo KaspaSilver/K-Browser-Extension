@@ -145,7 +145,8 @@ function valueCardHtml() {
     icon: SF.chartUptrend(18),
     title: "Value",
     value: store.valuesHidden ? core.MASKED : core.currency(core.summaryFor().currentValue),
-    changePercent: core.rangeChange(points)?.percent ?? null,
+    // at 1D, the cards' own figure: the value shown against 24 hours ago (K iOS e15d1503)
+    changePercent: (market.rangeDays === 1 ? core.todayChangeFor(core.activeId())?.percent : null) ?? core.rangeChange(points)?.percent ?? null,
     rangeLabel: core.rangeLabel(market.rangeDays),
     points,
     placeholder: core.priceHistory().length ? "Not enough history yet. Check back after a few days of activity." : "",

@@ -105,9 +105,9 @@ export function showColdSend(opts) {
     maxMode: false,
     estimatingMax: false,
     tier: "normal",
-    customExtra: null,      // bigint sompi above the default, or null
+    customRate: null,       // a custom fee as a per-gram rate (bigint sompi/gram), or null for the tier's
     liveRate: null,         // bigint sompi/gram
-    preview: null,          // { utxoKeys, feeSompi }
+    preview: null,          // { utxoKeys, feeSompi, rate } - rate: the per-gram rate it was priced at
     manualKeys: null,       // coin control / compound's fixed set
     compoundHasMore: false,
     price: null,
@@ -151,14 +151,24 @@ export function showColdSend(opts) {
     return s.manualKeys?.length ? calculateMass(s.manualKeys.length, [34, 34], 0) : REFERENCE_MASS_FOR_FEE_EDITOR;
   };
   const baseRate = () => s.liveRate ?? MIN_RELAY_FEE_PER_GRAM;
-  const defaultFee = () => calculateFee(referenceMass(), baseRate());
-  const extraFee = () => (s.customExtra != null ? s.customExtra : defaultFee() * ((TIERS.find((t) => t[0] === s.tier)?.[2] || 1n) - 1n));
-  const effectiveFee = () => (!s.manualKeys && s.preview ? s.preview.feeSompi : defaultFee() + extraFee());
+  // The per-gram rate this send is priced and built at, kept apart from any preview: the base rate
+  // times the tier's, or a custom fee's rate, never under the base. A typed total over a 1-input mass
+  // was charged on every coin, so the fee built was about the coin count times what was typed, and
+  // each Confirm fed on the last (K iOS bf7867f7, audit 2026-12-07 H1).
   const feeRateOverride = () => {
-    if (s.tier === "normal" && s.customExtra == null) return baseRate();
-    const mass = referenceMass();
-    return (defaultFee() + extraFee() + mass - 1n) / mass;
+    if (s.customRate != null) return s.customRate > baseRate() ? s.customRate : baseRate();
+    return baseRate() * (TIERS.find((t) => t[0] === s.tier)?.[2] || 1n);
   };
+  // The mass the Review's fee is for: coin control's coins as priced above; a fresh automatic
+  // preview's, its fee over the rate it was priced at; with neither, the 1-input reference mass.
+  const pricedMass = () => {
+    if (!s.manualKeys && s.preview?.rate > 0n && s.preview.feeSompi >= s.preview.rate) return s.preview.feeSompi / s.preview.rate;
+    return referenceMass();
+  };
+  // the network's minimum for the transaction shown (the fee editor's floor)
+  const defaultFee = () => calculateFee(pricedMass(), baseRate());
+  // display only: the preview's exact fee, else the priced mass at the chosen rate
+  const effectiveFee = () => (!s.manualKeys && s.preview ? s.preview.feeSompi : calculateFee(pricedMass(), feeRateOverride()));
   const price = () => s.price?.price || 0;
   const kasText = (sompi) => `${trimmedKas(sompi)} ${KAS_UNIT}`;
   const screenTitle = compound ? "Compound UTXOs" : "Send from Cold Storage";
@@ -208,7 +218,7 @@ export function showColdSend(opts) {
     previewTimer = setTimeout(async () => {
       const preview = await previewAutomaticSelection({ engine: await getEngine(), fromAddress: from, amountSompi: amount, feeRateSompiPerGram: rate, toAddress: effectiveAddress() || null }).catch(() => null);
       if (closed || amountSompi() !== amount || feeRateOverride() !== rate || s.manualKeys) return;
-      s.preview = preview;
+      s.preview = preview ? { ...preview, rate } : null;
       paint();
     }, 400);
   };
@@ -400,7 +410,7 @@ export function showColdSend(opts) {
       ${compoundNoteHtml()}
       ${feeControlsHtml({
         tier: s.tier,
-        custom: s.customExtra != null,
+        custom: s.customRate != null,
         feeText: `~${kasText(fee)}`,
         // Compound manages its own input set (the largest KasSigner can sign at once); a quantum
         // source spends every coin, so there is nothing to pick there either.
@@ -440,7 +450,7 @@ export function showColdSend(opts) {
       button.onclick = () => {
         if (s.building) return;
         s.tier = button.dataset.tier;
-        s.customExtra = null;
+        s.customRate = null;
         feeChanged();
       };
     }
@@ -486,9 +496,11 @@ export function showColdSend(opts) {
       direction,
       onCancel: () => go("review"),
       onConfirm: (typed) => {
-        const base = defaultFee();
-        // Below the default adds nothing (iOS commitCustomFee).
-        s.customExtra = typed > base ? typed - base : 0n;
+        // the typed total as a rate over the mass it was typed against, so the Review shows about
+        // what was typed for the coins it spends; never under the network's minimum (K iOS bf7867f7)
+        const mass = pricedMass() > 0n ? pricedMass() : 1n;
+        const rate = (BigInt(typed) + mass - 1n) / mass;
+        s.customRate = rate > baseRate() ? rate : baseRate();
         go("review");
         feeChanged();
       },

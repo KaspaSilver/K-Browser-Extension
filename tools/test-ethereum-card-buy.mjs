@@ -172,7 +172,7 @@ await check("the worker: trestly.io on mainnet only; accounts through K's Connec
   assert.match(handler, /if \(smallUint\(asked\) !== BigInt\(ETH_CHAIN_ID\)\) return trestlyError\(ETH_CODE\.unknownChain/);
   assert.match(handler, /try \{ permit = parsePermit\(params, ethAddress\); \}/);
   assert.match(handler, /if \(cap != null && permit\.valueUnits > cap\) return trestlyError\(ETH_CODE\.invalid, PERMIT_TEXT\.moreThanOrder\);/);
-  assert.match(handler, /return openApproval\(origin, "ethPermit", \[ethAddress, params\[1\]\], windowId\);/);
+  assert.match(handler, /const signed = await openApproval\(origin, "ethPermit", \[ethAddress, params\[1\]\], windowId\);/);
   assert.match(handler, /default:\n\s+return trestlyError\(ETH_CODE\.unsupported, "K signs only the bridge's USDC permit here\."\);/);
   assert.doesNotMatch(handler, /eth_sendTransaction|personal_sign|eth_sign"/);
   // an order whose kUSDT Trestly says goes elsewhere is refused; the cap comes from its amount
@@ -181,7 +181,10 @@ await check("the worker: trestly.io on mainnet only; accounts through K's Connec
   assert.match(handler, /const cap = permitCapUnits\(order\?\.dollars \?\? null\);/);
   // the page's reports are written one at a time; a paid order isn't replaced by an unpaid one
   assert.match(bg, /cardSessionsChain = cardSessionsChain\.then\(async \(\) => \{/);
-  assert.match(bg, /\} else if \(current\?\.paid && !paid\) \{\n\s+return;/);
+  // ...but the permit is capped by the order the page reported last (K iOS bf7867f7, audit 2026-12-07 M12)
+  assert.match(bg, /\} else if \(current\?\.paid && !paid\) \{\n(\s+\/\/.*\n)?\s+if \(current\.page === session\) return;\n\s+all\[tabId\] = \{ \.\.\.current, page: session \};/);
+  assert.match(bg, /const session = sessions\[tabId\]\?\.page;/);
+  assert.match(handler, /if \(signed\?\.result != null\) await forgetCardPage\(tabId\);/);
 });
 
 await check("the content script reads the order same-origin, on trestly.io only", () => {

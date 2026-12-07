@@ -3,6 +3,11 @@
 .assets-icons { display: inline-flex; flex: none; }
 .assets-icons > :first-child { position: relative; z-index: 1; }
 .assets-icons > :last-child { margin-left: -12px; }
+/* what a tap leads to (K iOS 5cea3c5d), a caption under the name */
+/* the worth keeps its room; the caption takes what's left, onto a second line when it must */
+.assets-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.assets-row .assets-worth { flex: 0 0 auto; max-width: 50%; }
+.assets-hint { font-size: 12px; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; }
 .assets-worth { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assets-row .chev { flex: none; color: var(--muted); }
 

@@ -456,14 +456,20 @@ export function rangeChange(points) {
   return { amount, percent: (amount / first) * 100 };
 }
 
-/** The last point vs the last point at least 24h before it; null without such a point. */
-export function todayChangeOf(points) {
+/** The last 24 hours: what it's worth now (`currentValue`, at the live price; else the series' last
+ *  point) against the last point at least 24 hours ago - the one figure for the portfolio cards and
+ *  the Value card at 1D, so they agree (K iOS e15d1503, K-Desktop 3c3d518). Null without such a
+ *  point, or when the series stops well before 24 hours ago (an old saved copy; K iOS 1e8a5e22,
+ *  audit 2026-12-06 M1). */
+export function todayChangeOf(points, { currentValue = null, now = Date.now() } = {}) {
   if (!points?.length) return null;
-  const [latestTs, latest] = points[points.length - 1];
+  const latest = Number.isFinite(currentValue) ? currentValue : points[points.length - 1][1];
+  const dayAgo = now - 86_400_000;
   let base = null;
-  for (const point of points) { if (point[0] <= latestTs - 86_400_000) base = point; else break; }
+  for (const point of points) { if (point[0] <= dayAgo) base = point; else break; }
   // from nothing there is no percentage (L19)
   if (!base || !(base[1] > 0)) return null;
+  if (dayAgo - base[0] > 2 * 3_600_000) return null;
   const amount = latest - base[1];
   return { amount, percent: (amount / base[1]) * 100 };
 }
@@ -910,7 +916,12 @@ export function chartPriceHistory(days = market.rangeDays) {
   return priceHistory(days);
 }
 export function chartCurrentPrice() {
-  return market.flipped && canFlip() ? market.altPrice : market.price?.price ?? null;
+  if (!(market.flipped && canFlip())) return market.price?.price ?? null;
+  // the pair's live price, else the newest point of its series: the chart was drawn while the price
+  // read kept failing (CoinGecko's rate limit), and the big number sat on "—" (K iOS bf7867f7)
+  if (market.altPrice != null) return market.altPrice;
+  const series = market.altCache[`${unitKey(alternateUnit())}:${baseDaysFor(market.rangeDays)}`];
+  return series?.length ? series[series.length - 1][1] : null;
 }
 
 export function flipChart() {
@@ -997,7 +1008,9 @@ export function allPortfoliosValue() {
 }
 
 export function todayChangeFor(portfolioId) {
-  return todayChangeOf(valueHistory(scopedTransactions(portfolioId), market.sevenDay));
+  // against the value shown now, at the live price (K iOS e15d1503: the card and the Value chart disagreed)
+  const currentValue = market.price?.price != null ? summaryFor(portfolioId).currentValue : null;
+  return todayChangeOf(valueHistory(scopedTransactions(portfolioId), market.sevenDay), { currentValue });
 }
 
 /** The active ledger's value along a price series; All starts a day before the first transaction when

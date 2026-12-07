@@ -368,7 +368,9 @@ const CARD_SESSIONS_KEY = "kachat.trestlyCardSessions"; // tabId -> the card ord
 async function cardOrder(tabId, kaspaAddress) {
   if (tabId == null) return null;
   const sessions = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
-  const session = sessions[tabId]?.session;
+  // the order this page reported last, never a paid one still bridging: held to the earlier order's
+  // amount, a second order in the same tab was refused at its permit (K iOS bf7867f7, audit 2026-12-07 M12)
+  const session = sessions[tabId]?.page;
   if (!session) return null;
   let answer = null;
   try { answer = await ext.tabs.sendMessage(tabId, { type: "trestly-order", session }); } catch { answer = null; }
@@ -387,11 +389,27 @@ function noteCardSession(tabId, session, paid) {
     const all = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
     const current = all[tabId];
     if (current?.session === session) {
-      if (!paid || current.paid) return;
+      if ((!paid || current.paid) && current.page === session) return;
     } else if (current?.paid && !paid) {
+      // the paid order is still followed; the permit is capped for the one the page is on now
+      if (current.page === session) return;
+      all[tabId] = { ...current, page: session };
+      await ext.storage.session.set({ [CARD_SESSIONS_KEY]: all });
       return;
     }
-    all[tabId] = { session, paid: Boolean(paid) || Boolean(current?.session === session && current.paid) };
+    all[tabId] = { session, page: session, paid: Boolean(paid) || Boolean(current?.session === session && current.paid) };
+    await ext.storage.session.set({ [CARD_SESSIONS_KEY]: all });
+  }).catch(() => {});
+  return cardSessionsChain;
+}
+
+/** The page's order has its permit: the next one isn't capped by it. */
+function forgetCardPage(tabId) {
+  if (tabId == null) return Promise.resolve();
+  cardSessionsChain = cardSessionsChain.then(async () => {
+    const all = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
+    if (!all[tabId]?.page) return;
+    all[tabId] = { ...all[tabId], page: null };
     await ext.storage.session.set({ [CARD_SESSIONS_KEY]: all });
   }).catch(() => {});
   return cardSessionsChain;
@@ -438,7 +456,10 @@ async function handleTrestlyEthRequest(method, params, origin, windowId = null, 
       if (order?.mismatch) return trestlyError(ETH_CODE.invalid, PERMIT_TEXT.otherAddress);
       const cap = permitCapUnits(order?.dollars ?? null);
       if (cap != null && permit.valueUnits > cap) return trestlyError(ETH_CODE.invalid, PERMIT_TEXT.moreThanOrder);
-      return openApproval(origin, "ethPermit", [ethAddress, params[1]], windowId);
+      const signed = await openApproval(origin, "ethPermit", [ethAddress, params[1]], windowId);
+      // a later permit on this page is for a new order until the page reports it (K iOS bf7867f7 M12)
+      if (signed?.result != null) await forgetCardPage(tabId);
+      return signed;
     }
     default:
       return trestlyError(ETH_CODE.unsupported, "K signs only the bridge's USDC permit here.");

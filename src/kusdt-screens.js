@@ -803,6 +803,7 @@ export function openManageKusdt({ onBack }) {
       amountHtml: esc(formatKusdt(h.units)),
       worth: kusdtDollars(h.units),
       used: isUsed,
+      holds: h.units > 0n,
       extraHtml: `<span class="ac-extra">${esc(`${kas(BigInt(h.coinCount) * KAS_PER_COIN)} held with it`)}</span>`,
       buttons: [
         { action: "copy", icon: "copy", title: "Copy" },
