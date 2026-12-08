@@ -15,6 +15,11 @@
 
 import { ext } from "./browser.js";
 import {
+  isTrestlySiteOrigin, TRESTLY_SITE_METHODS, TRESTLY_TRADE_METHODS, TRESTLY_CODE, TRESTLY_TEXT,
+  trestlyNetworkName, trestlyParams, switchNetworkAnswer,
+} from "./trestly-site.js";
+import { parsePermit, permitCapUnits, smallUint, ETH_CHAIN_ID, PERMIT_TEXT } from "./ethereum.js";
+import {
   rejected, maybeSent, approvalAnswer, claimDecision, sitePriorityFee, openCooldownLeft,
   connectionChangeEvents, networkSwitchEvents, openStateEvents,
 } from "./site-rules.js";
@@ -237,11 +242,11 @@ async function openApproval(origin, kind, params, windowId = null) {
   return result;
 }
 
-// A connection on a regular address (Trestly's Connect let you pick one, until Trestly closed, K iOS
-// cf8b57dd): sends and signatures use the chatting key, which isn't the address the site was given
-// (audit 2026-11-30 #3), so they are refused, nothing asked.
+// A connection on a regular address (Trestly's Connect lets you pick one) is for Trestly's trades:
+// sends and signatures use the chatting key, which isn't the address the site was given (audit
+// 2026-11-30 #3), so they are refused, nothing asked.
 function regularAddressOnly() {
-  return { error: { code: 4200, message: "This site is connected with a regular address. Disconnect it in K's Settings and connect again with the Chatting Address to send or sign." } };
+  return { error: { code: 4200, message: "This site is connected with a regular address, which K uses for kUSDT trades only. Connect with the Chatting Address to send or sign." } };
 }
 
 async function handleSiteRequest(method, params, origin, windowId = null) {
@@ -298,9 +303,174 @@ async function handleSiteRequest(method, params, origin, windowId = null) {
   }
 }
 
-// The offscreen page (offscreen.html): one per extension, opened for the clipboard clear and closed
-// once it's done (Trestly's balance reads used it too, until Trestly closed, K iOS cf8b57dd).
+// --- Trestly's site (K iOS TrestlyProvider, src/trestly-site.js) ------------------------------
+// trestly.io looks for a kUSDT wallet at window.kusdt (public/inpage.js puts K there on Trestly's
+// origins only); its requests come here as "trestly-request". Connecting is K's usual Connect
+// window (the account's Chatting Address); the balances are read in the offscreen page; each trade
+// opens K's approval window, where Trestly's own code builds it and the key is used only on Approve.
+
+/** The site's connection to an account still in the vault, and whether K is open for sites now. */
+async function siteConnection(origin) {
+  let connection = (await connections())[origin] || null;
+  // A connection to an account no longer in the vault is no connection (audit EXT-002).
+  const accountIds = (await ext.storage.local.get("kachat.accountIds"))["kachat.accountIds"];
+  if (connection && Array.isArray(accountIds) && !accountIds.includes(connection.accountId)) connection = null;
+  return { connection, open: Boolean(connection) && (await openForSites()) };
+}
+
+const trestlyError = (code, message) => ({ error: { code, message } });
+
+async function handleTrestlyRequest(method, rawParams, origin, windowId = null) {
+  const { connection, open } = await siteConnection(origin);
+  const testnet = await onTestnet();
+  const checked = trestlyParams(rawParams);
+  if (checked.error) return checked;
+  const params = checked.params;
+  switch (method) {
+    case "kaspa_requestAccounts":
+      if (open) return { result: [connection.address] };
+      return openApproval(origin, "connect", [], windowId);
+    case "kaspa_getAccounts":
+      return { result: open ? [connection.address] : [] };
+    case "kaspa_getNetwork":
+      return { result: trestlyNetworkName(testnet) };
+    case "kaspa_switchNetwork":
+      if (!open) return trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+      return switchNetworkAnswer(params, testnet);
+    case "kusdt_capabilities":
+      return { result: [...TRESTLY_SITE_METHODS] };
+    case "kusdt_getBalances":
+      if (!open) return trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+      return trestlyBalances(connection.address);
+    default:
+      if (TRESTLY_TRADE_METHODS.includes(method)) {
+        if (!open) return trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+        if (params == null || typeof params !== "object" || Array.isArray(params)) return trestlyError(TRESTLY_CODE.invalid, TRESTLY_TEXT.expectedParams);
+        return openApproval(origin, "trestlyTrade", [method, params], windowId);
+      }
+      return trestlyError(TRESTLY_CODE.unsupported, TRESTLY_TEXT.unsupported(method));
+  }
+}
+
+// --- K's Ethereum address on Trestly's buy page (K iOS bc0e6ba9 CardBuyEthereumProvider) -------
+// Trestly sells USDC by card into the buyer's own Ethereum address, which signs one USDC permit
+// for Trestly's bridge (src/ethereum.js). K is that wallet on https://trestly.io, mainnet only:
+// the address (from the account's words, m/44'/60'/0'/0/0) after K's Connect window says so, the
+// chain, and the permit - checked field by field here, against the order's amount when Trestly
+// says it, then shown in K's popup and signed only on Approve. Everything else is 4200.
+const ETH_ORIGIN = "https://trestly.io";
+const ETH_CODE = Object.freeze({ rejected: 4001, unauthorized: 4100, unsupported: 4200, unknownChain: 4902, invalid: -32602, failed: -32603 });
+const CARD_SESSIONS_KEY = "kachat.trestlyCardSessions"; // tabId -> the card order's session (storage.session)
+
+/** The card order as Trestly's site says it, through the tab (content.js), when the page reported
+ *  its session: `{ dollars, mismatch }` - its amount (null until known), and whether its kUSDT goes
+ *  to an address other than the connected one. Null when there's no order to ask about. */
+async function cardOrder(tabId, kaspaAddress) {
+  if (tabId == null) return null;
+  const sessions = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
+  // the order this page reported last, never a paid one still bridging: held to the earlier order's
+  // amount, a second order in the same tab was refused at its permit (K iOS bf7867f7, audit 2026-12-07 M12)
+  const session = sessions[tabId]?.page;
+  if (!session) return null;
+  let answer = null;
+  try { answer = await ext.tabs.sendMessage(tabId, { type: "trestly-order", session }); } catch { answer = null; }
+  if (!answer) return null;
+  const mismatch = Boolean(answer.kaspaAddress) && String(answer.kaspaAddress).toLowerCase() !== String(kaspaAddress).toLowerCase();
+  const dollars = Number(answer.dollars);
+  return { dollars: Number.isFinite(dollars) && dollars > 0 && dollars <= 1_000_000 ? dollars : null, mismatch };
+}
+
+// The page reports its order's session several times in a row (saved, then paid): one write at a
+// time, and a paid order still on its way isn't swapped for a new one nobody has paid (K iOS
+// CardBuyTracker.follow).
+let cardSessionsChain = Promise.resolve();
+function noteCardSession(tabId, session, paid) {
+  cardSessionsChain = cardSessionsChain.then(async () => {
+    const all = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
+    const current = all[tabId];
+    if (current?.session === session) {
+      if ((!paid || current.paid) && current.page === session) return;
+    } else if (current?.paid && !paid) {
+      // the paid order is still followed; the permit is capped for the one the page is on now
+      if (current.page === session) return;
+      all[tabId] = { ...current, page: session };
+      await ext.storage.session.set({ [CARD_SESSIONS_KEY]: all });
+      return;
+    }
+    all[tabId] = { session, page: session, paid: Boolean(paid) || Boolean(current?.session === session && current.paid) };
+    await ext.storage.session.set({ [CARD_SESSIONS_KEY]: all });
+  }).catch(() => {});
+  return cardSessionsChain;
+}
+
+/** The page's order has its permit: the next one isn't capped by it. */
+function forgetCardPage(tabId) {
+  if (tabId == null) return Promise.resolve();
+  cardSessionsChain = cardSessionsChain.then(async () => {
+    const all = (await ext.storage.session.get(CARD_SESSIONS_KEY))[CARD_SESSIONS_KEY] || {};
+    if (!all[tabId]?.page) return;
+    all[tabId] = { ...all[tabId], page: null };
+    await ext.storage.session.set({ [CARD_SESSIONS_KEY]: all });
+  }).catch(() => {});
+  return cardSessionsChain;
+}
+
+async function handleTrestlyEthRequest(method, params, origin, windowId = null, tabId = null) {
+  if (origin !== ETH_ORIGIN) return trestlyError(ETH_CODE.unauthorized, TRESTLY_TEXT.notThisSite);
+  if (await onTestnet()) return trestlyError(ETH_CODE.unauthorized, "K's card buy is on mainnet only. Switch K to mainnet in Settings.");
+  const text = (() => { try { return JSON.stringify(params ?? null); } catch { return null; } })();
+  if (text == null || text.length > 16384) return trestlyError(ETH_CODE.invalid, "Params must be JSON of at most 16384 characters.");
+  const { connection, open } = await siteConnection(origin);
+  const ethAddress = open ? connection.ethAddress || null : null;
+  switch (method) {
+    case "eth_requestAccounts":
+      if (ethAddress) return { result: [ethAddress] };
+      return openApproval(origin, "ethConnect", [], windowId);
+    case "eth_accounts":
+      return { result: ethAddress ? [ethAddress] : [] };
+    case "eth_chainId":
+      return { result: `0x${ETH_CHAIN_ID.toString(16)}` };
+    case "net_version":
+      return { result: String(ETH_CHAIN_ID) };
+    case "wallet_switchEthereumChain": {
+      const asked = Array.isArray(params) ? params[0]?.chainId : null;
+      if (smallUint(asked) !== BigInt(ETH_CHAIN_ID)) return trestlyError(ETH_CODE.unknownChain, "K's Ethereum address is on Ethereum only.");
+      return { result: null };
+    }
+    case "k_session": {
+      const session = params?.session;
+      if (tabId != null && typeof session === "string" && /^[A-Za-z0-9_-]{6,200}$/.test(session)) {
+        await noteCardSession(tabId, session, params?.paid === true);
+      }
+      return { result: null };
+    }
+    case "eth_signTypedData_v4": {
+      if (!ethAddress) return trestlyError(ETH_CODE.unauthorized, TRESTLY_TEXT.connectFirst);
+      let permit;
+      try { permit = parsePermit(params, ethAddress); } catch (error) { return trestlyError(ETH_CODE.invalid, String(error?.message || error)); }
+      // Never more than the order paid for (K iOS audit 2026-11-27 L2). Not refused when it isn't
+      // known yet: the page asks for the permit before the card is charged, maybe before the order
+      // is saved. The popup shows the amount and the spender before anything is signed.
+      const order = await cardOrder(tabId, connection.address);
+      // an order whose kUSDT Trestly says goes somewhere else: K won't sign for it (review 2026-11-30)
+      if (order?.mismatch) return trestlyError(ETH_CODE.invalid, PERMIT_TEXT.otherAddress);
+      const cap = permitCapUnits(order?.dollars ?? null);
+      if (cap != null && permit.valueUnits > cap) return trestlyError(ETH_CODE.invalid, PERMIT_TEXT.moreThanOrder);
+      const signed = await openApproval(origin, "ethPermit", [ethAddress, params[1]], windowId);
+      // a later permit on this page is for a new order until the page reports it (K iOS bf7867f7 M12)
+      if (signed?.result != null) await forgetCardPage(tabId);
+      return signed;
+    }
+    default:
+      return trestlyError(ETH_CODE.unsupported, "K signs only the bridge's USDC permit here.");
+  }
+}
+
+// The offscreen page (offscreen.html): one per extension, opened for the clipboard clear or for
+// Trestly's balance reads, and closed once neither needs it - Trestly's after 3 quiet minutes.
+const OFFSCREEN_IDLE_MS = 180_000;
 let offscreenUsers = 0;
+let offscreenIdleTimer = null;
 let offscreenOpening = null;
 async function ensureOffscreen() {
   if (!ext.offscreen?.createDocument) return false;
@@ -309,8 +479,8 @@ async function ensureOffscreen() {
       try {
         await ext.offscreen.createDocument({
           url: "offscreen.html",
-          reasons: ["CLIPBOARD"],
-          justification: "Clears copied 12 or 24 words or a private key from the clipboard after 30 seconds.",
+          reasons: ["CLIPBOARD", "LOCAL_STORAGE"],
+          justification: "Clears copied 12 or 24 words or a private key from the clipboard after 30 seconds, and reads the connected address's KAS and kUSDT for Trestly's site from a Kaspa node.",
         });
       } catch { /* already open */ }
     })().finally(() => { offscreenOpening = null; });
@@ -319,9 +489,34 @@ async function ensureOffscreen() {
   return true;
 }
 async function closeOffscreenIfIdle() {
-  if (offscreenUsers > 0) return;
+  if (offscreenUsers > 0 || offscreenIdleTimer) return;
   try { await ext.offscreen?.closeDocument?.(); } catch { /* already closed */ }
 }
+function keepOffscreenForTrestly() {
+  clearTimeout(offscreenIdleTimer);
+  offscreenIdleTimer = setTimeout(() => { offscreenIdleTimer = null; closeOffscreenIfIdle(); }, OFFSCREEN_IDLE_MS);
+}
+
+/** `kusdt_getBalances`: the address's plain KAS and node-checked kUSDT, as decimal strings. */
+async function trestlyBalances(address) {
+  if (!(await ensureOffscreen())) return trestlyError(TRESTLY_CODE.failed, TRESTLY_TEXT.balancesFailed);
+  offscreenUsers += 1;
+  try {
+    const lastNodeKey = (await onTestnet()) ? "kachat.lastNode.testnet" : "kachat.lastNode";
+    const lastNode = (await ext.storage.local.get(lastNodeKey))?.[lastNodeKey] || null;
+    const answer = await ext.runtime.sendMessage({ type: "offscreen-trestly-balances", address, lastNode });
+    const kas = answer?.result?.kas;
+    const kusdt = answer?.result?.kusdt;
+    if (!/^\d+$/.test(String(kas ?? "")) || !/^\d+$/.test(String(kusdt ?? ""))) return trestlyError(TRESTLY_CODE.failed, TRESTLY_TEXT.balancesFailed);
+    return { result: { kas: String(kas), kusdt: String(kusdt) } };
+  } catch {
+    return trestlyError(TRESTLY_CODE.failed, TRESTLY_TEXT.balancesFailed);
+  } finally {
+    offscreenUsers -= 1;
+    keepOffscreenForTrestly();
+  }
+}
+
 ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
     // Only KaPay's own pages keep the wallet awake or lock it - a website's process can't hold off
@@ -350,6 +545,27 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "site-hello":
       rememberSiteTab(sender).catch(() => {});
       return false;
+    case "trestly-request": {
+      rememberSiteTab(sender).catch(() => {});
+      const origin = siteOrigin(sender);
+      // Trestly's own site only (K iOS: the bridge answers only the Trestly origin's main frame)
+      if (!origin || !isTrestlySiteOrigin(origin)) { sendResponse(trestlyError(TRESTLY_CODE.unauthorized, TRESTLY_TEXT.notThisSite)); return false; }
+      const method = String(message.method || "");
+      if (!method || method.length > 64) { sendResponse(trestlyError(TRESTLY_CODE.invalid, TRESTLY_TEXT.expectedParams)); return false; }
+      handleTrestlyRequest(method, message.params ?? null, origin, sender?.tab?.windowId ?? null)
+        .then(sendResponse, () => sendResponse(trestlyError(TRESTLY_CODE.failed, "K hit an error.")));
+      return true;
+    }
+    case "trestly-eth-request": {
+      rememberSiteTab(sender).catch(() => {});
+      const origin = siteOrigin(sender);
+      if (!origin) { sendResponse(trestlyError(ETH_CODE.unauthorized, TRESTLY_TEXT.notThisSite)); return false; }
+      const method = String(message.method || "");
+      if (!method || method.length > 64) { sendResponse(trestlyError(ETH_CODE.invalid, TRESTLY_TEXT.expectedParams)); return false; }
+      handleTrestlyEthRequest(method, message.params ?? null, origin, sender?.tab?.windowId ?? null, sender?.tab?.id ?? null)
+        .then(sendResponse, () => sendResponse(trestlyError(ETH_CODE.failed, "K hit an error.")));
+      return true;
+    }
     case "dapp-request": {
       rememberSiteTab(sender).catch(() => {});
       const origin = siteOrigin(sender);
@@ -379,7 +595,8 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!fromExtensionPage(sender)) return false;
       const entry = approvals.get(message.id);
       if (!entry) return false;
-      // "Not confirmed" (SEND_OUTCOME_UNKNOWN): the window stays up with only Close
+      // "Not confirmed" (SEND_OUTCOME_UNKNOWN), or a Trestly trade's error: the window stays up with
+      // only Close
       if (message.outcomeUnknown || message.keepWindow === true) entry.keepWindow = true;
       settle(entry, approvalAnswer(entry, message));
       return false;
@@ -424,6 +641,7 @@ async function clearClipboard() {
   offscreenUsers += 1;
   try { await ext.runtime.sendMessage({ type: "offscreen-clear-clipboard" }); } catch { /* the page wasn't ready */ }
   finally { offscreenUsers -= 1; }
+  // kept while Trestly's site still reads balances through it
   await closeOffscreenIfIdle();
 }
 
@@ -481,6 +699,11 @@ async function rememberSiteTab(sender) {
 }
 
 ext.tabs?.onRemoved?.addListener((tabId) => {
+  ext.storage.session.get(CARD_SESSIONS_KEY).then((got) => {
+    const all = got?.[CARD_SESSIONS_KEY];
+    if (all && tabId in all) { delete all[tabId]; return ext.storage.session.set({ [CARD_SESSIONS_KEY]: all }); }
+    return null;
+  }).catch(() => {});
   updateSiteTabs((map) => {
     if (!(tabId in map)) return false;
     delete map[tabId];

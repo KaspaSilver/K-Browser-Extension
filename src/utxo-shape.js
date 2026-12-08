@@ -1,5 +1,5 @@
-// A node UTXO entry as plain data, for the wallet (wallet.js namesNodeMethods): no imports. (The
-// offscreen page read Trestly balances with it too, until Trestly closed, K iOS cf8b57dd.)
+// A node UTXO entry as plain data, shared by the wallet (wallet.js namesNodeMethods) and the
+// offscreen page that reads Trestly balances (offscreen.js): no imports, so either can load it.
 
 /** A node UTXO entry as the plain object engine/kachat-names reads, with its covenant id (hex or
  *  null) - KaChat-Desktop's KaspaEngine plainUtxo. */

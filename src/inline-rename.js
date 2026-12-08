@@ -5,7 +5,7 @@
 // d88891ea: saving each keystroke left a cleared name as its first letter); an empty name goes back
 // to the default; Escape ends it without saving.
 //
-// Used by Manage Addresses. A screen that repaints by itself checks
+// Used by Manage Addresses and Manage kUSDT. A screen that repaints by itself checks
 // inlineRenameActive() first, so the field isn't wiped while it's typed in; onDone repaints it.
 
 const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';

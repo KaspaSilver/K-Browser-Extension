@@ -96,3 +96,5 @@ body.tab .kl-offer-entry .ss-key { height: 52px; }
 .kl-hub-claims { display: flex; flex-direction: column; gap: 10px; }
 .kl-hub-loading { padding: 12px 0; }
 .km-page-screen { padding-top: 8px; }
+/* Make an Offer's "Refundable after": the cycle button, leading (K audit 2026-12-08-4 L29) */
+.kl-entry-picker .page-cycle-bar.kl-days-cycle { padding: 0; }

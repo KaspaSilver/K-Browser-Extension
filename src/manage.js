@@ -46,17 +46,29 @@ export function fiatTextFor(sompi, repaint) {
   return fiatEntry?.price ? wallet.formatFiat(sompi, fiatEntry) : "";
 }
 
-/** A spending address's receive screen (KaPay iOS e188209): Kaspa only, either kind (kUSDT left with
- *  Trestly, K iOS cf8b57dd). */
+/** A spending address's receive screen (KaPay iOS e188209): a regular one takes Kaspa and kUSDT; a
+ *  quantum-resistant one takes Kaspa only, and says not to send kUSDT there. */
 function spendingReceive({ label, address, index, onBack }) {
   const quantum = wallet.isQuantumIndex(index);
+  // its QR shown: given out, never handed out again as fresh (K audit 2026-12-08-3 M14)
+  noteGivenOut(index);
   showQr({
     heading: "Receive Kaspa", label, address, backLabel: "Close", onBack,
     privacy: quantum ? RECEIVE_NOTES.quantum : RECEIVE_NOTES.spending,
-    notes: [RECEIVE_NOTES.kaspaOnly],
+    notes: quantum ? [RECEIVE_NOTES.kaspaOnly, RECEIVE_NOTES.noKusdtQuantum] : [RECEIVE_NOTES.kaspaAndKusdt],
   });
 }
 import { showSend } from "./send.js";
+
+/** A spending address copied or its QR shown (K audit 2026-12-08-3 M14): noted for the active account
+ *  in the background; nothing waits on it. */
+function noteGivenOut(index) {
+  if (!Number.isInteger(index)) return;
+  (async () => {
+    const { id } = await vault.readAccounts().then((v) => ({ id: v.activeAccountId }));
+    await wallet.noteIndexHandedOut(id, index);
+  })().catch(() => {});
+}
 import { addressNamesTab, showLiveNameDetail } from "./kachat-live.js";
 import { addressDomainsTab } from "./address-domains.js";
 import { kachatRegistry } from "./kachat-names.js";
@@ -72,7 +84,18 @@ import { ownHistoryAmount } from "../shared/engine/history-amounts.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { spendingIndexTitle } from "../shared/engine/quantum.js";
+import { kusdt, kusdtAccount, kusdtListedIndices } from "./kusdt.js";
 import { isReceiveSwitchOn, setReceiveSwitch, noteFreshAddress } from "./bell.js";
+import { KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE } from "../shared/ui/kusdt-wallet.js";
+
+/** §11 (K-Desktop, KaPay iOS 3d126db): an address Manage kUSDT lists stays on Manage Addresses.
+ *  True (and the alert shown) when hiding `index` is refused. */
+function refuseHidingKusdtListed(index) {
+  if (!kusdtListedIndices().has(Number(index))) return false;
+  // K's panel, never the system alert (K audit 2026-12-08-5 L40)
+  askInPanel({ title: KUSDT_LISTED_ALERT_TITLE, note: KUSDT_LISTED_HIDE_MESSAGE, choices: [{ title: "OK" }], cancel: false });
+  return true;
+}
 
 // The quantum-safe shield (iOS bba1b1e): green while the address's key has never been on chain
 // (receiving any number of times is fine); slashed once it has spent - orange when funds sit on it
@@ -88,10 +111,10 @@ export function quantumShieldHtml(row) {
 
 // --- The address card (K iOS 824a30bb ManagedAddressCard, owner 2026-11-26; K-Desktop d1d0d07) ---
 // Drawn like the Total Balance card: the name and the ⋮, the Quantum Protected / Not Quantum
-// Protected tag on its own line under the name (K iOS ad71d70b, owner 2026-11-30:
+// Protected tag on its own line under the name (none for kUSDT; K iOS ad71d70b, owner 2026-11-30:
 // beside the name it squeezed both), the balance large, its worth, Used / Unused large, then Copy, Send,
 // Receive and Rename (no Rename on the Chatting Address), and "Tap to View History". The address
-// itself isn't on the card: its history page shows it in full.
+// itself isn't on the card: its history page shows it in full. Manage kUSDT draws the same card.
 
 /** The quantum tag (K QuantumProtectionTag): green on a quantum address that never spent; orange on
  *  one whose key a spend revealed while funds sit on it; gray otherwise (a regular address too). */
@@ -159,7 +182,7 @@ const CHEVRON_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6
  */
 export function managedAddressCardHtml({ attrs, name, tagHtml = "", menuAttr = null, amountHtml, worth = "", used = null, extraHtml = "", notifyTagHtml = "", buttons, holds = false }) {
   // Used / Unused only on an empty address: one holding a balance is plainly used (K iOS 3ec67648,
-  // owner 2026-12-06)
+  // owner 2026-12-06) - Manage Addresses and Manage kUSDT alike
   const usage = holds ? "" : used === true ? '<span class="ac-usage used">Used</span>' : used === false ? '<span class="ac-usage unused">Unused</span>' : '<span class="ac-usage checking">Checking</span>';
   return `
     <div class="managed-card" ${attrs} role="button" tabindex="0">
@@ -678,7 +701,7 @@ export function showManageAddress(opts) {
     const receive = $("#receive");
     if (receive) receive.onclick = () => showQr({
       heading: "Chatting Address", address: opts.address, balanceSompi: total, backLabel: "Close", onBack: back,
-      privacy: RECEIVE_NOTES.chatting, notes: [RECEIVE_NOTES.kaspaOnly, RECEIVE_NOTES.chattingUse],
+      privacy: RECEIVE_NOTES.chatting, notes: [RECEIVE_NOTES.kaspaAndKusdt, RECEIVE_NOTES.chattingUse],
     });
     const send = $("#send");
     if (send) send.onclick = () => openSend(false);
@@ -748,6 +771,13 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   const load = async () => {
     try {
       state.list = await wallet.spendingList();
+      // §11: an address Manage kUSDT lists that was hidden comes back (K-Desktop reshowListedHidden)
+      const listed = kusdtListedIndices();
+      const comeBack = state.list.rows.filter((r) => r.hidden && listed.has(r.index));
+      if (comeBack.length) {
+        for (const r of comeBack) { try { await wallet.setSpendingHidden(r.index, false); } catch { /* stays hidden */ } }
+        state.list = await wallet.spendingList();
+      }
       listSnapshot = state.list;
       state.error = "";
       try {
@@ -808,17 +838,18 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   };
 
   // Once per account (K iOS 46bde0ad hideEmptyUsedAddressesOnce, owner 2026-12-01): the empty used
-  // addresses K listed by itself are hidden. Only from a live list, with every .kachat lookup answered:
-  // a name holder is never tidied away.
+  // addresses K listed by itself are hidden. Only from a live list, with every .kachat lookup answered
+  // and kUSDT's addresses known: a name or kUSDT holder is never tidied away.
   const tidyOnce = async () => {
     const list = state.list;
     if (!list?.live || state.error || list.state?.tidied) return;
+    if (kusdtAccount() !== state.chatting?.address || !kusdt().lastRefreshed) return;
     const shown = list.rows.filter((r) => !r.hidden);
     const registry = kachatRegistry();
     const names = registry ? await registry.readOwnersOfNames(shown.map((r) => r.address)) : { owners: new Set(), complete: true };
     if (!names.complete) return;
     const held = new Set([...names.owners].map((a) => String(a).toLowerCase()));
-    const keep = new Set();
+    const keep = new Set([...kusdtListedIndices()].map(Number));
     for (const row of shown) if (held.has(row.address.toLowerCase())) keep.add(row.index);
     const rows = list.rows.map((r) => ({ index: r.index, balanceSompi: r.balanceSompi, used: usedOf(r) }));
     if (!(await wallet.tidyEmptyUsedOnce(list.accountId, rows, keep))) return;
@@ -910,7 +941,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   };
   /** A card's own buttons: Copy, Send, Receive, Rename. */
   const cardAction = (row, action) => {
-    if (action === "copy") copyText(row.address);
+    if (action === "copy") { copyText(row.address); noteGivenOut(row.index); }
     else if (action === "send" && row.balanceSompi > 0n) {
       showSend({ source: { kind: "spending", index: row.index }, fromAddress: row.address, lockedSource: true, navTitle: "Send Kaspa", onClose: () => back() });
     } else if (action === "receive") spendingReceive({ label: displayLabel(row), address: row.address, index: row.index, onBack: back });
@@ -925,7 +956,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     } else if (action === "receive") {
       showQr({
         heading: "Chatting Address", address, balanceSompi: state.chatting.balance, backLabel: "Close", onBack: back,
-        privacy: RECEIVE_NOTES.chatting, notes: [RECEIVE_NOTES.kaspaOnly, RECEIVE_NOTES.chattingUse],
+        privacy: RECEIVE_NOTES.chatting, notes: [RECEIVE_NOTES.kaspaAndKusdt, RECEIVE_NOTES.chattingUse],
       });
     }
   };
@@ -949,6 +980,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   });
 
   const hideAddress = async (row) => {
+    if (refuseHidingKusdtListed(row.index)) { paint(); return; }
     try {
       // The balance is checked again on chain before hiding (iOS setSpendingAddressHidden).
       await wallet.setSpendingHidden(row.index, true);
@@ -960,14 +992,14 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   };
 
   // The floating + (K iOS 824a30bb, owner 2026-11-26: the Address Actions sheet is gone): a Regular
-  // or a Quantum-Protected address. Address Visibility and
+  // or a Quantum-Protected address, saying kUSDT can't use a quantum one. Address Visibility and
   // Discover Addresses are the buttons at the top right.
   const openNewAddress = () => {
     showMenuPanel($("#new-address"), {
       label: "New Address",
       rows: [
-        { label: "Regular Address", subtitle: "A standard Kaspa address.", icon: SF.plusCircle, onClick: () => generate({ quantum: false }) },
-        { label: "Quantum-Protected Address", subtitle: "Like Receive gives you. Keeps its key hidden until it spends.", icon: SF.shield, onClick: () => generate({ quantum: true }) },
+        { label: "Regular Address", subtitle: "Like Receive gives you. Works with everything, kUSDT included.", icon: SF.plusCircle, onClick: () => generate({ quantum: false }) },
+        { label: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends. kUSDT can't be sent to or received on it.", icon: SF.shield, onClick: () => generate({ quantum: true }) },
       ],
     });
   };
@@ -1315,6 +1347,7 @@ function showVisibility({ onBack }) {
   };
 
   const toggle = async (row) => {
+    if (row.revealed && row.visible && refuseHidingKusdtListed(row.index)) return;
     try {
       if (!row.revealed) await wallet.revealSpendingAddress(row.index);
       else await wallet.setSpendingHidden(row.index, row.visible);
@@ -1365,16 +1398,27 @@ function showVisibility({ onBack }) {
       card.onclick = () => { state.chain = card.dataset.chain; state.page = 0; loadPage(); };
     }
     // Hide All (confirmed): the list starts over with only the chatting address (iOS 245a5d2)
-    $("#hide-all").onclick = () => showAlert({
+    // asked in K's panel, never the system alert (K audit 2026-12-08-5 L40)
+    $("#hide-all").onclick = () => askInPanel({
       title: "Hide All Addresses?",
-      message: "Every spending address leaves the list; only the chatting address stays. Their Kaspa still counts in your totals, and you can show any of them again here.",
-      confirmLabel: "Hide All",
-      cancelLabel: "Cancel",
-      onConfirm: async () => {
-        try { await wallet.hideAllSpending(); } catch (error) { toast(error.message); }
+      note: "Every spending address leaves the list; only the chatting address stays. Their Kaspa still counts in your totals, and you can show any of them again here.",
+      choices: [{ title: "Hide All", icon: SF.eyeSlash, tint: "danger", action: async () => {
+        // Which addresses hold kUSDT has to be known first, or they'd be hidden too (K iOS e0ecf6ec,
+        // K-Desktop caf31b5): looked up now when it isn't, refused if it still can't be. Then an
+        // empty address comes off Manage kUSDT's list as well (K iOS 09c9e601, K-Desktop 6dfa609
+        // clearShownEmpty), so only the kUSDT-listed ones holding kUSDT stay shown.
+        const tokens = kusdt();
+        const owner = kusdtAccount();
+        if (tokens.heldHoldings() == null) { try { await tokens.refreshIfStale(); } catch { /* checked below */ } }
+        if (kusdtAccount() !== owner) return;
+        if (tokens.heldHoldings() == null || tokens.clearShownEmpty() === false) {
+          toast("Your kUSDT balances couldn't be checked yet. Try Hide All again in a moment.");
+          return;
+        }
+        try { await wallet.hideAllSpending(kusdtListedIndices()); } catch (error) { toast(error.message); }
         await loadList();
         if (here()) paint();
-      },
+      } }],
     });
   }
 

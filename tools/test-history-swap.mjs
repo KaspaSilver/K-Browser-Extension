@@ -1,7 +1,7 @@
 // History rows for a kUSDT swap (K iOS 961fc05a ownHistoryAmount, K-Desktop 9c30208
-// engine/history-amounts.js): a swap spent Trestly's pool, which paid its whole balance back to
-// itself, and that output must not count as "Sent" - past swaps still show in an address's history
-// after Trestly closed (K iOS cf8b57dd). Also the wiring in wallet.js / manage.js.
+// engine/history-amounts.js): a swap spends Trestly's pool, which pays its whole balance back to
+// itself, and that output must not count as "Sent". Also the wiring in wallet.js / manage.js, and
+// the kUSDT store following a swap until its coins show (TokenWallet.followTrade).
 // Made-up addresses and amounts; nothing here reaches a network.
 // Run: node tools/test-history-swap.mjs
 import assert from "node:assert/strict";
@@ -97,6 +97,23 @@ check("history rows carry who paid in, and Manage's rows use the wallet's figure
   assert.match(manage, /historyRow\(tx, state\.address\)/);
   // the sheet's summary and Add to Portfolio use the row's figure too
   assert.match(manage, /showTransactionSheet\(\{ \.\.\.tx, direction, amountSompi, moved \}/);
+});
+
+check("after a swap the kUSDT store follows the trade until its coin shows", () => {
+  const src = read("src/swap-kusdt.js");
+  assert.match(src, /afterTrade: \(\{ txid = null \} = \{\}\) => \{\n\s+if \(txid\) kusdt\(\)\.followTrade\(txid\);/);
+  // an unknown outcome names no txid: one look 4 s later, as before
+  assert.match(src, /else setTimeout\(\(\) => \{ kusdt\(\)\.refresh\(\)/);
+  const swaps = read("src/swaps.js");
+  assert.match(swaps, /kusdt\(\)\.followTrade\(txid, \{ onLook: /);
+  const store = read("shared/ui/kusdt-wallet.js");
+  assert.match(store, /KUSDT_TRADE_FOLLOW_DELAYS_MS = \[3, 4, 6, 8, 10, 15, 20, 30\]/);
+});
+
+check("a received kUSDT's bell entry is dated when the coin came", () => {
+  const src = read("src/kusdt.js");
+  assert.match(src, /blockTimeMs = Number\(tx\?\.block_time\) > 0/);
+  assert.match(src, /timestamp: bellTimestamp\(happenedAtMs, stamp\)/);
 });
 
 check("Portfolio no longer has the Network Hashrate card (moved to K's Explorer)", () => {

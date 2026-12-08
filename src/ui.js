@@ -396,7 +396,9 @@ export const RECEIVE_NOTES = {
   spending: { kind: "private", text: "A spending address of yours: a payment here isn't tied to your name." },
   chatting: { kind: "public", text: "Your Chatting Address shows your .kachat name and identity: whoever pays here can see it's you." },
   quantum: { kind: "quantum", text: "A quantum-resistant address: its key stays hidden until it spends." },
+  kaspaAndKusdt: { kind: "allowed", text: "Kaspa, and kUSDT on Kaspa, can be sent here." },
   kaspaOnly: { kind: "allowed", text: "Only Kaspa can be sent here." },
+  noKusdtQuantum: { kind: "warning", text: "Don't send kUSDT here: it can't be traded from a quantum-resistant address. Use Receive for a regular one." },
   receiveUse: { kind: "info", text: "It lands in this account and shows in your spending total. Use it for everything except .kachat names." },
   chattingUse: { kind: "info", text: "Use for chatting and acquiring usernames." },
 };

@@ -1,4 +1,4 @@
-// What the bell's received-Kaspa look decides - pure, so tools/test-ios-46bde0ad-bell.mjs runs
+// What the bell's received-Kaspa look decides - pure, so tools/test-ios-46bde0ad-kusdt-bell.mjs runs
 // it without the popup (K-Desktop 76e344e ui/address-activity.js, K iOS 46bde0ad
 // AddressActivityNotifier): which addresses are in the bell at all, what an increase the history
 // doesn't explain really is, whether a transaction is your own, and stable row ids.
@@ -45,6 +45,12 @@ export function stableNotificationHash(text) {
     hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
   }
   return hash.toString(16);
+}
+
+/** The bell id of a "Received kUSDT" row: from its coins' outpoints, else the time given. */
+export function kusdtBellId(outpoints, stamp) {
+  const list = Array.isArray(outpoints) ? outpoints.map((o) => String(o).toLowerCase()).filter(Boolean).sort() : [];
+  return `kusdt-${list.length ? stableNotificationHash(list.join(",")) : stamp}`;
 }
 
 /**

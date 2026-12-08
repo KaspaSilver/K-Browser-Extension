@@ -1,5 +1,6 @@
 // K-Desktop 522623c (Build 340's audit of 2026-11-25) in the shared engine, and the extension's side
-// of it (#31's kUSDT trade left with Trestly, K iOS cf8b57dd): a .kas transfer's record kept after its reveal is sent (#18), shown as
+// of it: a kUSDT trade refused while one of K's sends still needs a listed coin, and run in the
+// address's send queue (#31); a .kas transfer's record kept after its reveal is sent (#18), shown as
 // finishing; the node registry capped at 30 records; one .kachat claim per name (#17); a typed
 // name resolved from one indexer record (#3); a chained send to another change address refused
 // before signing (#1). Made-up coins; nothing here reaches a network.
@@ -25,6 +26,19 @@ check("the engine names a listed coin a send holds; free coins pass", () => {
   assert.equal(coinsInUseReason([coin("b")]), null);
   setReservedOutpoints([]);
   assert.equal(coinsInUseReason([coin("a")]), null);
+});
+
+check("Swap's trade reads every window's holds, says \"held\" (no KaPost words) and runs in the send queue", () => {
+  const src = read("src/swap-kusdt.js");
+  assert.match(src, /import \{ coinsInUseReason, enqueueSend \} from "\.\.\/shared\/engine\/transactions\.js";/);
+  // every window's holds first; then (release audit 2026-11-30) a short wait for just-spent coins
+  assert.match(src, /outpointsOf: async \(address\) => \{\n\s+await wallet\.refreshCoinHolds\(\);\n\s+let keys = await wallet\.outpointsAt\(address\);/);
+  assert.match(src, /coinsInUse: \(keys\) => \(coinsInUseReason\(keys\) \? "held" : null\)/);
+  assert.match(src, /queue: enqueueSend,/);
+  assert.match(read("src/wallet.js"), /export async function refreshCoinHolds\(\) \{\n\s+try \{ await currentHolds\(\); \}/);
+  const trade = read("shared/engine/kusdt-trade.js");
+  assert.match(trade, /coinsHeld: "A send from this address hasn't reached a block yet/);
+  assert.match(trade, /const done = queue \? await queue\(address, executeOnce\) : await executeOnce\(\);/);
 });
 
 check("a .kas transfer's reveal keeps its record, and Your Usernames shows it as finishing", () => {

@@ -1,8 +1,8 @@
-// Buy and Sell, step by step (K iOS 824a30bb; K-Desktop 32c457c): Buy is Buy Kaspa with Crypto
-// through ChangeNOW (the debit card buy and Buy kUSDT went with Trestly, K iOS cf8b57dd); the steps go
-// coin, where the Kaspa lands, the order, then the deposit and Purchase / Sale Complete. The Wallet's
-// own Swap since K iOS 5d9bb760 is tools/test-ios-5d9bb760-swap.mjs's. Source checks only; nothing
-// here reaches a network.
+// Buy and Sell, step by step (K iOS 824a30bb, bc0e6ba9, 6d1971c8; K-Desktop 32c457c, 31f8c41): Buy asks
+// Crypto or Debit Card on mainnet; the steps go coin, where the Kaspa lands, the order, then the
+// deposit and Purchase / Sale Complete (Order Sent for kUSDT). The Wallet's own Swap and Buy since K
+// iOS 5d9bb760 are tools/test-ios-5d9bb760-swap.mjs's. Source checks only; nothing here reaches a
+// network.
 // Run: node tools/test-buy-sell.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,18 +17,28 @@ function check(name, fn) {
 }
 
 const swaps = read("src/swaps.js");
-const popup = read("src/popup.js");
+const buy = read("src/buy-kaspa.js");
 
-check("Buy is Buy Kaspa with Crypto: ChangeNOW's steps, no card and no kUSDT (K iOS cf8b57dd)", () => {
-  assert.match(popup, /m\.showSwap\(\{ start: "buy", onClose: back \}\)/);
-  assert.doesNotMatch(popup + swaps, /Debit Card|openDebitCardBuy|buy-kaspa\.js|buyKusdt/);
+check("Buy: Crypto, Debit Card on mainnet, Buy kUSDT on every network (K 09c9e601, 7dcef32f)", () => {
+  assert.match(buy, /if \(IS_TESTNET && !offersKusdt\) \{ openBuySell\("buy"\); return; \}/);
+  assert.match(buy, /label: "Buy Kaspa with Crypto"/);
+  assert.match(buy, /cardBuyOffered\(\) \? \{ label: "Buy Kaspa with Debit Card"/);
+  assert.match(buy, /export function cardBuyOffered\(\) \{\n\s+return !IS_TESTNET;\n\}/, "the card on mainnet only");
+  // the row's subtitle says Kaspa or a card where the card is offered; it opens the choice
+  assert.match(buy, /offersKusdt \? \{ label: SELL_FROM_TEXT\.buyKusdtRowTitle, subtitle: buyKusdtRowSubtitle\(cardBuyOffered\(\)\), icon: kusdtCoinIconHtml\(20\), onClick: \(\) => openBuySell\("buyKusdtHow"\) \} : null,/);
+});
+
+check("Debit Card: Trestly's buy page in a new tab, no address step of K's (owner 2026-11-30: the extension is already in the browser)", () => {
+  assert.match(buy, /export async function openDebitCardBuy\(\) \{\n\s+await ext\.tabs\.create\(\{ url: trestlyBuyUrl\(\) \}\);\n\}/);
+  assert.doesNotMatch(buy, /Where should your kUSDT land\?|nextCardBuyAddress|reserveCardBuyAddress|clipboard/);
+  assert.match(buy, /return u\.protocol === "https:" \? `\$\{u\.origin\}\/buy` : "https:\/\/trestly\.io\/buy";/, "only an https site");
 });
 
 check("the steps: the coin, where (buying), the order; Back one step, Cancel on the first", () => {
   assert.match(swaps, /case "buy": return coinChoiceHtml\("What do you want to pay with\?"\);/);
   // Sell: where from first, then what for (K 09c9e601)
-  assert.match(swaps, /case "sell": return sellFromHtml\(\);/);
-  assert.match(swaps, /case "sellCoin": return coinChoiceHtml\(SELL_FROM_TEXT\.sellCoinQuestion\);/);
+  assert.match(swaps, /case "sell": return sellFromHtml\(true\);/);
+  assert.match(swaps, /case "sellCoin": return coinChoiceHtml\(SELL_FROM_TEXT\.sellCoinQuestion, /);
   assert.match(swaps, /state\.flowPath\.push\(\{ kind: kasSends \? "form" : "destination" \}\);/, "buying asks where; selling goes to the order");
   assert.match(swaps, /stepQuestionHtml\("Where should your Kaspa land\?"\)/);
   assert.match(swaps, /\{ id: "swap-dest-fresh", title: "Fresh Address", on: !choosing \}/);
@@ -36,7 +46,7 @@ check("the steps: the coin, where (buying), the order; Back one step, Cancel on 
   // Choose an Address: your addresses, the Chatting Address too; that pick is the payout
   assert.match(swaps, /state\.payoutOverride = source\.kind === "chatting" \? \{ index: null, address: source\.address \}/);
   assert.match(swaps, /address = state\.payoutOverride\.address;/);
-  assert.doesNotMatch(swaps, /kUSDT is paid from one address/);
+  assert.match(swaps, /stepNoteHtml\("kUSDT is paid from one address, and your Kaspa lands on that same address\."\)/);
   assert.match(swaps, /const canBack = state\.agreed && !finishedStep\(step\) && state\.flowPath\.length > 0;/);
 });
 
@@ -53,9 +63,9 @@ check("the order: You Pay / You Get, no flip and no coin picker, Buy Kaspa / Sel
   assert.match(read("src/grouped-amount.js"), /#pf-atp-amount, \.swap-amount";/);
 });
 
-check("a ChangeNOW order goes on to its deposit screen, checked every 10 s, then Complete", () => {
+check("a ChangeNOW order goes on to its deposit screen, checked every 10 s, then Complete; kUSDT ends on Order Sent", () => {
   assert.match(swaps, /state\.flowPath\.push\(\{ kind: "deposit", id: String\(response\.id\) \}\);/);
-  assert.doesNotMatch(swaps, /kusdtDone|Order Sent/);
+  assert.match(swaps, /state\.flowPath\.push\(\{ kind: "kusdtDone", message: record\?\.text \|\| "Swap sent" \}\);/);
   assert.match(swaps, /\}, 10_000\);/);
   assert.match(swaps, /if \(String\(status \|\| ""\)\.toLowerCase\(\) === "finished"\) state\.flowPath\[state\.flowPath\.length - 1\] = \{ kind: "complete", id \};/);
   assert.match(swaps, /const wanted = step\.kind === "deposit" && state\.agreed && handle\?\.isOpen\(\) && !document\.hidden;/, "only while it shows");
@@ -66,9 +76,9 @@ check("a ChangeNOW order goes on to its deposit screen, checked every 10 s, then
   assert.match(swaps, /onClose: \(\) => \{ dock\.returnToTab\(\); showSwap\(\{ deposit: id, onClose \}\); \},/);
 });
 
-check("a coin picked from outside goes to buying Kaspa with it; \"kusdt\" is no coin any more", () => {
-  assert.match(swaps, /const picked = coinByKey\(coin\);\n/);
-  assert.match(swaps, /if \(picked\) \{\n\s+state\.flowStart = "buy";\n\s+state\.flowPath = \[\{ kind: "destination" \}\];/);
+check("Send kUSDT's Swap for kUSDT goes to Buy kUSDT, its address first (K-Desktop 6dfa609)", () => {
+  assert.match(read("src/kusdt-screens.js"), /m\.showSwap\(\{ coin: "kusdt", buying: true \}\)/);
+  assert.match(swaps, /if \(picked && isTrestlyCoin\(picked\)\) \{\n[^\n]*\n\s+state\.flowStart = "buyKusdt";/);
 });
 
 if (failures.length) {

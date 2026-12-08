@@ -81,7 +81,7 @@ const short = (a) => `${a.slice(0, 14)}...${a.slice(-6)}`;
  * @param {Function} opts.onClose    cancel / done
  * @param {Function} [opts.onSent]   after a successful send, before Done: ({ txid })
  * @param {Function} [opts.onOutcomeUnknown] the send went out but the network's answer was lost: ({ txid })
- * @param {bigint} [opts.amountSompi] the amount filled in
+ * @param {bigint} [opts.amountSompi] the amount filled in (kUSDT's Fund This Address: the shortfall)
  * @param {boolean} [opts.swapDeposit] a Swap sale's deposit to ChangeNOW, from its locked address:
  *                                    address, amount and From were settled on the order, so it opens
  *                                    on the Review, with no Back (K iOS bbb15042 isSwapDeposit)

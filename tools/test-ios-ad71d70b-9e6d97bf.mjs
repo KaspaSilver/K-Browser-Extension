@@ -1,7 +1,7 @@
 // K iOS ad71d70b and 9e6d97bf, the wallet parts: the quantum tag on its own line under an address
 // card's name; an address's history drawn at once from the last list read, else the newest 25
-// first, then up to 200. (An approved kUSDT trade's "Sending…" left with Trestly, K iOS cf8b57dd.
-// Already as K: regular-address history offers Add to Portfolio; a Max send claims no change slot.)
+// first, then up to 200; an approved kUSDT trade covered by "Sending…" until Trestly's pool
+// answers. (Already as K: regular-address history offers Add to Portfolio; a Max send claims no change slot.)
 // Run: node tools/test-ios-ad71d70b-9e6d97bf.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -27,6 +27,7 @@ const manage = read("src/manage.js");
 const wallet = read("src/wallet.js");
 const swaps = read("src/swaps.js");
 const css = read("src/styles.css");
+const swapsCss = read("src/swaps.css");
 
 await check("the quantum tag has its own line under the name, above the balance, and stays while renaming", () => {
   const source = slice(manage, "export function quantumTagHtml", "// SF Symbols these screens use");
@@ -119,6 +120,20 @@ await check("both history pages draw the remembered list at once and keep what's
   }
 });
 
+await check("an approved kUSDT trade shows Sending… over Swap until the pool answers", () => {
+  const summarySource = slice(swaps, "export function kusdtSendingSummary", "/** Text the Sending");
+  // eslint-disable-next-line no-new-func
+  const { kusdtSendingSummary } = new Function(`${summarySource.replace(/export /g, "")}; return { kusdtSendingSummary };`)();
+  assert.equal(kusdtSendingSummary({ amountText: "10", receiveAmountText: "0.26", buying: true }), "10 KAS → 0.26 kUSDT");
+  assert.equal(kusdtSendingSummary({ amountText: "5", receiveAmountText: "", buying: false }), "5 kUSDT");
+  assert.match(swaps, /export const KUSDT_SENDING_NOTE = "Trestly's pool is taking your trade\. Keep K open; this takes a few seconds\.";/);
+  // on only after Approve, off again before a requote's approval and once the trade ends
+  assert.match(swaps, /askApproval: async \(request\) => \{\n\s+hideKusdtSending\(\);\n\s+const approved = await askApproval\(request\);\n\s+if \(approved === true\) showKusdtSending\(sendingSummary\);/);
+  assert.match(swaps, /\} finally \{\n\s+\/\/ Order Sent \(pushed above\) or the order again with the error shows from under it\n\s+hideKusdtSending\(\);/);
+  assert.match(swaps, /const dag = blockDagAnimation\(el\.querySelector\("canvas"\)\);/);
+  assert.match(swaps, /sending\.dag\.stop\(\);/);
+  assert.match(swapsCss, /\.swap-sending \{\n\s+position: absolute; inset: 0; z-index: 20;/);
+});
 
 if (failures.length) {
   console.error(`\n${failures.length} failed:\n${failures.join("\n\n")}`);

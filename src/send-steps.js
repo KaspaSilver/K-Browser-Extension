@@ -709,7 +709,7 @@ export function showSwipeUp({
     els.mark.innerHTML = done ? ICON.markDone : unknown ? ICON.markUnknown : (failure ? ICON.markFailed : "");
     els.mark.className = `sk-swipe-mark${ending.kind ? ` ${ending.kind}` : ""}`;
     els.big.textContent = ending.title ?? (sending || tapping ? labels.working : (armed ? labels.release : "Keep Swiping"));
-    // `amountText`: an amount already written out in its own unit
+    // `amountText`: an amount already written out in its own unit (Send kUSDT's "25.00 kUSDT")
     const amountText = sent?.amountText ?? preview.amountText ?? null;
     const amount = sent?.amountSompi ?? preview.amountSompi;
     els.amount.hidden = amountText == null && amount == null;

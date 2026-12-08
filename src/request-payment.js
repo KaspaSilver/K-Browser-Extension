@@ -124,7 +124,7 @@ export function showRequestPayment(opts = {}) {
     list = mountOwnAddressList(el, {
       selectedAddress: state.chosen?.address || null,
       onPick: (picked) => {
-        state.chosen = { address: picked.address, label: picked.kind === "chatting" ? "Chatting Address" : picked.label };
+        state.chosen = { address: picked.address, label: picked.kind === "chatting" ? "Chatting Address" : picked.label, index: picked.kind === "chatting" ? null : picked.index };
         state.copied = false;
         list?.setSelected(picked.address);
         handle.refresh();
@@ -272,6 +272,8 @@ export function showRequestPayment(opts = {}) {
     } else {
       if (!state.chosen) return null;
       to = state.chosen.address;
+      // picked for a request: given out, never handed out again as fresh (K audit 2026-12-08-3 M14)
+      if (Number.isInteger(state.chosen.index) && state.accountId) wallet.noteIndexHandedOut(state.accountId, state.chosen.index).catch(() => {});
     }
     const unsigned = makePaymentRequest({ address: to, amountSompi: sompi, memo: state.memo, toChattingAddress: to === state.chatting });
     // the chatting address unknown: the link goes unsigned rather than signed for nobody

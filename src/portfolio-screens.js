@@ -5,7 +5,7 @@
 // never steals focus from the converter. Network Hashrate and its Mining Estimate left Portfolio
 // for K's Explorer (K iOS 961fc05a), which the extension doesn't have.
 
-import { app, esc, render, $ } from "./ui.js";
+import { app, esc, render, $, pageCycleHtml } from "./ui.js";
 import * as dock from "./dock.js";
 import * as core from "./portfolio-core.js";
 import { mountAreaChart } from "./portfolio-charts.js";
@@ -24,17 +24,37 @@ function navBar(title, { backLabel = "Portfolio" } = {}) {
 
 const RANGES = () => [["1D", 1], ["1W", 7], ["1M", 30], ["3M", 90], ["YTD", core.yearToDateDays()], ["1Y", 365], ["All", 0]];
 
+// The range picked, by its position: YTD can equal 7, 30 or 90 days, and a cycle keyed by day count
+// looped (K audit 2026-12-08-5 L32). Kept only while it's the range shown: the other chart screen may
+// have moved it (-6 L38).
+let pickedRangePos = null;
+
+/** The position the cycle shows: the one picked while it's still the range shown, else the last with
+ *  that day count, else All. */
+export function rangePosition(ranges = RANGES(), days = market.rangeDays, picked = pickedRangePos) {
+  if (Number.isInteger(picked) && picked >= 0 && picked < ranges.length && ranges[picked][1] === days) return picked;
+  for (let i = ranges.length - 1; i >= 0; i -= 1) if (ranges[i][1] === days) return i;
+  return ranges.length - 1;
+}
+
+/** The range switch, the cycle button as every time switch in K: time frames are never a row of
+ *  pills (K iOS 7d3fc478, owner 2026-12-08, audit 2026-12-08-4 L29). Each click goes to the next range. */
 function rangePickerHtml() {
-  return `<div class="pf-ranges" role="radiogroup" aria-label="Range">${RANGES().map(([label, days]) =>
-    `<button role="radio" data-days="${days}" aria-checked="${market.rangeDays === days}">${label}</button>`).join("")}</div>`;
+  const ranges = RANGES();
+  const tabs = ranges.map(([label], i) => [String(i), label]);
+  return pageCycleHtml(tabs, String(rangePosition(ranges)), { attr: "data-range-pos", className: "pf-range-cycle" })
+    .replace('title="Switches to the next page"', 'title="Switches the time period"');
 }
 
 function bindRangePicker(onChange) {
-  for (const button of app.querySelectorAll("[data-days]")) {
+  for (const button of app.querySelectorAll("[data-range-pos]")) {
     button.onclick = () => {
-      const days = Number(button.dataset.days);
+      const pos = Number(button.dataset.rangePos);
+      const range = RANGES()[pos];
+      if (!range) return;
+      pickedRangePos = pos;
       onChange();
-      core.setRangeDays(days);
+      core.setRangeDays(range[1]);
     };
   }
 }
@@ -240,6 +260,8 @@ export function showPriceScreen({ onBack, backLabel = "Portfolio", screen = "por
   });
   paintAll();
   core.refreshSpotPriceIfStale();
+  // a range whose chart didn't load is asked for again each time this shows: the cycle always moves
+  // on, so a tap can't retry it (K audit 2026-12-08-6 L38)
   core.ensureHistory(market.rangeDays);
   if (market.flipped) core.ensureAltSeries();
 }
@@ -352,6 +374,8 @@ export function showValueScreen({ onBack }) {
   });
   paintAll();
   core.refreshSpotPriceIfStale();
+  // a range whose chart didn't load is asked for again each time this shows: the cycle always moves
+  // on, so a tap can't retry it (K audit 2026-12-08-6 L38)
   core.ensureHistory(market.rangeDays);
   if (market.flipped) core.ensureAltSeries();
 }

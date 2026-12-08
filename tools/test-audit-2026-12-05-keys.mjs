@@ -1,5 +1,5 @@
-// Audit 2026-12-05, keys and website requests (K1, K3-K9): no trade or permit a site can ask for
-// since Trestly closed (K1's password before them went with them), Sign Message pinned to the shown address, the cross-site Connect
+// Audit 2026-12-05, keys and website requests (K1, K3-K9): the wallet password before a trade or
+// permit a site asked for, Sign Message pinned to the shown address, the cross-site Connect
 // cooldown, the toolbar popup taking turns, Disconnect on both networks, the clipboard cleared at
 // 30 s, the passphrase migration's write inside the vault lock, and Delete Account's txid notes.
 // Pure functions where there are some, else the source. Run: node tools/test-audit-2026-12-05-keys.mjs
@@ -23,9 +23,34 @@ function check(name, fn) {
   try { fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { failures.push(`${name}: ${error?.stack || error}`); }
 }
 
-check("K1: no website trade or permit is left to ask for: Trestly's site wallet and card permit left with Trestly (K iOS cf8b57dd)", () => {
-  assert.doesNotMatch(approve, /showTrestlyTradeApproval|showEthPermitApproval|trestlyTrade|ethPermit/);
-  assert.doesNotMatch(background, /trestly-request|trestly-eth-request|handleTrestly/);
+check("K1: a trade a site asked for asks the wallet password before the key; Cancel declines", () => {
+  const screen = between(approve, "async function showTrestlyTradeApproval", "// --- the card buy's USDC permit");
+  assert.match(approve, /import \{ confirmSpend \} from "\.\/spend-auth\.js";/);
+  // the password, then the claim, then "sending", all before swap-kusdt.js fetches the key
+  const beforeKey = screen.slice(screen.indexOf("beforeKey: async () => {"));
+  const password = beforeKey.indexOf("await confirmSpend(");
+  const claim = beforeKey.indexOf("await ctx.claim()");
+  const sending = beforeKey.indexOf("ctx.markSending(true)");
+  assert.ok(password > 0 && password < claim && claim < sending, "password, claim, then sending");
+  assert.match(beforeKey, /\}\)\) \|\| !onScreen\(\)\) return false;/, "Cancel: beforeKey false, nothing signed");
+  // the Approve click only answers; the "signing" screen comes after the password
+  assert.doesNotMatch(between(screen, '$("#ok").onclick = () => {', "resolve(true);"), /render\(/);
+  // false from beforeKey: no key fetched, the trade is declined (rejected -> ctx.reject)
+  assert.match(read("src/swap-kusdt.js"), /if \(\(await beforeKey\(\)\) !== true \|\| isClosed\(\)\) return false;\n\s+const hex = await secretKeyFor/);
+  assert.match(screen, /if \(error\?\.code === TRESTLY_CODE\.rejected\) \{ ctx\.reject\(\); return; \}/);
+});
+
+check("K1: K's own Swap still asks no password (no beforeKey)", () => {
+  assert.match(read("src/swap-kusdt.js"), /return runTrestlyTrade\(\{ method: "kusdt_swap", params, target, native: true, askApproval, isClosed \}\);/);
+});
+
+check("K1: the USDC permit asks the wallet password before it's signed; Cancel declines", () => {
+  const screen = between(approve, "async function showEthPermitApproval", "// --- send Kaspa ---");
+  const password = screen.indexOf("await confirmSpend(");
+  const claim = screen.indexOf("await ctx.claim()");
+  const sign = screen.indexOf("signDigest(");
+  assert.ok(password > 0 && password < claim && claim < sign, "password, claim, then the signature");
+  assert.match(screen, /\}\)\)\) \{ ctx\.reject\(\); return; \}/);
 });
 
 check("K3: Sign Message signs only for the address shown and connected", () => {
@@ -45,10 +70,11 @@ check("K3: Sign Message signs only for the address shown and connected", () => {
 
 check("K4: after any site's rejection, a Connect from another origin waits too; other kinds keep their own", () => {
   const now = 1_000_000;
-  assert.deepEqual([...UNASKED_KINDS], ["connect"]);
+  assert.deepEqual([...UNASKED_KINDS], ["connect", "ethConnect"]);
   assert.equal(openCooldownLeft({ kind: "connect", originRejectedAt: null, anyRejectedAt: now - 1000, now }), REJECT_COOLDOWN_MS - 1000);
-  assert.equal(openCooldownLeft({ kind: "sendKaspa", originRejectedAt: null, anyRejectedAt: now - 1000, now }), 0, "another site's rejection holds off only a Connect");
+  assert.equal(openCooldownLeft({ kind: "ethConnect", originRejectedAt: null, anyRejectedAt: now - 1000, now }), REJECT_COOLDOWN_MS - 1000);
   assert.equal(openCooldownLeft({ kind: "connect", originRejectedAt: null, anyRejectedAt: now - REJECT_COOLDOWN_MS, now }), 0);
+  assert.equal(openCooldownLeft({ kind: "sendKaspa", originRejectedAt: null, anyRejectedAt: now - 1000, now }), 0);
   assert.equal(openCooldownLeft({ kind: "sendKaspa", originRejectedAt: now - 1000, anyRejectedAt: null, now }), cooldownLeft(now - 1000, now));
   assert.match(background, /if \(openCooldownLeft\(\{ kind, originRejectedAt: lastRejected\.get\(origin\), anyRejectedAt: lastRejectedAnySite, now: Date\.now\(\) \}\) > 0\) \{/);
   assert.match(background, /lastRejected\.set\(origin, Date\.now\(\)\);\n\s+lastRejectedAnySite = Date\.now\(\);/);

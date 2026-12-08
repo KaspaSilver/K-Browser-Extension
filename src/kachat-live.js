@@ -15,7 +15,7 @@
 //
 // Left out on purpose: iOS's Message button on a name's owner (the wallet has no chats).
 
-import { app, esc, render, $, toast, ICONS, navHeader, unitText, showSheet } from "./ui.js";
+import { app, esc, render, $, toast, ICONS, navHeader, unitText, showSheet, pageCycleHtml } from "./ui.js";
 import { KAS_UNIT, IS_TESTNET } from "./net.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage } from "./names.js";
 import { sompiFromUserText } from "./amounts.js";
@@ -1790,6 +1790,27 @@ function bindSegmented(panel, name, onPick) {
   }
 }
 
+/** Make an Offer's "Refundable after": the cycle button over 1, 3 and 7 days, as every time switch in
+ *  K - time frames are never a row of pills (K iOS 7d3fc478, owner 2026-12-08, audit 2026-12-08-4 L29).
+ *  Each click goes to the next length. */
+export const OFFER_DAYS = [[1, "1 Day"], [3, "3 Days"], [7, "7 Days"]];
+export function offerDaysCycleHtml(days) {
+  const tabs = OFFER_DAYS.map(([value, label]) => [String(value), label]);
+  return `<div data-offer-days>${pageCycleHtml(tabs, String(days), { attr: "data-offer-day", className: "kl-days-cycle" })
+    .replace('title="Switches to the next page"', 'title="Switches the time period"')}</div>`;
+}
+function bindOfferDays(root, onPick) {
+  const host = root.querySelector("[data-offer-days]");
+  const button = host?.querySelector("[data-offer-day]");
+  if (!button) return;
+  button.onclick = () => {
+    const days = Number(button.dataset.offerDay);
+    host.outerHTML = offerDaysCycleHtml(days);
+    bindOfferDays(root, onPick);
+    onPick(days);
+  };
+}
+
 /** "1 year" / "2 years", or on a short clock (testnet) "10 min" / "20 min". */
 const yearsText = (y) => periods(y);
 const maxYears = () => Number(registry()?.manifest?.params.maxYears ?? 2n);
@@ -2151,14 +2172,14 @@ function openOfferSheet(name, info) {
       html: () => `
         <div class="kl-entry-picker">
           <span class="kl-entry-label">Refundable after</span>
-          ${segmented("days", [[1, "1 Day"], [3, "3 Days"], [7, "7 Days"]], state.days)}
+          ${offerDaysCycleHtml(state.days)}
           <p class="kl-entry-caption" data-offer-capped ${cappedText() ? "" : "hidden"}>${esc(cappedText())}</p>
         </div>
         ${keypadAmountEntryHtml(keypadEntryOptions(state.typed, footnote))}`,
       canContinue: () => operation() != null,
       bind(step, { changed }) {
         entryStep = step;
-        bindSegmented(step.body, "days", (value) => { state.days = Number(value); paintCapped(); changed(); step.refresh(); });
+        bindOfferDays(step.body, (days) => { state.days = days; paintCapped(); changed(); step.refresh(); });
         bindKeypadEntry(step, { get: () => state.typed, set: (v) => { state.typed = v; }, footnote, onChange: changed });
       },
     },

@@ -1,10 +1,10 @@
 // K iOS 345a03c3..1756bbed (2026-12-03 and 04), the wallet's part, as K-Desktop 48c3a4f..08d6602 ported
 // it: K is always dark; Settings > Account has Switch Account; no percentage from nothing and the live
-// 24 h change on the Wallet's price card; Portfolio entries
+// 24 h change on the Wallet's price card; Buy kUSDT with Debit Card from Send kUSDT; Portfolio entries
 // from an address carry their transaction ID, a second portfolio imports them too, the whole history
 // is read, and Moved rows aren't offered; the charts' currency opens Compare Against; address menus
-// and New Address open in the panel; Receive keeps last time's address unless it's known used; pay links
-// are on share.kdigitalfreedom.app. (Buy kUSDT with Debit Card left with Trestly, K iOS cf8b57dd. Swap's sale From: tools/test-ios-5d9bb760-swap.mjs.)
+// and New Address open in the panel; Receive hands out only an address known to be unused; pay links
+// are on share.kdigitalfreedom.app. (Swap's sale From: tools/test-ios-5d9bb760-swap.mjs.)
 // Run: node tools/test-ios-7d1617b9-wallet.mjs
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -42,6 +42,12 @@ check("no percentage from nothing; the Wallet's price card takes the live 24 h f
   assert.match(core, /if \(!base \|\| !\(base\[1\] > 0\)\) return null;/);
   assert.match(core, /if \(!txs\.length\) return \[\];\n\s+const points = valueHistory\(txs, prices\);/, "nothing bought: no flat line of zeros");
   assert.match(read("src/portfolio-price-card.js"), /changePercent: ready \? \(market\.rangeDays === 1 \? market\.price\?\.change24h : null\) \?\? core\.rangeChange\(points\)\?\.percent/);
+});
+
+check("Send kUSDT with none held offers Buy kUSDT with Debit Card on mainnet", () => {
+  const screens = read("src/kusdt-screens.js");
+  assert.match(screens, /\$\{IS_TESTNET \? "" : `<button type="button" class="ios-capsule with-icon kusdt-from-card" id="kusdt-from-card">\$\{CARD_ICON\}<span>Buy kUSDT with Debit Card<\/span><\/button>`\}/);
+  assert.match(screens, /box\.querySelector\("#kusdt-from-card"\)\?\.addEventListener\("click", \(\) => \{ import\("\.\/buy-kaspa\.js"\)\.then\(\(m\) => m\.openDebitCardBuy\(\)\)/);
 });
 
 check("an entry from an address has its transaction ID as its note, the price marker after it while pending", () => {
@@ -108,8 +114,7 @@ check("address menus and New Address open in the panel beside them (K iOS e36493
 });
 
 check("Receive keeps last time's address unless it's known used (K iOS f5def5c8 undid 1756bbed's known-unused-only)", () => {
-  // on the quantum chain since K iOS cf8b57dd: kept unless known used or its key revealed by a spend
-  assert.match(read("src/wallet.js"), /if \(!spent && \(await addressUsedOrFunded\(address\)\) !== true\) \{\n\s+if \(!\(await stillActive\(\)\)\) return null;/);
+  assert.match(read("src/wallet.js"), /if \(address && \(await addressUsedOrFunded\(address\)\) !== true\) \{\n\s+if \(!\(await stillActive\(\)\)\) return null;\n\s+if \(reveal\) await revealWaitingSlot/);
 });
 
 check("pay links K hands out are on share.kdigitalfreedom.app; kachat.app ones still open; a memo stays on one line", () => {

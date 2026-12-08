@@ -9,7 +9,7 @@
 //   Appearance       Currency (iOS also has Language; the extension is English only for now). K is
 //                    always dark (K iOS 345a03c3): no Theme
 //   Advanced         Connection Settings (Kaspa Node and its IP Address Book; Domains: the .kachat
-//                    indexer; the Kaspa REST API), Kaspa Explorer, Testnet
+//                    indexer and Trestly's; the Kaspa REST API), Kaspa Explorer, Testnet
 //   Help & About     the guides, then Created, Version, Website, "Cold Storage is in the K app",
 //                    Support Email, Privacy Policy, Open Source Licenses
 //
@@ -27,6 +27,7 @@ import { ext, tellBackground } from "./browser.js";
 import {
   app, esc, render, $, toast, copyText, copySecret, settings, saveSettings, ICONS, navHeader, passwordGate,
 } from "./ui.js";
+import { kusdtCoinIconHtml } from "./kusdt-icons.js";
 import { ENDPOINT_DEFAULTS, DEFAULT_MAINNET_INDEXER, getEndpoint, getEndpointOverride, setEndpoint } from "../shared/engine/endpoints.js";
 import { tabTopHtml, bindTabTop } from "./dock.js";
 import { kachatRegistry } from "./kachat-names.js";
@@ -125,7 +126,7 @@ const HELP_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" s
 /** Cold Storage left the extension on 2026-12-07 (owner): it lives in the K app, installed from here. */
 export const COLD_STORAGE_APP_URL = "https://www.kdigitalfreedom.app/install/";
 
-/** Settings > Help & About: the .kachat Names Guide (the kUSDT Guide left with Trestly, K iOS cf8b57dd), then this
+/** Settings > Help & About: the guides (.kachat names, and kUSDT, K-Desktop openKusdtGuide), then this
  *  account's created date, the version, links and licenses (K iOS a512e744 HelpAndAboutPage). */
 async function showHelpAndAbout({ onBack, appSettings = false }) {
   const again = () => showHelpAndAbout({ onBack, appSettings });
@@ -140,6 +141,7 @@ async function showHelpAndAbout({ onBack, appSettings = false }) {
       <div class="section-header">Guides</div>
       <div class="glass list">
         <button class="list-row settings-row" id="kachat-guide"><span class="settings-label">${ICONS.at}<span>.kachat Names Guide</span></span>${ICONS.chevron}</button>
+        <button class="list-row settings-row" id="kusdt-guide"><span class="settings-label">${kusdtCoinIconHtml(20)}<span>kUSDT Guide</span></span>${ICONS.chevron}</button>
       </div>
       <div class="section-header">About</div>
       <div class="glass list">
@@ -153,6 +155,7 @@ async function showHelpAndAbout({ onBack, appSettings = false }) {
       </div>
     </section>`, "settings");
   $("#back").onclick = onBack;
+  $("#kusdt-guide").onclick = () => import("./kusdt-screens.js").then((m) => m.openKusdtGuide({ onBack: again }));
   $("#kachat-guide").onclick = () => import("./market.js").then((m) => m.showAboutKachat({ onBack: again, screen: "settings" }));
   $("#licenses").onclick = () => showLicenses({ onBack: again });
 }
@@ -551,6 +554,8 @@ async function showConnectionSection({ onBack }) {
     restApi: getEndpointOverride("kaspaApi"),
     // the .kachat names indexer (iOS 59593af, Connection > Domains); blank = the network's default
     kachatIndexer: getEndpointOverride("kachatNamesIndexer"),
+    // Trestly's kUSDT API (K-Desktop Connection Settings, KaPay iOS 3d126db trestlyAPIURL)
+    trestlyApi: getEndpointOverride("trestlyApi"),
     bookLabel: "",
     bookAddress: "",
     bookError: "",
@@ -656,6 +661,14 @@ async function showConnectionSection({ onBack }) {
         <span class="error-text small" id="rest-error">${/^http:\/\//i.test(draft.restApi.trim()) ? HTTPS_REQUIRED : ""}</span>
       </div></div>
       <div class="form-footer">REST API for transaction history and balance lookups</div>
+    </div>
+    <div class="form-section">
+      <div class="form-header">kUSDT</div>
+      <div class="form-card"><div class="form-row stack-tight"><span class="muted small">Trestly API URL</span>
+        <input id="trestly" class="plain-input mono" value="${esc(draft.trestlyApi)}" placeholder="${esc(ENDPOINT_DEFAULTS.trestlyApi)}" autocomplete="off" spellcheck="false" />
+        <span class="error-text small" id="trestly-error">${/^http:\/\//i.test(draft.trestlyApi.trim()) ? HTTPS_REQUIRED : ""}</span>
+      </div></div>
+      <div class="form-footer">Where your kUSDT balances are read. Every coin it lists is checked on a Kaspa node before it counts.</div>
     </div>`;
 
   const paint = () => {
@@ -732,6 +745,12 @@ async function showConnectionSection({ onBack }) {
       $("#rest-error").textContent = /^http:\/\//i.test(rest.value.trim()) ? HTTPS_REQUIRED : "";
     };
 
+    const trestly = $("#trestly");
+    if (trestly) trestly.oninput = () => {
+      draft.trestlyApi = trestly.value;
+      $("#trestly-error").textContent = /^http:\/\//i.test(trestly.value.trim()) ? HTTPS_REQUIRED : "";
+    };
+
     const save = $("#save");
     if (save) save.onclick = async () => {
       const defaultRest = IS_TESTNET ? TESTNET_REST : ENDPOINT_DEFAULTS.kaspaApi;
@@ -740,12 +759,15 @@ async function showConnectionSection({ onBack }) {
       // blank: the network's default indexer (none on Testnet)
       const indexerParsed = draft.kachatIndexer.trim() ? normalizeHttpsUrl(draft.kachatIndexer, "") : { value: "" };
       if (indexerParsed.error) { draft.error = indexerParsed.error; toast(indexerParsed.error); paint(); return; }
+      const trestlyParsed = normalizeHttpsUrl(draft.trestlyApi, ENDPOINT_DEFAULTS.trestlyApi);
+      if (trestlyParsed.error) { draft.error = trestlyParsed.error; toast(trestlyParsed.error); paint(); return; }
       // A REST API other than api.kaspa.org, or an indexer other than KaChat's, needs the browser's
       // permission to be reached. The request has to come straight from this click, before
       // anything else is awaited - one request for both.
       const origins = [];
       if (parsed.value !== defaultRest && parsed.value !== ENDPOINT_DEFAULTS.kaspaApi) origins.push(`${new URL(parsed.value).origin}/*`);
       if (indexerParsed.value && indexerParsed.value !== DEFAULT_MAINNET_INDEXER) origins.push(`${new URL(indexerParsed.value).origin}/*`);
+      if (trestlyParsed.value !== ENDPOINT_DEFAULTS.trestlyApi) origins.push(`${new URL(trestlyParsed.value).origin}/*`);
       if (origins.length && ext?.permissions?.request) {
         let granted = false;
         try { granted = await ext.permissions.request({ origins }); } catch { granted = false; }
@@ -756,6 +778,7 @@ async function showConnectionSection({ onBack }) {
       // the registry picks its source again with the new indexer
       if (indexerChanged) kachatRegistry()?.refresh().catch(() => {});
       setEndpoint("kaspaApi", parsed.value);
+      setEndpoint("trestlyApi", trestlyParsed.value === ENDPOINT_DEFAULTS.trestlyApi ? "" : trestlyParsed.value);
       // The background worker has no localStorage; it reads the REST API from here.
       await saveSettings({ [IS_TESTNET ? "restApiTestnet" : "restApi"]: parsed.value });
       toast("Settings saved.");

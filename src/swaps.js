@@ -1,32 +1,46 @@
 // Swap, Buy and Sell - K iOS SwapView / SwapService, after K-Desktop ui/swaps.js, in the extension's
-// panels: ChangeNOW for every coin. kUSDT through Trestly's pool, the debit card buy and their Swap and
-// Buy choices are gone since Trestly closed (K iOS cf8b57dd, K-Desktop b9fb0de, owner 2026-12-07); past
-// Trestly swaps still show in Buy/Sell History.
+// panels: ChangeNOW for coins on other networks, and kUSDT natively through Trestly's pool on Kaspa
+// (src/swap-kusdt.js, shared/engine/kusdt-trade.js).
 //
-// - The Wallet's Swap (K 5d9bb760, owner 2026-12-01; K-Desktop d0adeed) is ChangeNOW's order itself: a
-//   coin picker on either side, Kaspa always one of them, and a flip. Buying Kaspa, its Swap then asks
-//   "Where should your Kaspa land?" and that step's Swap makes the exchange; selling Kaspa, From is a
-//   row on the order (one of your addresses, with Max after the network fee, or Another Wallet) and
-//   Swap makes the exchange there, its Send Kaspa Review opening by itself (K iOS bbb15042, K-Desktop
-//   909f153). Done at the top right.
-// - The Wallet's Buy is Buy Kaspa with Crypto (showSwap start "buy"): "What do you want to
-//   pay with?" (USD Coin and Tether folded by network, then the rest), "Where should your Kaspa land?"
-//   (a fresh address, the default, or one of yours, the Chatting Address too), then the order.
-// - Sell (K 09c9e601, K-Desktop 6dfa609 / e88ea0a): "Where are you selling from?" (every address
-//   holding Kaspa, the Chatting Address and quantum ones too), then "What do you want for your
-//   Kaspa?", then the order. Send KAS from K sends from that address; ChangeNOW refunds to it, or to
-//   the Chatting Address.
-// - The order: You Pay / You Get, either typed, and its Buy Kaspa / Sell Kaspa button. It goes on to
-//   its deposit screen (the QR, the address, the amount, the tag if needed, Send KAS from K when Kaspa
-//   goes in, the transaction ID), checked every 10 s while it shows, then Purchase / Sale Complete
-//   with Add to Portfolio.
+// - The Wallet's Swap (K 5d9bb760, owner 2026-12-01; K-Desktop d0adeed): showSwapStart asks "What do
+//   you want to swap?". Kaspa with kUSDT: "Which address do you want to swap with?", then KAS ⇄ kUSDT
+//   on it with a flip. Kaspa with Other Cryptos: the order with a coin picker on either side, Kaspa
+//   always one of them, and a flip. Buying Kaspa, its Swap then asks "Where should your Kaspa land?"
+//   and that step's Swap makes the exchange; selling Kaspa, From is a row on the order (one of your
+//   addresses, with Max after the network fee, or Another Wallet) and Swap makes the exchange there,
+//   its Send Kaspa Review opening by itself (K iOS bbb15042, K-Desktop 909f153). Done at the top right.
+// - The Wallet's Buy is the card purchases only (src/buy-kaspa.js showBuyStart).
 // - Buy/Sell History has Select (Select All, Delete) and Done; a finished swap's details start with a
 //   big Add to Portfolio, the same two steps as a transaction's (src/portfolio.js).
-// - Nothing is sent automatically. Whichever coin is given up, the person pays it into the ChangeNOW
-//   deposit address themselves (a QR), or sends Kaspa from K. Buying KAS pays out to the next
-//   never-used LEGACY spending address by default, so exchange-received coins can't be chain-linked to
+//
+// The starts from before stay for the screens that open them (the Chatting Address' fund button,
+// Send kUSDT's Swap for kUSDT), step by step as K's SwapView goes since 2026-11-26 (owner):
+// - Buy: "What do you want to pay with?" (kUSDT, then USD Coin and Tether folded by network, then
+//   the rest), "Where should your Kaspa land?" (a fresh address, the default, or one of yours, the
+//   Chatting Address too; with kUSDT, the address that pays, since Trestly's trade lands its Kaspa
+//   on the same one), then the order.
+// - Sell (K 09c9e601, K-Desktop 6dfa609 / e88ea0a): "Where are you selling from?" (every address
+//   holding Kaspa, the Chatting Address and quantum ones too), then "What do you want for your
+//   Kaspa?" (kUSDT only from a regular address, the Chatting Address too), then the order. Send KAS
+//   from K sends from that address; ChangeNOW refunds to it, or to the Chatting Address.
+// - Buy kUSDT (K 09c9e601 / efebfbf2 / 7dcef32f, K-Desktop 6dfa609 / e88ea0a / c739567): "How do
+//   you want to pay for kUSDT?" where the card is offered (Pay with Kaspa, or Pay with Debit Card:
+//   buy-kaspa.js, kUSDT only), then "Which address pays for the kUSDT?" (regular addresses, the
+//   Chatting Address last; another that can pay is the default), then the order.
+// - The order: You Pay / You Get, either typed (kUSDT: You Pay only), no flip, no coin picker, and
+//   its Buy Kaspa / Sell Kaspa button. A ChangeNOW order goes on to its deposit screen (the QR, the
+//   address, the amount, the tag if needed, Send KAS from K when Kaspa goes in, the transaction ID),
+//   checked every 10 s while it shows, then Purchase / Sale Complete with Add to Portfolio. A kUSDT
+//   order ends on Order Sent.
+// - ChangeNOW: nothing is sent automatically. Whichever coin is given up, the person pays it into
+//   the ChangeNOW deposit address themselves (a QR). Buying KAS pays out to the next never-used
+//   LEGACY spending address by default, so exchange-received coins can't be chain-linked to
 //   everyday spending.
-// Before the first step, ChangeNOW's agreement (iOS SwapAgreementsView), per chatting address.
+// - kUSDT: Trestly's pinned code quotes (`prepare`, no key), the approval sheet shows the trade, and
+//   only on Approve is the address's key handed to their `execute`. The approval is the
+//   confirmation, as a kUSDT send's is: no password.
+// Before the first step, both third parties' agreements (iOS SwapAgreementsView: ChangeNOW's and
+// Trestly's, one box each, Continue once both are checked), per chatting address.
 //
 // The ChangeNOW API key never ships in the extension: every call goes to KaChat-Desktop's hosted
 // relay (desktop.kachat.app/nc-proxy/), which adds the server's key to the four swap calls only
@@ -35,9 +49,10 @@
 // listed, or when the server has no key, Swap says "Swap is not available right now".
 
 import { esc, toast, ICONS } from "./ui.js";
-import { stepQuestionHtml, stepNoteHtml, choicePillsHtml, mountOwnAddressList } from "./send-steps.js";
+import { stepQuestionHtml, stepNoteHtml, choicePillsHtml, mountOwnAddressList, blockDagAnimation } from "./send-steps.js";
 import { sompiFromUserText } from "./amounts.js";
 import { groupAmountInputsIn } from "./grouped-amount.js";
+import { kusdtCoinIconHtml } from "./kusdt-icons.js";
 import { openPanel } from "./kachat-ui.js";
 import { askInPanel } from "./action-panel.js";
 import { ext } from "./browser.js";
@@ -45,34 +60,44 @@ import * as wallet from "./wallet.js";
 import * as vault from "./vault.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
 import {
-  KAS, CURATED_COINS, USDC_POLYGON, GROUPED_TICKERS, PINNED_GROUP_TICKERS, SWAP_UNAVAILABLE_TITLE,
-  sameCoin, coinByKey, cleanSwapAmount, createChangeNowClient, createSwapQuoter, rateLine,
-  displayTicker, changeNowFromAmountText, recordDepositSend, swapAmountText,
+  KAS, KUSDT_COIN, CURATED_COINS, USDC_POLYGON, GROUPED_TICKERS, PINNED_GROUP_TICKERS, SWAP_UNAVAILABLE_TITLE,
+  sameCoin, isTrestlyCoin, coinByKey, cleanSwapAmount, createChangeNowClient, createSwapQuoter, rateLine,
+  displayTicker, kusdtSwapHistoryEntry, changeNowFromAmountText, recordDepositSend, swapAmountText,
 } from "../shared/ui/swap-quote.js";
 import { readSwapHistory, updateSwapHistory, onSwapHistoryChange, noteChangeNowStatus } from "./swap-history.js";
 import { swapHeldUnderKeys } from "./portfolio-swap-keys.js";
 import { SWAP_PORTFOLIO_TEXT } from "./swap-portfolio.js";
-import { WALLET_SWAP_TEXT, sideCoinPick, sideCoinQuestion, deleteSwapsTitle, DELETE_SWAPS_MESSAGE } from "./swap-start.js";
 import {
-  SELL_FROM_TEXT, SWAP_GUARD_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick,
-  saleRefundAddress, sellShortfallText, sellSendSource, lockedSourceMismatch, isOwnRegularAddress,
-  saleIsShort, saleMostText, saleMaxThatPaysFee, depositHeldText, kasAmountLabel,
+  WALLET_SWAP_TEXT, WALLET_SWAP_STARTS, walletSwapChoices, sideCoinPick, sideCoinQuestion, deleteSwapsTitle, DELETE_SWAPS_MESSAGE,
+} from "./swap-start.js";
+import {
+  SELL_FROM_TEXT, SWAP_GUARD_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
+  saleRefundAddress, sellShortfallText, sellSendSource, lockedSourceMismatch, isOwnRegularAddress, needsMoreToBuyText,
+  saleIsShort, saleMostText, saleMaxThatPaysFee, depositHeldText,
+  NO_KUSDT_TEXT, lacksKusdtToPay, noKusdtNoteText, kusdtHoldingPick, BUY_KUSDT_HOW_TEXT, buyKusdtFirstStep,
 } from "./swap-sell-from.js";
+import { cardBuyOffered, openDebitCardBuy, startChoicesHtml } from "./buy-kaspa.js";
 import { quantumTagHtml } from "./manage.js";
 import "./swaps.css";
 import { getEndpoint } from "../shared/engine/endpoints.js";
+import {
+  quoteKusdtSwap, kusdtSwapAmountIn, kusdtQuoteText, kusdtRateText, minimumOut, swapRecord as kusdtSwapRecord, TRADE_CODE,
+  tradeUnits, kasAmountLabel,
+} from "../shared/engine/kusdt-trade.js";
+import { formatKusdt, typedKusdt, KUSDT_TOKEN } from "../shared/engine/kusdt.js";
+import { approvalRows, approvalWarnings, approvalBlocked, APPROVE_ARM_MS, APPROVAL_TEXT } from "../shared/ui/swap-approval.js";
+import { kusdt, kusdtListedIndices } from "./kusdt.js";
+import { swapTrade, runKusdtSwap, kusdtFromChoices, noteKusdtSwap, noteMaybeSentSwap, trestlyTermsUrl, kusdtUnitsAt, kusdtHoldingsFresh } from "./swap-kusdt.js";
 import { extraIdName, checkPayoutExtraId, withPayoutExtraId, payoutExtraIdKept, swapAnswerMatches, swapAnswerBelowQuote } from "./swap-extra-id.js";
 
 const RELAY_ORIGIN = "https://desktop.kachat.app";
 const RELAY_ROOT = `${RELAY_ORIGIN}/nc-proxy/`;
 const RELAY_PERMISSION = { origins: [`${RELAY_ORIGIN}/*`] };
-// ChangeNOW's agreement (K iOS SwapAgreementsView), per chatting address. Its key is the one both
-// agreements were kept under (K 5.4, 518fdc8c), so an account that agreed then isn't asked again;
-// Trestly's agreement was beside it until Trestly closed (K iOS cf8b57dd). The one before K 5.4
-// ("kachat-swap-disclaimer-agreed-v1") isn't read: the text changed.
+// Both agreements at once (K iOS 518fdc8c SwapAgreementsView), per chatting address. The one before
+// K 5.4 (ChangeNOW's alone, "kachat-swap-disclaimer-agreed-v1") isn't read: the text changed.
 const AGREEMENTS_KEY = "kachat-swap-agreements-v2";
 
-/** The agreement (iOS SwapAgreementsView): a third party K doesn't run. */
+/** The two agreements (iOS SwapAgreementsView), each its own third party K doesn't run. */
 const AGREEMENTS = Object.freeze({
   changenow: {
     title: "ChangeNOW",
@@ -81,7 +106,21 @@ const AGREEMENTS = Object.freeze({
     termsTitle: "Read ChangeNOW's Terms of Use",
     checkbox: "I understand ChangeNOW is a third party, not K, and I agree to ChangeNOW's Terms of Use.",
   },
+  trestly: {
+    title: "Trestly",
+    subtitle: "kUSDT on Kaspa",
+    text: "Swaps between KAS and kUSDT go through Trestly's pool on Kaspa. Trestly is a third party: it issues kUSDT and runs the pool, not K. Trestly's own code prices each swap and builds its transaction; K shows it to you, signs it with your address's key only after you approve, and sends it. Prices move, and the pool can be paused or limit sells. K isn't responsible for the pool, the token or a swap's outcome.",
+    termsTitle: "Read Trestly's Terms of Service",
+    checkbox: "I understand Trestly is a third party, not K, and I agree to Trestly's Terms of Service.",
+  },
 });
+/** What a KAS-for-kUSDT buy keeps back (K iOS 6b99c6dd SwapService.kasKeptForBuy), exactly as
+ *  Trestly's pool works out its own max (`maxKasIn` in kusdt-wallet.js): the KAS locked in the new
+ *  kUSDT coin (1.5 KAS) and FEE_KEEP (0.3 KAS) for the network fee. Less, and the pool refuses a
+ *  Max buy. */
+const FEE_KEPT_FOR_BUY = 30_000_000n;
+const KAS_KEPT_FOR_BUY = KUSDT_TOKEN.kasPerCoinSompi + FEE_KEPT_FOR_BUY;
+const MAX_KEEPS_NOTE = `Max keeps ${kasAmountLabel(KAS_KEPT_FOR_BUY)} back: ${kasAmountLabel(KUSDT_TOKEN.kasPerCoinSompi)} goes inside your new kUSDT coin, and up to ${kasAmountLabel(FEE_KEPT_FOR_BUY)} pays the network fee.`;
 /** "12.5" for an exact sompi amount, as typed. */
 const typedKas = (sompi) => {
   const whole = sompi / 100_000_000n;
@@ -95,11 +134,50 @@ const CHEVRON_DOWN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none
 const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M18.5 6.5V19a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6.5M8.5 6.5V4.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v2"/></svg>';
 const FLIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20V4M4 8l4-4 4 4"/><path d="M16 4v16M12 16l4 4 4-4"/></svg>';
 const CHART_PIE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.18 15.9A10 10 0 1 1 8.1 2.82"/><path d="M22 12A10 10 0 0 0 12 2v10Z"/></svg>';
+const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+const CARD = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>';
+
+/** A kUSDT swap Trestly's site asked K for (K iOS TrestlyTrade.recordSwap): into `main`'s Buy/Sell
+ *  History like one of K's own, once, its Kaspa txid its id. Used by the approval window
+ *  (approve.js), which has no Buy/Sell screen open. */
+export function recordSiteKusdtSwap(record, address, main) {
+  if (!record?.txid || record.amountIn == null || record.amountOut == null || !main) return;
+  const entry = kusdtSwapHistoryEntry({
+    txid: record.txid, bought: record.bought, confirmed: record.confirmed,
+    kasText: typedKas(BigInt(record.bought ? record.amountIn : record.amountOut)),
+    kusdtText: typedKusdt(BigInt(record.bought ? record.amountOut : record.amountIn)),
+    address,
+  });
+  if (!entry) return;
+  updateSwapHistory(main, (list) => { if (list.some((x) => x.id === record.txid)) return false; list.unshift(entry); });
+}
 
 /// Deposit QRs already drawn, by their text (K 01f71184 swapQRCache, K-Desktop 14489c5): the
 /// deposit page is drawn again with every 10 s status check, and each draw made the QR afresh, so it
 /// blinked blank until the new one was ready. Made once, then copied in.
 const swapQrCache = new Map();
+/** "10 KAS → 0.26 kUSDT" for the Sending… screen (K iOS 9e6d97bf): what is paid, and what the
+ *  quote says comes back when there is one. */
+export function kusdtSendingSummary({ amountText = "", receiveAmountText = "", buying = true } = {}) {
+  const paying = `${String(amountText).trim()} ${buying ? "KAS" : "kUSDT"}`;
+  const getting = String(receiveAmountText || "").trim();
+  return getting ? `${paying} → ${getting} ${buying ? "kUSDT" : "KAS"}` : paying;
+}
+
+/** Text the Sending… screen shows under its title (K iOS SwapSendingOverlay). */
+export const KUSDT_SENDING_NOTE = "Trestly's pool is taking your trade. Keep K open; this takes a few seconds.";
+
+/** The Sending… screen's markup: the BlockDAG, "Sending…", the summary, the note and a spinner. */
+export function kusdtSendingHtml(summary) {
+  return `<canvas class="swap-sending-dag" aria-hidden="true"></canvas>
+    <div class="swap-sending-copy">
+      <div class="swap-sending-title">Sending…</div>
+      ${summary ? `<div class="swap-sending-summary">${esc(summary)}</div>` : ""}
+      <p class="muted small">${esc(KUSDT_SENDING_NOTE)}</p>
+      <span class="spinner"></span>
+    </div>`;
+}
+
 function paintSwapQrs(root) {
   for (const qr of root.querySelectorAll("[data-swap-qr]")) {
     const text = qr.dataset.swapQr;
@@ -126,8 +204,8 @@ function paintSwapQrs(root) {
   }
 }
 
-/** Sell's address step (K 09c9e601 SwapSellFromStep): the saved list at once, the node's reused for
- *  20 s (K-Desktop 6dfa609 L12). */
+/** Sell's and Buy kUSDT's address step (K 09c9e601 SwapSellFromStep): the saved list at once, the
+ *  node's reused for 20 s (K-Desktop 6dfa609 L12). */
 const SELL_FROM_REUSE_MS = 20_000;
 
 /** A relay refusal that means "not for this caller / no key", not a ChangeNOW answer. */
@@ -145,6 +223,7 @@ const quoter = createSwapQuoter(client);
 const clientWithPayoutExtraId = (extraId) => createChangeNowClient({ fetchImpl: (url, init) => relayFetch(url, withPayoutExtraId(init, extraId)), urlFor: relayUrl });
 
 function coinIcon(coin) {
+  if (isTrestlyCoin(coin)) return `<span class="swap-coin-icon swap-coin-kusdt">${kusdtCoinIconHtml(20)}</span>`;
   if (coin.ticker === "kas") return '<img class="swap-coin-icon" src="icons/kaspa-logo.png" alt="" />';
   if (COIN_LOGOS.has(coin.ticker)) return `<img class="swap-coin-icon" src="coins/coin_${esc(coin.ticker)}.png" alt="" />`;
   return `<span class="swap-coin-icon swap-coin-text">${esc(coin.ticker.toUpperCase())}</span>`;
@@ -156,21 +235,27 @@ const shortMiddle = (v) => (String(v || "").length > 20 ? `${String(v).slice(0, 
 /** "25 USDT → 1,250.5 KAS": both amounts trimmed and grouped, never eight places of zeros (K 46bde0ad
  *  swapAmountText, audit 2026-12-01-2 L39). */
 const historyLine = (swap) => `${esc(swapAmountText(swap.fromAmount))} ${esc(displayTicker(swap.fromTicker))} → ${esc(swapAmountText(swap.toAmount))} ${esc(displayTicker(swap.toTicker))}`;
+/** How many decimals the field for `coin` takes: kUSDT 6, the rest 8. */
+const decimalsFor = (coin) => (isTrestlyCoin(coin) ? 6 : 8);
 const SWAP_FAILED = "Swap failed";
-/** The order page (You Pay / You Get): the "form" step, or the Wallet's Swap's first screen. */
+/** The steps that list your addresses: Sell's, Buy kUSDT's, and Swap's kUSDT address. (A sale in Swap
+ *  > Other Cryptos picks its address on the order, K iOS bbb15042.) */
+const SELL_FROM_STEPS = new Set(["sell", "buyKusdt", "swapKusdt"]);
+/** Which of them is Sell's list (the Chatting Address and quantum ones too). */
+const sellFromIsAnyCoin = (kind) => kind === "sell";
+/** The order page (You Pay / You Get): the "form" step, or Other Cryptos' first screen. */
 const isOrderStep = (step) => step?.kind === "form" || step?.kind === "swapOther";
-/** Every coin the Wallet's Swap can put on a side (K everyCoin(includingKaspa: true)): Kaspa, USD
- *  Coin's and Tether's networks, then the rest. */
+/** Every coin Other Cryptos can put on a side (K everyCoin(includingKaspa: true); kUSDT is its own
+ *  Swap): Kaspa, USD Coin's and Tether's networks, then the rest. */
 const sideCoins = () => [KAS, ...PINNED_GROUP_TICKERS.flatMap((t) => CURATED_COINS.filter((c) => c.ticker === t)), ...CURATED_COINS.filter((c) => !GROUPED_TICKERS[c.ticker])];
 /** The Swap that is open: a closed one lets the previewed payout go only while no other shows one. */
 let openSwap = null;
-/** Which service ran it (K b49a021d): a past kUSDT swap went through Trestly's pool on Kaspa. */
+/** Which service ran it (K b49a021d): kUSDT swaps go through Trestly's pool on Kaspa. */
 const providerName = (swap) => (swap.provider === "trestly" ? "Trestly" : "ChangeNOW");
 /** A swap that has ended one way or another: nothing more to ask ChangeNOW (K d88891ea). */
 const SWAP_END_STATES = new Set(["finished", "failed", "refunded", "expired"]);
 /** Whether the network accepted a transaction: true, false (the REST API doesn't know it) or null
- *  (no answer). A past kUSDT swap's Refresh Status asks this, never ChangeNOW (K b49a021d, K-Desktop
- *  1cbe77e). */
+ *  (no answer). A kUSDT swap's Refresh Status asks this, never ChangeNOW (K b49a021d, K-Desktop 1cbe77e). */
 async function transactionAccepted(txId) {
   const base = String(getEndpoint("kaspaApi") || "").trim().replace(/\/+$/, "");
   if (!/^https:\/\//i.test(base) || !/^[0-9a-fA-F]{64}$/.test(String(txId || ""))) return null;
@@ -188,41 +273,47 @@ async function transactionAccepted(txId) {
   }
 }
 
-/** The Wallet's Swap (K 5d9bb760 "swapOther"): ChangeNOW's order, Kaspa bought to start with.
- *  `onClose()`: once the person closes it. */
+/** The Wallet's Swap (K 5d9bb760 SwapStartSheet): "What do you want to swap?", then the chosen swap in
+ *  the same panel. `onClose()`: once the person closes it. */
 export function showSwapStart({ onClose = null } = {}) {
-  return showSwap({ start: "swapOther", onClose });
+  return showSwap({ start: "swap", onClose });
 }
 
-/** Opens Swap or Buy/Sell at `start` (K SwapView Start): "swapOther" (the Wallet's Swap, above),
- *  "buy", "sell" (its address first, K 09c9e601) or "history". `coin` ("ticker:network") goes to
- *  buying Kaspa with it. `deposit`: a ChangeNOW order's id, opened on its deposit screen (back from
- *  Send KAS from K). `onClose()`: once the person closes it, not when a lock or an account switch
- *  takes it away. */
-export async function showSwap({ start = "buy", coin = null, deposit = null, onClose = null } = {}) {
+/** Opens Swap or Buy/Sell at `start` (K SwapView Start): "swap" (the Wallet's Swap, above), "swapKusdt"
+ *  / "swapOther" (straight to either), "buy", "sell" (its address first, K 09c9e601),
+ *  "buyKusdt" (Buy kUSDT's address step, paying with Kaspa), "buyKusdtHow" (the Buy sheet's Buy
+ *  kUSDT: Kaspa or a debit card where the card is offered, else the address step, K 7dcef32f) or
+ *  "history". `coin` "kusdt" (Send kUSDT's "Swap for kUSDT", `buying`: KAS under You Pay) is Buy
+ *  kUSDT, its address first (K-Desktop 6dfa609 selectSwapCoin: the order has no Swap From row any
+ *  more); another coin ("ticker:network") goes to buying Kaspa with it. `deposit`: a ChangeNOW
+ *  order's id, opened on its deposit screen (back from Send KAS from K). `onClose()`: once the person
+ *  closes it, not when a lock or an account switch takes it away. */
+export async function showSwap({ start = "buy", coin = null, buying = false, deposit = null, onClose = null } = {}) {
   const accountId = (await vault.readAccounts()).activeAccountId;
   const main = (await wallet.cachedAddresses(accountId))?.main || "";
   const scoped = (key) => `${key}:${String(main).toLowerCase()}`;
   const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(scoped(key)) ?? "null") ?? fallback; } catch { return fallback; } };
   const write = (key, value) => { try { localStorage.setItem(scoped(key), JSON.stringify(value)); } catch { /* storage blocked */ } };
 
-  const picked = coinByKey(coin);
+  const picked = coin === "kusdt" ? KUSDT_COIN : coinByKey(coin);
   const state = {
     availability: "checking", // checking | on | off | permission
     agreed: read(AGREEMENTS_KEY, false) === true,
-    checks: { changenow: false },
+    checks: { changenow: false, trestly: false },
     // Where the screen is (K SwapView Start + its path): the start, then the steps after it,
-    // { kind: "sellCoin" | "destination" | "form" | "deposit" | "complete", id? }.
-    flowStart: ["swapOther", "buy", "sell", "history"].includes(start) ? start : "buy",
+    // { kind: "buyKusdtHow" | "buyKusdt" | "sellCoin" | "destination" | "form" | "deposit" | "complete" | "kusdtDone", id?, message? }.
+    flowStart: ["swap", "swapKusdt", "swapOther", "buy", "sell", "buyKusdt", "buyKusdtHow", "history"].includes(start) ? start : "buy",
     flowPath: [],
-    // the Wallet's Swap (K 5d9bb760 SwapMode "other": a coin on either side), or null (Buy and Sell)
+    // the Wallet's Swap (K 5d9bb760 SwapMode): "kusdt" (Trestly, on one address), "other" (ChangeNOW, a
+    // coin on either side), or null (the starts from before)
     mode: null,
     selecting: false,         // Buy/Sell History's Select
     selected: new Set(),
     coinQuery: "",            // the coin step's search
     coinExpanded: new Set(),  // the folded tickers opened there
     destination: "fresh",     // the "where" step: "fresh" | "chosen"
-    kasIsSendSide: false,
+    kusdtDestinations: null,  // that step's kUSDT addresses, once read
+    kasIsSendSide: buying === true,
     otherCoin: picked || USDC_POLYGON,
     amountText: "", receiveAmountText: "", editedSide: "send",
     payoutText: "",
@@ -232,21 +323,32 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     payoutError: "",          // none could be checked: K's words, shown on the "where" step
     estimate: { status: "idle" },
     create: { status: "idle", result: null, message: "" }, // idle | creating | success | failed (message: why)
-    saleFrom: null,           // { label, address, spendingIndex }: the address a sale goes from (Sell: the Chatting Address unless picked)
-    // Sell's address step: { chatting, entries, spent, live, at, loading }
+    kusdtFrom: null,          // { label, address, spendingIndex }: the Chatting Address unless picked
+    // kusdtFrom was tapped on an address step, not set as its default (K pickedByPerson, K-Desktop
+    // caf31b5 #1): only then does Buy kUSDT keep the Chatting Address over another that can pay
+    kusdtFromPickedByPerson: false,
+    // Sell's and Buy kUSDT's address step: { chatting, entries, spent, live, at, loading }
     sellFrom: null,
-    saleFromKas: null,        // { address, sompi }: the sale's address's KAS
-    // the Wallet's Swap selling Kaspa (K iOS bbb15042, K-Desktop 909f153): From is picked on the
-    // order, one of K's addresses (saleFrom) or another wallet - nothing to start with
+    kusdtQuote: null,         // { quote, amountIn, buying, address }: what the order approves
+    kusdtFromKas: null,       // { address, sompi }: the picked address's KAS (K iOS 6b99c6dd; a ChangeNOW sale's too)
+    // Swap > Other Cryptos selling Kaspa (K iOS bbb15042, K-Desktop 909f153): From is picked on the
+    // order, one of K's addresses (kusdtFrom) or another wallet - nothing to start with
     saleFromAnotherWallet: false,
     saleMax: null,            // { address, sompi }: what one transaction can send from there after its fee
     history: readSwapHistory(main),
     heldKeys: null,           // what the portfolios hold now (their rows' sourceTxIds), once read
   };
-  if (picked) {
+  // the Buy sheet's Buy kUSDT: the choice where the card is offered, else the address step (K 7dcef32f)
+  if (state.flowStart === "buyKusdtHow") state.flowStart = buyKusdtFirstStep(cardBuyOffered());
+  if (picked && isTrestlyCoin(picked)) {
+    // Buy kUSDT, its address first (K-Desktop 6dfa609 selectSwapCoin); `buying` is that side
+    state.flowStart = "buyKusdt";
+  } else if (picked) {
     state.flowStart = "buy";
     state.flowPath = [{ kind: "destination" }];
   }
+  // Buy kUSDT: the pair set up on its address step (K preparePair onAppear)
+  if (state.flowStart === "buyKusdt" || state.flowStart === "buyKusdtHow") { state.kasIsSendSide = true; state.otherCoin = KUSDT_COIN; }
   if (deposit && state.history.some((x) => x.id === deposit)) {
     state.flowStart = "history";
     const finished = String(state.history.find((x) => x.id === deposit).status || "").toLowerCase() === "finished";
@@ -258,26 +360,54 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     changingHistory = true;
     try { state.history = updateSwapHistory(main, change); } finally { changingHistory = false; }
   };
+  /** A kUSDT swap goes into Buy/Sell History with the ChangeNOW ones (K b49a021d recordKusdtSwap):
+   *  its Kaspa txid is its id, the address it traded from, Finished or Sending. */
+  const recordKusdtSwap = (record, address) => {
+    if (!record?.txid || record.amountIn == null || record.amountOut == null) return;
+    const entry = kusdtSwapHistoryEntry({
+      txid: record.txid, bought: record.bought, confirmed: record.confirmed,
+      kasText: typedKas(BigInt(record.bought ? record.amountIn : record.amountOut)),
+      kusdtText: typedKusdt(BigInt(record.bought ? record.amountOut : record.amountIn)),
+      address,
+    });
+    if (!entry) return;
+    changeHistory((list) => { if (list.some((s) => s.id === record.txid)) return false; list.unshift(entry); });
+  };
   const fromCoin = () => (state.kasIsSendSide ? KAS : state.otherCoin);
   const toCoin = () => (state.kasIsSendSide ? state.otherCoin : KAS);
   const payoutAddress = () => state.payoutOverride?.address || state.nextPayout?.address || "";
-  /** The Wallet's Swap selling Kaspa: its From is asked on the order (K iOS bbb15042). */
-  const asksSaleSource = () => state.mode === "other" && state.kasIsSendSide;
-  const hasSaleSource = () => state.saleFromAnotherWallet || Boolean(state.saleFrom);
-  /** The address a sale goes from: the Chatting Address unless another was picked. The Wallet's Swap
-   *  has none until its From is picked. */
-  const saleTarget = () => state.saleFrom || (asksSaleSource() ? null : main ? { label: "Chatting Address", address: main, spendingIndex: null } : null);
-  /** The picked address, the Chatting Address too once picked; none picked falls back to it in
-   *  saleTarget() (K-Desktop 6dfa609). */
-  const setSaleFrom = (target) => {
-    state.saleFrom = !target ? null : { label: target.label, address: target.address, spendingIndex: target.spendingIndex ?? null };
+  const isKusdt = () => isTrestlyCoin(state.otherCoin);
+  /** Swap > Other Cryptos selling Kaspa: its From is asked on the order (K iOS bbb15042). */
+  const asksSaleSource = () => state.mode === "other" && state.kasIsSendSide && !isKusdt();
+  const hasSaleSource = () => state.saleFromAnotherWallet || Boolean(state.kusdtFrom);
+  /** The kUSDT swap's address (iOS TrestlyTarget): the Chatting Address unless another was picked. A
+   *  sale in Swap > Other Cryptos has none until its From is picked. */
+  const kusdtTarget = () => state.kusdtFrom || (asksSaleSource() ? null : main ? { label: "Chatting Address", address: main, spendingIndex: null } : null);
+  /** The picked address, the Chatting Address too once picked (K efebfbf2); none picked falls back
+   *  to it in kusdtTarget() (K-Desktop 6dfa609 setKusdtFrom). */
+  const setKusdtFrom = (target) => {
+    state.kusdtFrom = !target ? null : { label: target.label, address: target.address, spendingIndex: target.spendingIndex ?? null };
+    if (!target) state.kusdtFromPickedByPerson = false;
+    state.kusdtQuote = null;
+  };
+  /** kUSDT's balances for the signed-in account: { known } once looked up (K holdingsKnown),
+   *  { failed } when the last lookup failed (K lastError). */
+  const kusdtHoldingsState = () => {
+    try { const w = kusdt(); return { known: Boolean(w.lastRefreshed), failed: Boolean(w.error) }; } catch { return { known: false, failed: false }; }
+  };
+  /** Buying Kaspa with kUSDT from an address holding none, once that's known (K 4ada9c85). */
+  const lacksKusdtNow = () => {
+    if (!isKusdt() || state.kasIsSendSide) return false;
+    let units = 0n;
+    try { units = kusdtUnitsAt(kusdtTarget()?.address); } catch { units = 0n; }
+    return lacksKusdtToPay({ kusdt: true, kasIsSendSide: state.kasIsSendSide, holdingsKnown: kusdtHoldingsState().known, units });
   };
   /** The Fresh Address preview (K refreshToAddress): checked on chain and held while Buy/Sell shows
    *  it (wallet.js nextSwapPayoutAddress); none could be checked: K's words instead, and no swap
    *  pays an address that wasn't shown. */
   const loadNextPayout = async () => {
     try {
-      state.nextPayout = await wallet.nextSwapPayoutAddress();
+      state.nextPayout = await wallet.nextSwapPayoutAddress({ skip: kusdtListedIndices() });
       state.payoutError = "";
     } catch (error) {
       state.nextPayout = null;
@@ -290,9 +420,9 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   const releasePayoutHold = () => { try { wallet.releaseFreshSlot(wallet.FRESH_SLOT_PURPOSE.swapPayout, accountId); } catch { /* nothing held */ } };
   let handle = null;
   let ended = false;
-  /** Swap is closed. What was still under way then (a ChangeNOW exchange being made) only files what
-   *  came of it - Buy/Sell History, the bell; it never touches the Swap opened since, which has its
-   *  own state (K 46bde0ad changeNowSession). */
+  /** Swap is closed. What was still under way then (a ChangeNOW exchange being made, a kUSDT trade)
+   *  only files what came of it - Buy/Sell History, the bell; it never touches the Swap opened since,
+   *  which has its own state (K 46bde0ad changeNowSession, 5d9bb760 kusdtSession). */
   const gone = () => ended || !handle?.isOpen();
   let estimateTimer = null;
   let estimateToken = 0;
@@ -325,6 +455,8 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   const reschedule = () => {
     clearTimeout(estimateTimer);
     const token = ++estimateToken;
+    state.kusdtQuote = null;
+    if (isKusdt()) { rescheduleKusdt(token); return; }
     // cleaned as every amount field is: "1,5" is 1.5, never 15 (K audit 2026-11-24 #3)
     const typed = cleanSwapAmount(state.editedSide === "send" ? state.amountText : state.receiveAmountText);
     if (!(Number(typed) > 0)) { state.estimate = { status: "idle" }; paintForm(); return; }
@@ -352,31 +484,47 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       paintForm();
     }, 500);
   };
-  // --- a sale's Available and Max (K iOS 6b99c6dd, bbb15042) ---
-  /** The sale's address's KAS, or null until read. */
-  const saleFromKasSompi = () => (state.saleFromKas && state.saleFromKas.address === saleTarget()?.address ? state.saleFromKas.sompi : null);
+  // --- Available and Max on a kUSDT swap (K iOS 6b99c6dd): a kUSDT swap spends what K holds ---
+  /** The Swap From address's kUSDT, in units. */
+  const kusdtFromUnits = () => kusdtUnitsAt(kusdtTarget()?.address);
+  /** The Swap From address's KAS, or null until read. */
+  const kusdtFromKasSompi = () => (state.kusdtFromKas && state.kusdtFromKas.address === kusdtTarget()?.address ? state.kusdtFromKas.sompi : null);
+  /** The most "You Send" can be: the address's kUSDT on a sell, its KAS less what a buy keeps back.
+   *  null when it isn't known (or this isn't a kUSDT swap). */
+  const kusdtMaxSend = () => {
+    if (!isKusdt()) return null;
+    if (!state.kasIsSendSide) return kusdtFromUnits();
+    const kas = kusdtFromKasSompi();
+    if (kas == null) return null;
+    return kas > KAS_KEPT_FOR_BUY ? kas - KAS_KEPT_FOR_BUY : 0n;
+  };
   /** A sale's Max: what its From address can send in one transaction after the fee, or null until read. */
-  const saleMaxSompi = () => (state.saleMax && state.saleMax.address === saleTarget()?.address ? state.saleMax.sompi : null);
+  const saleMaxSompi = () => (state.saleMax && state.saleMax.address === kusdtTarget()?.address ? state.saleMax.sompi : null);
   /** More typed than the sale's From address can send (K bbb15042 saleIsShort). */
   const saleShortNow = () => {
-    if (!asksSaleSource() || state.saleFromAnotherWallet || !state.saleFrom) return false;
-    return saleIsShort({ typedSompi: sompiFromUserText(cleanSwapAmount(state.amountText)), maxSompi: saleMaxSompi(), heldSompi: saleFromKasSompi() });
+    if (!asksSaleSource() || state.saleFromAnotherWallet || !state.kusdtFrom) return false;
+    return saleIsShort({ typedSompi: sompiFromUserText(cleanSwapAmount(state.amountText)), maxSompi: saleMaxSompi(), heldSompi: kusdtFromKasSompi() });
   };
-  /** "Available" beside You Send on the Wallet's Swap's sale: its From address's KAS. */
-  const saleAvailableText = () => {
-    if (!asksSaleSource()) return null;
-    const kas = state.saleFrom ? saleFromKasSompi() : null;
-    return kas == null ? null : kasAmountLabel(kas);
+  /** "Available" beside You Send: KAS on a buy, kUSDT on a sell; a sale's From address's KAS. */
+  const kusdtAvailableText = () => {
+    if (asksSaleSource()) { const kas = state.kusdtFrom ? kusdtFromKasSompi() : null; return kas == null ? null : kasAmountLabel(kas); }
+    if (!isKusdt()) return null;
+    if (state.kasIsSendSide) { const kas = kusdtFromKasSompi(); return kas == null ? null : kasAmountLabel(kas); }
+    return formatKusdt(kusdtFromUnits());
   };
-  /** Reads a sale's address's KAS: what it can spend now (K-Desktop d115548: covenant-bound, held and
-   *  just-spent coins can't go), checked against the sale (K-Desktop 6dfa609 L5). */
-  const refreshSaleBalances = async () => {
-    const address = state.kasIsSendSide ? saleTarget()?.address : null;
+  /** Reads the picked address's KAS: what it can spend now (K-Desktop d115548: covenant-bound,
+   *  held and just-spent coins can't go; kUSDT coins live at the token's own script address). A
+   *  Kaspa sale through ChangeNOW too, its KAS only: what the address holds is checked against the
+   *  sale (K-Desktop 6dfa609 L5). */
+  const refreshKusdtBalances = async () => {
+    const address = isKusdt() || state.kasIsSendSide ? kusdtTarget()?.address : null;
     if (!address) return;
+    // the kUSDT side: what Manage kUSDT knows, looked up again when it's old
+    if (isKusdt()) kusdtHoldingsFresh().then(() => paintForm()).catch(() => {});
     let sompi = null;
     try { sompi = await wallet.spendableSompiAt(address); } catch { sompi = null; }
-    if (sompi == null || saleTarget()?.address !== address) return;
-    state.saleFromKas = { address, sompi };
+    if (sompi == null || kusdtTarget()?.address !== address) return;
+    state.kusdtFromKas = { address, sompi };
     paintForm();
     // a sale's Max: what one transaction can send from there after its fee (K bbb15042 readSaleMax).
     // Any address prices the same, so its own stands in for ChangeNOW's, not known until the exchange.
@@ -395,7 +543,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
         });
       } catch { max = null; }
     }
-    if (saleTarget()?.address !== address) return;
+    if (kusdtTarget()?.address !== address) return;
     state.saleMax = { address, sompi: max };
     paintForm();
   };
@@ -403,23 +551,57 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   const setSaleSource = (target) => {
     clearSwapFailure();
     state.saleFromAnotherWallet = !target;
-    setSaleFrom(target);
-    refreshSaleBalances();
+    setKusdtFrom(target);
+    if (target) state.kusdtFromPickedByPerson = true;
+    refreshKusdtBalances();
     paintForm();
   };
   /** Max: "You Send" becomes all that can go. */
   const setMaxAmount = () => {
-    // a sale's: what its From address can send after the network fee (K bbb15042)
-    const max = asksSaleSource() ? saleMaxSompi() : null;
+    // or a sale's: what its From address can send after the network fee (K bbb15042)
+    const max = isKusdt() ? kusdtMaxSend() : asksSaleSource() ? saleMaxSompi() : null;
     if (max == null || max <= 0n) return;
-    state.amountText = typedKas(max);
+    state.amountText = state.kasIsSendSide ? typedKas(max) : typedKusdt(max);
     state.editedSide = "send";
     reschedule();
   };
 
-  /** The other coin (iOS SwapService.otherCoin's didSet): a created exchange and a typed tag go. */
+  /** kUSDT (iOS rescheduleKusdtEstimate): Trestly's `prepare` for what was typed (nothing signed, no
+   *  key), with no minimum, so the pool's own quote lands in "You Get". A paused pool or its circuit
+   *  breaker says so instead. */
+  const rescheduleKusdt = (token) => {
+    // an amount typed for KAS (8 decimals) that is now kUSDT is cut to its 6 rather than left with no
+    // quote (K 5d9bb760 SwapService.capped, audit 2026-12-01 L8)
+    state.amountText = cleanSwapAmount(state.amountText, decimalsFor(fromCoin()));
+    const buying = state.kasIsSendSide;
+    const amountIn = kusdtSwapAmountIn(state.amountText, { buying });
+    const target = kusdtTarget();
+    state.receiveAmountText = "";
+    if (amountIn == null || !target) { state.estimate = { status: "idle" }; paintForm(); return; }
+    paintForm();
+    estimateTimer = setTimeout(async () => {
+      if (token !== estimateToken) return;
+      state.estimate = { status: "loading" };
+      paintForm();
+      try {
+        const quote = await quoteKusdtSwap(swapTrade(), { buying, amountIn, target });
+        if (token !== estimateToken) return;
+        state.kusdtQuote = { quote, amountIn, buying, address: target.address };
+        state.receiveAmountText = kusdtQuoteText(quote, { buying });
+        state.estimate = { status: "success", rateText: kusdtRateText({ buying, amountIn, quote, kusdtLabel: KUSDT_COIN.displayName }) };
+      } catch (error) {
+        if (token !== estimateToken) return;
+        state.estimate = { status: "failed", message: String(error?.message || "Unavailable") };
+      }
+      paintForm();
+    }, 500);
+  };
+  /** The other coin (iOS SwapService.otherCoin's didSet): a created exchange and a typed tag go, and
+   *  Trestly's pool quotes from what you send, so a typed "You Get" moves to "You Send"; a figure
+   *  typed in one coin's units isn't the other's. */
   const setOtherCoin = (picked) => {
     if (!picked) return;
+    const was = isKusdt();
     if (!sameCoin(picked, state.otherCoin)) {
       clearCreated();
       state.payoutExtraText = "";
@@ -428,9 +610,11 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       if (picked.network !== state.otherCoin.network) state.payoutText = "";
     }
     state.otherCoin = picked;
+    if (isKusdt() !== was) { state.amountText = ""; state.receiveAmountText = ""; state.editedSide = "send"; }
+    else if (isKusdt() && state.editedSide === "get") { state.amountText = ""; state.editedSide = "send"; }
     clearQuoted();
     reschedule();
-    refreshSaleBalances();
+    refreshKusdtBalances();
   };
   /** The created exchange's deposit card goes once the coin or direction changes: it belongs to
    *  the exchange made (K iOS clearCreatedSwap, audit 2026-11-24 #2). */
@@ -451,13 +635,17 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     state.kasIsSendSide = !state.kasIsSendSide;
     clearCreated();
     clearQuoted();
+    // kUSDT quotes from what is sent, in that coin's units: the figure typed for the other coin goes
+    if (isKusdt()) { state.amountText = ""; state.receiveAmountText = ""; state.editedSide = "send"; }
+    state.kusdtQuote = null;
     reschedule();
-    refreshSaleBalances();
+    refreshKusdtBalances();
   };
 
   // --- create / status (iOS executeSwap, refreshSwapStatusAsync) ---
   const execute = async () => {
     if (creating()) return;
+    if (isKusdt()) { executeKusdt(); return; }
     const amountStr = cleanSwapAmount(state.amountText);
     if (!(Number(amountStr) > 0)) return;
     // only an amount that was quoted (audit 2026-12-05 S3): its quote is kept to check ChangeNOW's
@@ -472,11 +660,11 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     // when it's a regular one of this account, else to the Chatting Address (K-Desktop 6dfa609 L6,
     // 53c3faa). Paid from another wallet there's no send, and a refund goes to the Chatting Address
     // (K iOS bbb15042).
-    const soldFrom = from.ticker === "kas" && !(asksSaleSource() && state.saleFromAnotherWallet) ? saleTarget() : null;
+    const soldFrom = from.ticker === "kas" && !(asksSaleSource() && state.saleFromAnotherWallet) ? kusdtTarget() : null;
     if (asksSaleSource() && (!hasSaleSource() || saleShortNow())) return;
     // what the From address can send (what it holds while that isn't known), to check ChangeNOW's
     // figure against (audit 2026-12-05 S1)
-    const soldFromMax = soldFrom && asksSaleSource() ? saleMaxSompi() ?? saleFromKasSompi() : null;
+    const soldFromMax = soldFrom && asksSaleSource() ? saleMaxSompi() ?? kusdtFromKasSompi() : null;
     const payoutText = state.payoutText.trim();
     if (to.ticker !== "kas" && !payoutText) { failSwap(`Enter an address to receive the ${to.displayName}`); return; }
     const payoutExtra = checkPayoutExtraId(to, state.payoutExtraText);
@@ -501,7 +689,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
           } else {
             const previewed = String(state.nextPayout?.address || "").trim();
             if (!previewed) throw new Error(SWAP_GUARD_TEXT.payoutUnset);
-            const reserved = await wallet.reserveSwapPayoutAddress(state.nextPayout);
+            const reserved = await wallet.reserveSwapPayoutAddress(state.nextPayout, { skip: kusdtListedIndices() });
             if (!reserved?.address || reserved.address.toLowerCase() !== previewed.toLowerCase()) throw new Error(SWAP_GUARD_TEXT.payoutUnset);
             address = reserved.address;
             // a fresh address the Kaspa lands on: the bell starts it at 0, so the payout rings even
@@ -603,8 +791,146 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     if (!(least > 0)) return null;
     return `Send at least ${least.toLocaleString("en-US", { maximumFractionDigits: 8 })} ${coin?.ticker === "kas" ? "KAS" : coin?.displayName || ""}.`.replace(" .", ".");
   };
+  /** kUSDT (iOS SwapService.executeKusdtSwap): Trestly's code prepares the swap with a minimum 1%
+   *  under the quote, the approval sheet shows it, and only on Approve is it signed with the
+   *  address's key and sent. */
+  const executeKusdt = async () => {
+    const buying = state.kasIsSendSide;
+    const amountIn = kusdtSwapAmountIn(state.amountText, { buying });
+    const target = kusdtTarget();
+    const q = state.kusdtQuote;
+    if (amountIn == null || !target || !q || q.amountIn !== amountIn || q.buying !== buying || q.address !== target.address) return;
+    const owner = main;
+    state.create = { status: "creating", result: null, message: "" };
+    paintForm();
+    // what the Sending… screen says is traded, taken now (K iOS 9e6d97bf kusdtExecutingSummary)
+    const sendingSummary = kusdtSendingSummary({ amountText: state.amountText, receiveAmountText: state.receiveAmountText, buying });
+    try {
+      const done = await runKusdtSwap({
+        params: { side: buying ? "buy" : "sell", amountIn: String(amountIn), minOut: String(minimumOut(q.quote)) },
+        target,
+        // Approved: "Sending…" covers Swap until the pool answers (K iOS 9e6d97bf, owner
+        // 2026-11-30: a few seconds of nothing read as a dead tap); off for a requote's approval.
+        askApproval: async (request) => {
+          hideKusdtSending();
+          const approved = await askApproval(request);
+          if (approved === true) showKusdtSending(sendingSummary);
+          return approved;
+        },
+        isClosed: () => !handle?.isOpen(),
+      });
+      const record = kusdtSwapRecord(done);
+      noteKusdtSwap({ record, target, owner });
+      // and in Buy/Sell History, with the ChangeNOW orders (K b49a021d)
+      try { recordKusdtSwap(record, target.address); } catch { /* the history's own problem */ }
+      // The address's KAS and kUSDT moved: read again after each of the wallet's lookups, which
+      // follow the trade until its coins show (K 961fc05a TokenWallet.followTrade, K-Desktop
+      // 9c30208); a trade with no txid gets one look.
+      const txid = typeof done?.result?.txid === "string" ? done.result.txid : null;
+      if (txid) kusdt().followTrade(txid, { onLook: () => { if (handle?.isOpen()) refreshKusdtBalances(); } });
+      else setTimeout(() => { if (handle?.isOpen()) refreshKusdtBalances(); }, 4500);
+      // closed meanwhile: the trade is filed (history, bell), and nothing more is shown
+      if (gone()) return;
+      state.amountText = ""; state.receiveAmountText = ""; state.kusdtQuote = null;
+      state.estimate = { status: "idle" };
+      state.create = { status: "idle", result: null, message: "" };
+      // its own screen (K SwapSentScreen), from the order page
+      if (currentStep().kind === "form") { state.flowPath.push({ kind: "kusdtDone", message: record?.text || "Swap sent" }); paint(); return; }
+      toast(record?.text || "Swap sent");
+    } catch (error) {
+      // A trade that may have gone out goes in the bell, whether or not Swap is still open (K 46bde0ad
+      // TrestlyTrade.recordMaybeSent, audits 2026-12-01-2 M3 and 2026-12-01-3 W4)
+      if (error?.maybeSent === true) {
+        try { noteMaybeSentSwap({ owner, summary: sendingSummary, message: String(error?.message || "") }); } catch { /* the bell's own problem */ }
+      }
+      if (error?.code === TRADE_CODE.rejected) state.create = { status: "idle", result: null, message: "" };
+      // said in red on the order, over its Swap (K 46bde0ad SwapFailureNote)
+      else state.create = { status: "failed", result: null, message: String(error?.message || SWAP_FAILED) };
+    } finally {
+      // Order Sent (pushed above) or the order again with the error shows from under it
+      hideKusdtSending();
+    }
+    paintForm();
+  };
+
+  // --- Sending… (K iOS 9e6d97bf SwapSendingOverlay) ---
+  // An approved kUSDT trade on its way to Trestly's pool: Send's BlockDAG and "Sending…" over the
+  // whole panel, its bar too, so nothing under it can be clicked twice. The DAG runs only while it
+  // shows.
+  let sending = null; // { el, dag }
+  function showKusdtSending(summary) {
+    hideKusdtSending();
+    if (!handle?.isOpen()) return;
+    const el = document.createElement("div");
+    el.className = "swap-sending";
+    el.setAttribute("role", "alertdialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Sending");
+    el.innerHTML = kusdtSendingHtml(summary);
+    handle.panel.appendChild(el);
+    const dag = blockDagAnimation(el.querySelector("canvas"));
+    dag.setHighlight(true);
+    dag.start();
+    sending = { el, dag };
+  }
+  function hideKusdtSending() {
+    if (!sending) return;
+    sending.dag.stop();
+    sending.el.remove();
+    sending = null;
+  }
+
+  // --- The approval (K iOS TrestlyApprovalSheet, `native`) ---
+  let approval = null; // { resolve, timer, sheet }
+  /** Answers the open approval once; later calls do nothing. */
+  const answerApproval = (approved) => {
+    const open = approval;
+    if (!open) return;
+    approval = null;
+    clearTimeout(open.timer);
+    if (open.sheet.isOpen()) open.sheet.close();
+    open.resolve(approved === true);
+  };
+  /** Shows the approval and waits for Approve (true) or Decline; closing the sheet declines. Approve
+   *  wakes a moment after the sheet appears, so a click meant for the screen behind can't land on
+   *  it, and never for a trade the pool would refuse (`blocked`). */
+  const askApproval = (request) => {
+    answerApproval(false);
+    // a trade whose Swap closed is declined at once, never shown (K 5d9bb760 askKusdt, audit 2026-12-01 M4)
+    if (gone()) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const p = request?.prepared || {};
+      const line = ({ label, value, bold }) => `<div class="sk-from-row"><span class="muted small">${esc(label)}</span><span class="small ${bold ? "strong" : ""}">${esc(value)}</span></div>`;
+      const feeUnits = tradeUnits(p.feeAbout);
+      const fee = feeUnits == null ? "--" : kasAmountLabel(feeUnits);
+      const sheet = openPanel({
+        title: "Approve", leading: "Decline", full: true, stack: true,
+        onClose: () => answerApproval(false),
+        body: `<div class="swap-approval">
+          <div class="swap-approval-head">${kusdtCoinIconHtml(36)}<span class="tx-meta"><span class="muted tiny">Through Trestly's pool</span><span class="strong">${p.side === "buy" ? "Buy kUSDT" : "Sell kUSDT"}</span></span></div>
+          ${request?.seen ? `<p class="small kl-orange">${esc(APPROVAL_TEXT.requote)}</p>` : ""}
+          <div class="sk-card swap-approval-card">
+            ${approvalRows(request).map(line).join("")}
+            <hr />
+            ${line({ label: "From", value: request?.from || "" })}
+            ${line({ label: "Network Fee", value: `about ${fee}` })}
+          </div>
+          ${approvalWarnings(p).map((w) => `<p class="small kl-orange">${esc(w)}</p>`).join("")}
+          <p class="muted tiny">${esc(APPROVAL_TEXT.note)}</p>
+          <p class="muted tiny">${esc(APPROVAL_TEXT.nodes)}</p>
+          <button class="big" data-swap-approve disabled>Approve</button>
+        </div>`,
+      });
+      const open = { resolve, timer: null, sheet };
+      approval = open;
+      const button = sheet.panel.querySelector("[data-swap-approve]");
+      button.onclick = () => { if (!button.disabled && approval === open && !approvalBlocked(p)) answerApproval(true); };
+      open.timer = setTimeout(() => { if (approval === open && !approvalBlocked(p)) button.disabled = false; }, APPROVE_ARM_MS);
+    });
+  };
+
   const refreshStatus = async (id) => {
-    // a past kUSDT swap asks the network whether its transaction was accepted (K b49a021d)
+    // a kUSDT swap asks the network whether its transaction was accepted (K b49a021d)
     const trestly = state.history.find((s) => s.id === id && s.provider === "trestly");
     if (trestly) {
       const accepted = await transactionAccepted(id);
@@ -628,8 +954,9 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   };
 
   // --- rendering ---
-  /** One side of the order. The coin was picked on its own step (K 824a30bb), except on the Wallet's
-   *  Swap, whose coin is picked on either side here (`side` "pay" | "get", K 5d9bb760 onCoinTap). */
+  /** A card that isn't `editable` shows the quote (kUSDT's You Get: the pool quotes from what you
+   *  send). The coin was picked on its own step (K 824a30bb), except on Swap > Other Cryptos, whose
+   *  coin is picked on either side here (`side` "pay" | "get", K 5d9bb760 onCoinTap). */
   const amountCard = ({ label, coin, value, field, quoting, editable = true, available = null, max = false, side = null, extra = "", locked = false }) => `
     <div class="sk-card swap-card">
       <div class="swap-card-head"><span class="sk-label">${esc(label)}</span>${available ? `<span class="muted tiny swap-available">Available: ${esc(available)}</span>` : ""}</div>
@@ -645,7 +972,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   /** A sale's From row, under the Kaspa being paid (K iOS bbb15042 saleSourceRow): the address picked,
    *  or another wallet. A click picks. */
   const saleSourceRowHtml = (busy) => {
-    const f = state.saleFrom;
+    const f = state.kusdtFrom;
     const value = state.saleFromAnotherWallet ? `<span class="strong small">${esc(SELL_FROM_TEXT.anotherWallet)}</span>`
       : f ? `<span class="strong small ellipsis">${esc(f.label)}</span><span class="mono tiny muted">${esc(shortMiddle(f.address))}</span>`
         : `<span class="strong small accent">${esc(SELL_FROM_TEXT.choose)}</span>`;
@@ -654,11 +981,11 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   /** What From means for this sale: the address can't send it, or where a refund goes when the Kaspa
    *  comes from outside K. */
   const saleSourceNoteHtml = () => {
-    if (saleShortNow()) return `<p class="swap-max-note swap-shortfall">${esc(saleMostText(state.saleFrom.label, saleMaxSompi() ?? saleFromKasSompi() ?? 0n))}</p>`;
+    if (saleShortNow()) return `<p class="swap-max-note swap-shortfall">${esc(saleMostText(state.kusdtFrom.label, saleMaxSompi() ?? kusdtFromKasSompi() ?? 0n))}</p>`;
     return state.saleFromAnotherWallet ? `<p class="muted tiny swap-max-note">${esc(SELL_FROM_TEXT.anotherWalletNote)}</p>` : "";
   };
   const rateText = () => (state.estimate.status === "success"
-    ? rateLine({ fromAmount: state.estimate.fromAmount, toAmount: state.estimate.toAmount, fromLabel: state.kasIsSendSide ? "KAS" : state.otherCoin.displayName, toLabel: state.kasIsSendSide ? state.otherCoin.displayName : "KAS" })
+    ? state.estimate.rateText || rateLine({ fromAmount: state.estimate.fromAmount, toAmount: state.estimate.toAmount, fromLabel: state.kasIsSendSide ? "KAS" : state.otherCoin.displayName, toLabel: state.kasIsSendSide ? state.otherCoin.displayName : "KAS" })
     : state.estimate.status === "failed" ? (state.estimate.message || "Unavailable") : "N/A");
   /** A deposit's tag / memo, where it can't be missed: without it the deposit can't be credited. */
   const payinExtraHtml = (name, value) => (value ? `
@@ -666,37 +993,47 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       <button class="mono small strong swap-mono" data-swap-copy-extra="${esc(value)}" data-swap-extra-name="${esc(name)}">${esc(value)}</button>
       <span class="muted tiny">ChangeNOW's deposit address is shared. Send without this ${esc(name)} and the deposit can't be credited to your swap.</span>` : "");
   /** The order (K 824a30bb): You Pay / You Get, the payout when selling, the rate, then Buy Kaspa /
-   *  Sell Kaspa (Swap on the Wallet's Swap). A sale's address was picked first (K 09c9e601), or on
-   *  the Wallet's Swap is its From row here (K bbb15042). A red note where the picked address can't
-   *  cover it (K-Desktop 6dfa609 L5). */
+   *  Sell Kaspa. The address a sale (or a kUSDT purchase) goes from was picked first (K 09c9e601):
+   *  no Swap From row. A red note where the picked address can't cover it (K-Desktop 6dfa609 L5), or
+   *  buying Kaspa with kUSDT and none held: Buy Kaspa off, Buy kUSDT offered (K 4ada9c85). */
   const formHtml = () => {
     const busy = creating();
     const loading = state.estimate.status === "loading";
+    const kusdt = isKusdt();
     const other = state.mode === "other";
+    const lacksKusdt = lacksKusdtNow();
     // a sale for another coin needs where that coin goes before anything moves on (K 46bde0ad
     // hasPayoutAddress, audit 2026-12-01-2 M1)
-    const hasPayout = toCoin().ticker === "kas" || Boolean(state.payoutText.trim());
+    const hasPayout = kusdt || toCoin().ticker === "kas" || Boolean(state.payoutText.trim());
     const asksFrom = asksSaleSource();
-    const canSwap = state.estimate.status === "success" && !busy && hasPayout
+    const canSwap = state.estimate.status === "success" && !busy && (!kusdt || state.kusdtQuote != null) && !lacksKusdt && hasPayout
       && (!asksFrom || (hasSaleSource() && !saleShortNow()));
-    const target = state.kasIsSendSide ? saleTarget() : null;
-    // (the Wallet's Swap's sale says it under its own From row)
+    const target = kusdt || state.kasIsSendSide ? kusdtTarget() : null;
+    // (Other Cryptos' sale says it under its own From row)
     const shortfall = state.kasIsSendSide && !other ? sellShortfallText({
-      kasSends: true, kasSompi: saleFromKasSompi(),
-      typedSompi: sompiFromUserText(cleanSwapAmount(state.amountText)), label: target?.label,
+      kusdt, kasSends: true, kasSompi: kusdtFromKasSompi(),
+      typedSompi: sompiFromUserText(cleanSwapAmount(state.amountText)), label: target?.label, kept: KAS_KEPT_FOR_BUY,
     }) : null;
-    const note = asksFrom ? saleSourceNoteHtml() : shortfall ? `<p class="swap-max-note swap-shortfall">${esc(shortfall)}</p>` : "";
+    const note = asksFrom ? saleSourceNoteHtml() : shortfall ? `<p class="swap-max-note swap-shortfall">${esc(shortfall)}</p>`
+      : lacksKusdt ? `<div class="swap-no-kusdt" role="note">
+          <p class="swap-max-note swap-shortfall">${esc(noKusdtNoteText({ failed: kusdtHoldingsState().failed }))}</p>
+          <button class="big" data-swap-buy-kusdt-first>${esc(NO_KUSDT_TEXT.buyKusdt)}</button>
+        </div>`
+        : kusdt && state.kasIsSendSide ? `<p class="muted tiny swap-max-note">${esc(MAX_KEEPS_NOTE)}</p>` : "";
     return `
-      ${amountCard({ label: "You Pay", coin: fromCoin(), value: state.amountText, field: "send", quoting: state.editedSide === "get" && loading, available: saleAvailableText(), max: asksFrom && !busy && (saleMaxSompi() ?? 0n) > 0n, side: other ? "pay" : null, extra: asksFrom ? saleSourceRowHtml(busy) : "", locked: asksFrom && busy })}
+      ${amountCard({ label: "You Pay", coin: fromCoin(), value: state.amountText, field: "send", quoting: state.editedSide === "get" && loading, available: kusdtAvailableText(), max: asksFrom ? !busy && (saleMaxSompi() ?? 0n) > 0n : (kusdtMaxSend() ?? 0n) > 0n, side: other ? "pay" : null, extra: asksFrom ? saleSourceRowHtml(busy) : "", locked: asksFrom && busy })}
       ${note}
       ${state.mode ? `<div class="swap-flip-row${note ? " after-note" : ""}"><button type="button" class="swap-flip" data-swap-flip aria-label="Swap Direction" title="Swap Direction" ${busy ? "disabled" : ""}>${FLIP}</button></div>` : ""}
-      ${amountCard({ label: "You Get", coin: toCoin(), value: state.receiveAmountText, field: "get", quoting: state.editedSide === "send" && loading, side: other ? "get" : null, locked: asksFrom && busy })}
-      ${changeNowFormHtml()}
+      ${amountCard({ label: "You Get", coin: toCoin(), value: state.receiveAmountText, field: "get", quoting: state.editedSide === "send" && loading, editable: !kusdt, side: other ? "get" : null, locked: asksFrom && busy })}
+      ${kusdt ? `
+        <div class="sk-card"><div class="sk-from-row"><span class="muted tiny">Rate</span><span class="small ${state.estimate.status === "failed" ? "error-text" : ""}">${esc(rateText())}</span></div></div>` : changeNowFormHtml()}
       <div class="swap-foot">
         ${failureNoteHtml()}
         <button class="big swap-go" data-swap-create ${canSwap ? "" : "disabled"}>${busy ? '<span class="spinner small-spin"></span>' : state.mode ? esc(WALLET_SWAP_TEXT.title) : state.kasIsSendSide ? "Sell Kaspa" : "Buy Kaspa"}</button>
       </div>
-      <a class="muted tiny center-text swap-powered" href="https://changenow.io/terms-of-use/changenow-terms" target="_blank" rel="noopener noreferrer">Powered by ChangeNOW</a>`;
+      ${kusdt
+        ? `<a class="muted tiny center-text swap-powered" href="${esc(trestlyTermsUrl())}" target="_blank" rel="noopener noreferrer">Powered by Trestly</a>`
+        : '<a class="muted tiny center-text swap-powered" href="https://changenow.io/terms-of-use/changenow-terms" target="_blank" rel="noopener noreferrer">Powered by ChangeNOW</a>'}`;
   };
   const changeNowFormHtml = () => `
       ${toCoin().ticker !== "kas" ? `<div class="sk-card"><input class="swap-payout" data-swap-payout placeholder="Receive ${esc(toCoin().displayName)} at" value="${esc(state.payoutText)}" autocomplete="off" autocapitalize="off" spellcheck="false" /></div>` : ""}
@@ -731,24 +1068,27 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   const stepTitle = (step) => {
     switch (step.kind) {
       // the Wallet's Swap (K 5d9bb760): every one of its screens is titled Swap
-      case "swapOther": return WALLET_SWAP_TEXT.title;
+      case "swap": case "swapKusdt": case "swapOther": return WALLET_SWAP_TEXT.title;
       case "destination": return state.mode === "other" ? WALLET_SWAP_TEXT.title : "Buy Kaspa";
       case "buy": return "Buy Kaspa";
       case "sell": case "sellCoin": return SELL_FROM_TEXT.sellTitle;
+      case "buyKusdt": return SELL_FROM_TEXT.buyKusdtTitle;
+      case "buyKusdtHow": return BUY_KUSDT_HOW_TEXT.title;
       case "history": return "Buy/Sell History";
       case "form": return state.mode ? WALLET_SWAP_TEXT.title : state.kasIsSendSide ? `Sell Kaspa for ${state.otherCoin.displayName}` : `Buy Kaspa with ${state.otherCoin.displayName}`;
       case "deposit": return "Send Payment";
       case "complete": return state.history.find((x) => x.id === step.id)?.toTicker === "kas" ? "Purchase Complete" : "Sale Complete";
+      case "kusdtDone": return "Order Sent";
       default: return "Buy/Sell";
     }
   };
-  /** A deposit and a completion are finished: no Back, only Done. */
-  const finishedStep = (step) => step.kind === "deposit" || step.kind === "complete";
+  /** A deposit, a completion and Order Sent are finished: no Back, only Done. */
+  const finishedStep = (step) => step.kind === "deposit" || step.kind === "complete" || step.kind === "kusdtDone";
 
-  /** What to pay with (Buy) or what to get (Sell), K SwapCoinChoiceList: USD Coin and Tether folded
-   *  by network, then the rest; search, since the list is long. */
+  /** What to pay with (Buy) or what to get (Sell), K SwapCoinChoiceList: kUSDT, then USD Coin and
+   *  Tether folded by network, then the rest; search, since the list is long. */
   const coinChoiceRows = () => {
-    const every = [...PINNED_GROUP_TICKERS.flatMap((t) => CURATED_COINS.filter((c) => c.ticker === t)),
+    const every = [...(coinChoiceOffersKusdt() ? [KUSDT_COIN] : []), ...PINNED_GROUP_TICKERS.flatMap((t) => CURATED_COINS.filter((c) => c.ticker === t)),
       ...CURATED_COINS.filter((c) => !GROUPED_TICKERS[c.ticker])];
     return coinRowsOf(every, state.coinQuery, state.coinExpanded);
   };
@@ -762,7 +1102,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     const seen = new Set();
     for (const c of every) {
       const siblings = every.filter((x) => x.ticker === c.ticker);
-      if (GROUPED_TICKERS[c.ticker] && siblings.length > 1) {
+      if (GROUPED_TICKERS[c.ticker] && siblings.length > 1 && !isTrestlyCoin(c)) {
         if (seen.has(c.ticker)) continue;
         seen.add(c.ticker);
         rows.push({ kind: "group", ticker: c.ticker, count: siblings.length, coin: c });
@@ -771,6 +1111,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     }
     return rows;
   };
+  const coinSymbol = (c) => (isTrestlyCoin(c) ? "kUSDT" : c.ticker.toUpperCase());
   const coinChoiceListHtml = (rows = coinChoiceRows(), expanded = state.coinExpanded) => rows.map((row) => {
     if (row.kind === "group") {
       const open = expanded.has(row.ticker);
@@ -780,24 +1121,51 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
         </button>`;
     }
     const c = row.coin;
-    return `<button type="button" class="glass swap-choice-row${row.kind === "network" ? " indented" : ""}" data-swap-choice="${esc(`${c.ticker}:${c.network}`)}">
-        ${coinIcon(c)}<span class="tx-meta swap-choice-copy"><span class="strong small">${esc(c.displayName)}</span><span class="muted tiny">${esc(c.ticker.toUpperCase())}</span></span>
+    return `<button type="button" class="glass swap-choice-row${row.kind === "network" ? " indented" : ""}" data-swap-choice="${esc(isTrestlyCoin(c) ? "kusdt" : `${c.ticker}:${c.network}`)}">
+        ${coinIcon(c)}<span class="tx-meta swap-choice-copy"><span class="strong small">${esc(c.displayName)}</span><span class="muted tiny">${esc(coinSymbol(c))}</span></span>
         <span class="muted">${ICONS.chevron}</span>
       </button>`;
   }).join("");
-  const coinChoiceHtml = (question) => `
+  /** Sell's coin list offers kUSDT from a regular address, the Chatting Address too (K efebfbf2),
+   *  never a quantum one (kUSDT can't be held there). */
+  function coinChoiceOffersKusdt() {
+    return currentStep().kind !== "sellCoin" || sellOffersKusdt(kusdtTarget());
+  }
+  const coinChoiceHtml = (question, footnote = "") => `
     <div class="swap-step">
       ${stepQuestionHtml(question)}
+      ${footnote ? `<p class="ss-note swap-choice-footnote">${esc(footnote)}</p>` : ""}
       <label class="ab-search"><span class="muted">${ICONS.search}</span><input data-swap-choice-search placeholder="Search coins" value="${esc(state.coinQuery)}" autocomplete="off" /></label>
       <div class="swap-choice-list" data-swap-choice-list>${coinChoiceListHtml()}</div>
     </div>`;
 
-  /** Buying: "Where should your Kaspa land?" (K SwapDestinationStep): a fresh address (the default:
-   *  the purchase stays apart from your username and chats) or one of yours, the Chatting Address too. */
+  /** Buying: "Where should your Kaspa land?" (K SwapDestinationStep). Through ChangeNOW: a fresh
+   *  address (the default: the purchase stays apart from your username and chats) or one of yours,
+   *  the Chatting Address too. With kUSDT: the Chatting Address or an address holding kUSDT, which
+   *  pays and receives the Kaspa. */
   const destinationHtml = () => {
+    if (isKusdt()) {
+      const choices = state.kusdtDestinations;
+      const current = kusdtTarget()?.address;
+      const rows = (choices || []).map((c, i) => {
+        const on = c.address === current;
+        return `<button type="button" class="ss-source-row${on ? " current" : ""}" data-swap-dest-kusdt="${i}" aria-pressed="${on}">
+            <span class="ss-source-copy"><span class="ss-source-name"><span class="ellipsis">${esc(c.label)}</span></span><span class="mono tiny muted">${esc(shortMiddle(c.address))}</span></span>
+            <span class="ss-source-balance">${esc(formatKusdt(c.units ?? 0n))}</span>
+            <span class="ss-source-check" aria-hidden="true">${on ? ICONS.checkmark : ""}</span>
+          </button>`;
+      }).join("");
+      return `
+        <div class="swap-step">
+          ${stepQuestionHtml("Where should your Kaspa land?")}
+          ${stepNoteHtml("kUSDT is paid from one address, and your Kaspa lands on that same address.")}
+          <div class="ss-address-list">${choices ? rows : '<div class="ss-list-loading"><span class="spinner"></span></div>'}</div>
+          <button class="big" data-swap-continue>Continue</button>
+        </div>`;
+    }
     const choosing = state.destination === "chosen";
     const fresh = state.nextPayout?.address || "";
-    // the Wallet's Swap: this step's button makes the exchange (K 5d9bb760 executes:); where it
+    // Swap > Other Cryptos: this step's button makes the exchange (K 5d9bb760 executes:); where it
     // lands stays as asked while it does (K 46bde0ad, audit 2026-12-01-2 L8)
     const executes = state.mode === "other";
     const busy = executes && creating();
@@ -819,9 +1187,40 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
         </div>
       </div>`;
   };
-  // --- Sell's first step (K 09c9e601 SwapSellFromStep, K-Desktop 6dfa609 / e88ea0a): which address
-  // the Kaspa goes from - every address holding Kaspa, the Chatting Address and quantum ones too. The
-  // saved balances show at once, the node's replace them.
+  const loadKusdtDestinations = async () => {
+    if (state.kusdtDestinations) return;
+    // kUSDT looked up first when stale (K refreshIfStale, K-Desktop e4439c2), so the list and its
+    // pick have it
+    try { await kusdtHoldingsFresh(); } catch { /* the saved balances stand */ }
+    if (state.kusdtDestinations) return;
+    let choices = [];
+    try { choices = await kusdtFromChoices(); } catch { choices = []; }
+    // the Chatting Address first, then every address holding kUSDT, most first (K kusdtChoices)
+    const chatting = choices.filter((c) => c.spendingIndex == null);
+    const holding = choices.filter((c) => c.spendingIndex != null && BigInt(c.units ?? 0n) > 0n)
+      .sort((a, b) => (BigInt(b.units) > BigInt(a.units) ? 1 : BigInt(b.units) < BigInt(a.units) ? -1 : 0));
+    state.kusdtDestinations = [...chatting, ...holding];
+    // an address picked on another step (Sell's, possibly quantum) that this list doesn't offer never
+    // carries into the trade (K-Desktop 6dfa609 M5)
+    resetPickedAddressUnlessListed(state.kusdtDestinations);
+    // never blocks for kUSDT (the order's Buy Kaspa does): the picked address holds none but another
+    // does, the one holding most (K 4ada9c85 pickHoldingAddressIfNeeded), never over a tap
+    const best = kusdtHoldingPick({ choices: state.kusdtDestinations, pickedAddress: kusdtTarget()?.address, pickedByPerson: state.kusdtFromPickedByPerson });
+    if (best) setKusdtFrom(best.pick);
+    if (currentStep().kind === "destination") paint();
+  };
+  /** M5: the picked address goes back to the Chatting Address when `choices` don't list it. */
+  const resetPickedAddressUnlessListed = (choices) => {
+    const target = kusdtTarget();
+    if (state.kusdtFrom && !(choices || []).some((c) => c.address === target?.address)) setKusdtFrom(null);
+  };
+
+  // --- Sell's first step and Buy kUSDT's (K 09c9e601 SwapSellFromStep, K-Desktop 6dfa609 / e88ea0a):
+  // which address the Kaspa goes from. Sell: every address holding Kaspa, the Chatting Address and
+  // quantum ones too. Buy kUSDT: every regular address holding Kaspa or kUSDT, hidden ones too, then
+  // the Chatting Address (pickable, never the default when another can pay); funded quantum ones
+  // listed with their tag, locked. The saved balances show at once, the node's replace them. kUSDT
+  // is looked up only where the wallet already looks, when stale (K-Desktop 6dfa609 M6).
   const applySellFrom = (st, loaded) => {
     if (!loaded) return;
     st.chatting = loaded.chatting || st.chatting;
@@ -857,9 +1256,11 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       spent: new Set(list.rows.filter((r) => r.spent).map((r) => String(r.address).toLowerCase())),
     };
   };
-  const onSellFromStep = (st) => state.sellFrom === st && currentStep().kind === "sell";
+  const onSellFromStep = (st) => state.sellFrom === st && SELL_FROM_STEPS.has(currentStep().kind);
   const loadSellFromLive = async (st) => {
     st.loading = true;
+    // kUSDT: only what the wallet watches, when it's stale (M6)
+    kusdtHoldingsFresh().then(() => { if (onSellFromStep(st)) paint(); }).catch(() => {});
     let loaded = null;
     try { loaded = await liveSellFromEntries(); } catch { loaded = null; }
     if (state.sellFrom !== st) return;
@@ -886,35 +1287,41 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     if (!st.loading && (!st.live || Date.now() - st.at > SELL_FROM_REUSE_MS)) loadSellFromLive(st);
     return st;
   };
-  const sellFromRows = () => {
+  const sellFromRows = (anyCoin) => {
     const st = sellFromData();
     const choices = sellFromChoices({
-      chatting: st.chatting, entries: st.entries,
+      anyCoin, chatting: st.chatting, entries: st.entries,
+      unitsOf: (address) => kusdtUnitsAt(address),
       quantumSpent: (address) => st.spent.has(String(address).toLowerCase()),
     });
     return { st, choices };
   };
-  const sellFromHtml = () => {
-    const { st, choices } = sellFromRows();
-    // nothing picked yet, or a pick no longer listed: the first address holding Kaspa (K
-    // pickDefaultIfNeeded)
-    const pick = defaultSellPick({ target: saleTarget(), choices });
-    if (pick) setSaleFrom(pick);
-    const current = saleTarget()?.address;
-    const canContinue = hasValidSellPick({ target: saleTarget(), choices });
+  /** `kusdtSwap`: Swap > kUSDT's wording. */
+  const sellFromHtml = (anyCoin, { kusdtSwap = false } = {}) => {
+    const { st, choices } = sellFromRows(anyCoin);
+    // nothing picked yet, or a pick no longer listed: the first address that can (K
+    // pickDefaultIfNeeded). `picked` is the person's tap only: a default set earlier never holds
+    // once the node's list offers an address that can pay (K-Desktop caf31b5 #1)
+    const pick = defaultSellPick({ anyCoin, target: kusdtTarget(), picked: state.kusdtFromPickedByPerson, choices, kept: KAS_KEPT_FOR_BUY });
+    if (pick) setKusdtFrom(pick);
+    const current = kusdtTarget()?.address;
+    const canContinue = hasValidSellPick({ target: kusdtTarget(), choices });
     const rows = choices.map((c, i) => {
-      const on = c.target.address === current;
+      const on = !c.blocked && c.target.address === current;
       const tag = c.quantum ? quantumTagHtml({ quantum: true, spent: c.quantum === "revealedWithFunds", funded: true }) : "";
-      return `<button type="button" class="ss-source-row swap-sell-from-row${on ? " current" : ""}" data-swap-sell-from="${i}" aria-pressed="${on}">
+      const tooLittle = !anyCoin && !c.blocked && c.kasSompi != null && c.kasSompi <= KAS_KEPT_FOR_BUY;
+      return `<button type="button" class="ss-source-row swap-sell-from-row${on ? " current" : ""}${c.blocked ? " blocked" : ""}" data-swap-sell-from="${i}" aria-pressed="${on}"${c.blocked ? ' aria-disabled="true"' : ""}>
           <span class="ss-source-copy"><span class="ss-source-name"><span class="ellipsis">${esc(c.target.label)}</span>${tag}</span><span class="mono tiny muted">${esc(shortMiddle(c.target.address))}</span></span>
-          <span class="ss-source-balance swap-sell-from-balances"><span class="${c.kasSompi != null && c.kasSompi > 0n ? "" : "muted"}">${esc(c.kasSompi == null ? "-- KAS" : kasAmountLabel(c.kasSompi))}</span></span>
-          <span class="ss-source-check" aria-hidden="true">${on ? ICONS.checkmark : ""}</span>
+          <span class="ss-source-balance swap-sell-from-balances"><span class="${c.kasSompi != null && c.kasSompi > 0n ? "" : "muted"}">${esc(c.kasSompi == null ? "-- KAS" : kasAmountLabel(c.kasSompi))}</span>${c.quantum ? "" : `<span class="muted tiny">${esc(formatKusdt(c.target.units ?? 0n))}</span>`}</span>
+          <span class="ss-source-check${c.blocked ? " locked" : ""}" aria-hidden="true">${c.blocked ? LOCK : on ? ICONS.checkmark : ""}</span>
+          ${c.blocked ? `<span class="swap-blocked-note">${ICONS.warning}<span>${esc(SELL_FROM_TEXT.quantumBlocked)}</span></span>` : ""}
+          ${tooLittle ? `<span class="swap-sell-from-short">${esc(needsMoreToBuyText(KAS_KEPT_FOR_BUY))}</span>` : ""}
         </button>`;
     }).join("");
     return `
       <div class="swap-step">
-        ${stepQuestionHtml(SELL_FROM_TEXT.sellQuestion)}
-        ${stepNoteHtml(SELL_FROM_TEXT.sellNote)}
+        ${stepQuestionHtml(anyCoin ? SELL_FROM_TEXT.sellQuestion : kusdtSwap ? SELL_FROM_TEXT.kusdtSwapQuestion : SELL_FROM_TEXT.buyKusdtQuestion)}
+        ${stepNoteHtml(anyCoin ? SELL_FROM_TEXT.sellNote : kusdtSwap ? SELL_FROM_TEXT.kusdtSwapNote : SELL_FROM_TEXT.buyKusdtNote)}
         <div class="ss-address-list">${rows}${st.loading ? '<div class="ss-list-loading"><span class="spinner"></span></div>' : ""}</div>
         <div class="swap-foot">
           <button class="big" data-swap-sell-continue ${canContinue ? "" : "disabled"}>${esc(SELL_FROM_TEXT.continue)}</button>
@@ -922,12 +1329,32 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       </div>`;
   };
   /** The rows the open step shows, for a click (the same list it was drawn from). */
-  const sellFromChoiceAt = (index) => (currentStep().kind === "sell" ? sellFromRows().choices[index] || null : null);
+  const sellFromChoiceAt = (index) => {
+    const kind = currentStep().kind;
+    if (!SELL_FROM_STEPS.has(kind)) return null;
+    return sellFromRows(sellFromIsAnyCoin(kind)).choices[index] || null;
+  };
+  /** Buy kUSDT's first question (K 7dcef32f buyKusdtHowScreen): Pay with Kaspa goes to the address
+   *  step, then the order; Pay with Debit Card opens the card purchase, kUSDT only. */
+  const buyKusdtHowHtml = () => {
+    const row = (pay, title, subtitle, icon) => `<button type="button" class="glass swap-choice-row" data-swap-kusdt-pay="${pay}">
+        ${icon}<span class="tx-meta swap-choice-copy"><span class="strong small">${esc(title)}</span><span class="muted tiny">${esc(subtitle)}</span></span>
+        <span class="muted">${ICONS.chevron}</span>
+      </button>`;
+    return `
+      <div class="swap-step">
+        ${stepQuestionHtml(BUY_KUSDT_HOW_TEXT.question)}
+        <div class="swap-choice-list">
+          ${row("kaspa", BUY_KUSDT_HOW_TEXT.kaspaTitle, BUY_KUSDT_HOW_TEXT.kaspaSubtitle, '<img class="swap-coin-icon" src="icons/kaspa-logo.png" alt="" />')}
+          ${cardBuyOffered() ? row("card", BUY_KUSDT_HOW_TEXT.cardTitle, BUY_KUSDT_HOW_TEXT.cardSubtitle, `<span class="swap-coin-icon swap-how-card accent">${CARD}</span>`) : ""}
+        </div>
+      </div>`;
+  };
 
   const coinOf = (ticker, network) => {
     if (ticker === "kas") return KAS;
-    // a past Trestly swap's kUSDT reads "kUSDT"
-    return coinByKey(`${ticker}:${network}`) || { ticker, network, displayName: displayTicker(ticker) };
+    if (isTrestlyCoin({ ticker, network })) return KUSDT_COIN;
+    return coinByKey(`${ticker}:${network}`) || { ticker, network, displayName: String(ticker || "").toUpperCase() };
   };
   const groupedFigure = (text) => {
     const raw = String(text ?? "");
@@ -1039,32 +1466,44 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
         <button class="ghost" data-swap-done>Done</button>
       </div>`;
   };
+  /** A kUSDT order Trestly's pool took (K SwapSentScreen). */
+  const sentHtml = (message) => `
+    <div class="swap-finish">
+      <span class="swap-finish-mark">${ICONS.checkBig}</span>
+      <div class="strong">Order Sent</div>
+      <p class="muted small center-text">${esc(message || "")}</p>
+      <button class="big" data-swap-done>Done</button>
+    </div>`;
+
   /** The pair picked on the coin step (K choosePair): Kaspa is always one side, so which side it's
    *  on sets the direction. Buying goes on to "where", selling straight to the order. */
   const choosePair = (coinPicked, kasSends) => {
     preparePair(coinPicked, kasSends);
     state.flowPath.push({ kind: kasSends ? "form" : "destination" });
     paint();
+    if (!kasSends && isKusdt()) loadKusdtDestinations();
   };
-  /** The pair set up without moving on (K preparePair). */
+  /** The pair set up without moving on (K preparePair: Buy kUSDT starts on its address step). */
   const preparePair = (coinPicked, kasSends) => {
     state.kasIsSendSide = kasSends;
     state.amountText = ""; state.receiveAmountText = ""; state.editedSide = "send";
     state.payoutOverride = null;
     state.destination = "fresh";
+    state.kusdtDestinations = null;
     setOtherCoin(coinPicked);
   };
-  /** The Wallet's Swap (K 5d9bb760 SwapView(start: .swapOther)): the order, Kaspa bought to start
-   *  with. No address carries over. */
-  const beginWalletSwap = () => {
-    state.flowStart = "swapOther";
+  /** The swap picked on "What do you want to swap?" (K 5d9bb760 SwapView(start: .swapKusdt / .swapOther)).
+   *  kUSDT: its address step, then Kaspa for kUSDT on it (flip for the other way). Other Cryptos: the
+   *  order, Kaspa bought to start with. No address carries over. */
+  const beginWalletSwap = (start) => {
+    state.flowStart = start;
     state.flowPath = [];
-    state.mode = "other";
-    setSaleFrom(null);
+    state.mode = start === WALLET_SWAP_STARTS.kusdt ? "kusdt" : "other";
+    setKusdtFrom(null);
     state.saleFromAnotherWallet = false;
-    preparePair(sideCoins()[1] || USDC_POLYGON, false);
+    if (state.mode === "kusdt") preparePair(KUSDT_COIN, true); else preparePair(sideCoins()[1] || USDC_POLYGON, false);
   };
-  /** The Wallet's Swap's coin for a side (K 5d9bb760 coinPickerSide): Kaspa or any ChangeNOW coin, over the
+  /** Other Cryptos' coin for a side (K 5d9bb760 coinPickerSide): Kaspa or any ChangeNOW coin, over the
    *  order. Kaspa is always one side: picking it moves it there, another coin there moves it away. */
   const openSideCoinPicker = (side) => {
     if (state.mode !== "other" || creating()) return;
@@ -1092,7 +1531,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       if (!key) return;
       const coinPicked = key === `${KAS.ticker}:${KAS.network}` ? KAS : coinByKey(key);
       sheet.close();
-      if (!coinPicked || gone() || creating()) return;
+      if (!coinPicked || isTrestlyCoin(coinPicked) || gone() || creating()) return;
       const pick = sideCoinPick({ coin: coinPicked, side, kasIsSendSide: state.kasIsSendSide });
       if (pick.flip) flipDirection();
       if (pick.otherCoin) setOtherCoin(pick.otherCoin);
@@ -1113,7 +1552,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     let targets = [];
     const check = (on) => `<span class="ss-source-check" aria-hidden="true">${on ? ICONS.checkmark : ""}</span>`;
     const draw = () => {
-      const { st, choices } = sellFromRows();
+      const { st, choices } = sellFromRows(true);
       const held = choices.filter((c) => c.kasSompi != null && c.kasSompi > 0n);
       targets = held.map((c) => c.target);
       list.innerHTML = `<button type="button" class="ss-source-row${state.saleFromAnotherWallet ? " current" : ""}" data-sale-pick="other">
@@ -1121,7 +1560,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
           ${check(state.saleFromAnotherWallet)}
         </button>
         ${held.map((c, i) => {
-          const on = c.target.address === state.saleFrom?.address;
+          const on = c.target.address === state.kusdtFrom?.address;
           const tag = c.quantum ? quantumTagHtml({ quantum: true, spent: c.quantum === "revealedWithFunds", funded: true }) : "";
           return `<button type="button" class="ss-source-row swap-sell-from-row${on ? " current" : ""}" data-sale-pick="${i}">
             <span class="ss-source-copy"><span class="ss-source-name"><span class="ellipsis">${esc(c.target.label)}</span>${tag}</span><span class="mono tiny muted">${esc(shortMiddle(c.target.address))}</span></span>
@@ -1141,29 +1580,73 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       if (!gone() && asksSaleSource() && !creating()) setSaleSource(target);
     };
   };
-  // Before You Swap (iOS SwapAgreementsView): ChangeNOW, with its terms and a checkbox; Continue once
-  // it's checked, Cancel leaves.
+  /** "Use kUSDT Instead" (ChangeNOW out of reach): kUSDT's own address step, never the order switched
+   *  to kUSDT in place past it (K-Desktop caf31b5 #3). Selling Kaspa is Buy kUSDT ("Which address
+   *  pays?" first, the address tapped on Sell kept when kUSDT can use it); buying Kaspa goes to
+   *  kUSDT's "where" step. No other address carries over. */
+  const swapKusdtInstead = () => {
+    // the Wallet's Swap: its own Kaspa with kUSDT, the address first (K 5d9bb760)
+    if (state.mode) { beginWalletSwap(WALLET_SWAP_STARTS.kusdt); paint(); return; }
+    if (state.kasIsSendSide) {
+      const keep = state.kusdtFromPickedByPerson && state.kusdtFrom && sellOffersKusdt(state.kusdtFrom) ? state.kusdtFrom : null;
+      setKusdtFrom(null);
+      state.flowStart = "buyKusdt";
+      state.flowPath = [];
+      preparePair(KUSDT_COIN, true);
+      if (keep) { setKusdtFrom(keep); state.kusdtFromPickedByPerson = true; }
+      paint();
+      return;
+    }
+    state.flowStart = "buy";
+    state.flowPath = [];
+    setKusdtFrom(null);
+    choosePair(KUSDT_COIN, false);
+  };
+  /** Buying Kaspa with kUSDT and none is held (K 4ada9c85 buyKusdtInstead): Buy kUSDT in place of
+   *  this purchase: "How do you want to pay for kUSDT?" where the card is offered (K 7dcef32f), else
+   *  its address step; Back returns to what to pay with. The address step picks its own default. */
+  const buyKusdtInstead = () => {
+    preparePair(KUSDT_COIN, true);
+    state.kusdtFromPickedByPerson = false;
+    state.kusdtQuote = null;
+    state.flowStart = "buy";
+    state.flowPath = [{ kind: buyKusdtFirstStep(cardBuyOffered()) }];
+    paint();
+  };
+  // Before You Swap (iOS SwapAgreementsView): both third parties, each with its terms and its own
+  // checkbox; Continue once both are checked, Cancel leaves.
+  const agreementCardHtml = (kind) => {
+    const a = AGREEMENTS[kind];
+    const icon = kind === "trestly" ? kusdtCoinIconHtml(30) : `<span class="accent swap-agreement-icon">${SWAP}</span>`;
+    const terms = kind === "trestly" ? trestlyTermsUrl() : "https://changenow.io/terms-of-use";
+    return `
+      <div class="sk-card swap-disclaimer">
+        <div class="swap-agreement-head">${icon}<span class="tx-meta"><span class="strong">${esc(a.title)}</span><span class="muted tiny">${esc(a.subtitle)}</span></span></div>
+        <p class="small muted">${esc(a.text)}</p>
+        <a class="accent strong small" href="${esc(terms)}" target="_blank" rel="noopener noreferrer">${esc(a.termsTitle)}</a>
+        <label class="swap-terms"><input type="checkbox" data-swap-terms="${kind}" ${state.checks[kind] ? "checked" : ""} /><span class="small">${esc(a.checkbox)}</span></label>
+      </div>`;
+  };
   const disclaimerHtml = () => {
-    const a = AGREEMENTS.changenow;
+    const ready = state.checks.changenow && state.checks.trestly;
     return `
       <div class="swap-agreements">
-        <div class="sk-card swap-disclaimer">
-          <div class="swap-agreement-head"><span class="accent swap-agreement-icon">${SWAP}</span><span class="tx-meta"><span class="strong">${esc(a.title)}</span><span class="muted tiny">${esc(a.subtitle)}</span></span></div>
-          <p class="small muted">${esc(a.text)}</p>
-          <a class="accent strong small" href="https://changenow.io/terms-of-use" target="_blank" rel="noopener noreferrer">${esc(a.termsTitle)}</a>
-          <label class="swap-terms"><input type="checkbox" data-swap-terms="changenow" ${state.checks.changenow ? "checked" : ""} /><span class="small">${esc(a.checkbox)}</span></label>
-        </div>
+        <p class="small muted">Swap uses two services K doesn't run. Read and agree to both before you continue.</p>
+        ${agreementCardHtml("changenow")}
+        ${agreementCardHtml("trestly")}
         <div class="swap-foot">
-          <button class="big" data-swap-agree ${state.checks.changenow ? "" : "disabled"}>Continue</button>
+          <button class="big" data-swap-agree ${ready ? "" : "disabled"}>Continue</button>
           <button class="bar-text muted" data-swap-not-now>Cancel</button>
         </div>
       </div>`;
   };
 
-  /** The order page: the form, unless ChangeNOW can't be reached (K-Desktop d570abd renderSwapPage). */
+  /** The order page: the form, unless ChangeNOW can't be reached for a ChangeNOW coin - kUSDT still
+   *  can be (K-Desktop d570abd renderSwapPage). */
   function swapPageHtml() {
-    if (state.availability === "on") return formHtml();
-    const other = '<button class="bar-text accent strong" data-swap-choose-coin>Choose Another Coin</button>';
+    if (isKusdt() || state.availability === "on") return formHtml();
+    const other = `<button class="ghost" data-swap-pick-kusdt>Use kUSDT Instead</button>
+        <button class="bar-text accent strong" data-swap-choose-coin>Choose Another Coin</button>`;
     if (state.availability === "checking") return '<div class="center-text pad"><span class="spinner"></span></div>';
     if (state.availability === "permission") {
       return `<div class="swap-empty"><span class="accent">${SWAP}</span><div class="strong">ChangeNOW</div>
@@ -1178,20 +1661,27 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     switch (step.kind) {
       case "buy": return coinChoiceHtml("What do you want to pay with?");
       // the address first, then what for (K 09c9e601, owner 2026-11-28)
-      case "sell": return sellFromHtml();
-      case "sellCoin": return coinChoiceHtml(SELL_FROM_TEXT.sellCoinQuestion);
-      // the Wallet's Swap (K 5d9bb760): the order, a sale's From on it (K bbb15042)
+      case "sell": return sellFromHtml(true);
+      case "sellCoin": return coinChoiceHtml(SELL_FROM_TEXT.sellCoinQuestion, coinChoiceOffersKusdt() ? "" : SELL_FROM_TEXT.noKusdtFootnote);
+      case "buyKusdt": return sellFromHtml(false);
+      case "buyKusdtHow": return buyKusdtHowHtml();
+      // the Wallet's Swap (K 5d9bb760): the choice; kUSDT's address first; Other Cryptos' order, a
+      // sale's From on it (K bbb15042)
+      case "swap": return `<div class="swap-step">${stepQuestionHtml(WALLET_SWAP_TEXT.question)}${startChoicesHtml(walletSwapChoices())}</div>`;
+      case "swapKusdt": return sellFromHtml(false, { kusdtSwap: true });
       case "swapOther": return swapPageHtml();
       case "history": return historyHtml();
       case "destination": return destinationHtml();
       case "form": return swapPageHtml();
       case "deposit": return depositHtml(step.id);
       case "complete": return completeHtml(step.id);
+      case "kusdtDone": return sentHtml(step.message);
       default: return "";
     }
   }
-  /** ChangeNOW's agreement comes before anything that uses it (K SwapView). */
-  const needsAgreement = () => !state.agreed;
+  /** The agreements come before anything that uses either service. "What do you want to swap?" uses
+   *  none yet, and its choice goes on to them (K SwapStartSheet, then SwapView). */
+  const needsAgreement = (step) => !state.agreed && step.kind !== "swap";
   function bodyHtml() {
     if (needsAgreement(currentStep())) return disclaimerHtml();
     return `<div data-swap-page class="swap-page">${stepHtml(currentStep())}</div>`;
@@ -1199,7 +1689,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
 
   /** The panel's bar for the step: its title, Back one step up, and Done at the top right (K 5d9bb760):
    *  a first screen's way out, and any step's. Buy/Sell History's Select is at the top left. Cancel on
-   *  the agreement; Purchase / Sale Complete has its own Done. */
+   *  the Swap question and the agreements; Purchase / Sale Complete and Order Sent have their own Done. */
   function paintBar(step) {
     const bar = handle.panel.querySelector(".panel-bar");
     if (!bar) return;
@@ -1210,12 +1700,12 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     bar.querySelector(".nav-title").classList.toggle("swap-form-title", state.agreed && step.kind === "form");
     handle.panel.setAttribute("aria-label", title);
     const canBack = state.agreed && !finishedStep(step) && state.flowPath.length > 0;
-    const cancels = agreements;
+    const cancels = agreements || step.kind === "swap";
     bar.firstElementChild.outerHTML = canBack
       ? `<button class="bar-text" data-swap-back ${creating() ? "disabled" : ""}>${ICONS.back}<span>Back</span></button>`
       : cancels ? '<button class="bar-text" data-close>Cancel</button>'
         : step.kind === "history" && state.history.length ? `<button class="bar-text" data-swap-selecting>${state.selecting ? "Cancel" : "Select"}</button>` : "<span></span>";
-    bar.lastElementChild.outerHTML = cancels || step.kind === "complete" ? "<span></span>" : '<button class="bar-text strong" data-close>Done</button>';
+    bar.lastElementChild.outerHTML = cancels || step.kind === "complete" || step.kind === "kusdtDone" ? "<span></span>" : '<button class="bar-text strong" data-close>Done</button>';
   }
   // drawn once per deposit address, then copied in (K-Desktop 14489c5 paintSwapQrs)
   function drawQrs(root) { paintSwapQrs(root); }
@@ -1232,15 +1722,19 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     host.innerHTML = bodyHtml();
     groupAmountInputsIn(host);
     drawQrs(host);
-    if (state.agreed && step.kind === "destination" && state.destination === "chosen") mountDestinationList(host);
+    if (state.agreed && step.kind === "destination" && !isKusdt() && state.destination === "chosen") mountDestinationList(host);
     syncDepositPolling(step);
   }
-  /** Choose an Address: your addresses right on the step (OwnAddressList), the Chatting Address too. */
+  /** Choose an Address: your addresses right on the step (OwnAddressList), the Chatting Address too.
+   *  Never a quantum-protected one: ChangeNOW's payout stays regular (K audit 2026-12-07-2 L22); a funded
+   *  one is listed dimmed, an empty one not at all, and one picked before this is let go. */
   function mountDestinationList(host) {
     const el = host.querySelector("[data-swap-dest-list]");
     if (!el) return;
+    if (state.payoutOverride?.index != null && wallet.isQuantumIndex(state.payoutOverride.index)) state.payoutOverride = null;
     const list = mountOwnAddressList(el, {
       selectedAddress: state.payoutOverride?.address || null,
+      excludeQuantum: true,
       onPick: (source) => {
         // the exchange being made pays the address it was asked with (K 46bde0ad, L8)
         if (creating()) return;
@@ -1280,7 +1774,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     if (!handle?.isOpen()) return;
     const page = handle.panel.querySelector("[data-swap-page]");
     const order = isOrderStep(currentStep());
-    if (!page || !order || state.availability !== "on") { if (order) paint(); return; }
+    if (!page || !order || (!isKusdt() && state.availability !== "on")) { if (order) paint(); return; }
     const active = document.activeElement;
     const field = page.contains(active)
       ? active.dataset?.swapField || (active.matches?.("[data-swap-payout]") ? "payout" : active.matches?.("[data-swap-payout-extra]") ? "payout-extra" : null)
@@ -1299,6 +1793,9 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
 
   // --- sheets ---
 
+  // (Swap From, K iOS KusdtSwapFromPicker, is gone from the order: the address is picked first,
+  // K 09c9e601.)
+
   const openDetails = (id) => {
     const swapNow = () => state.history.find((s) => s.id === id);
     if (!swapNow()) return;
@@ -1310,7 +1807,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     // A finished swap's Add to Portfolio, big and first under the swap (K 5d9bb760, owner 2026-12-01:
     // easy to see); "Added to Portfolio" (off) while a portfolio holds it
     const portfolioHtml = (swap) => (String(swap.status || "").toLowerCase() === "finished" ? portfolioButtonHtml(swap) : "");
-    // A past kUSDT swap through Trestly's pool on Kaspa (K b49a021d): the address it traded from, its
+    // A kUSDT swap through Trestly's pool on Kaspa (K b49a021d): the address it traded from, its
     // status and its Kaspa transaction. No deposit address or exchange ID: nothing went to a third party.
     const trestlyHtml = (swap, refreshing) => `
         <div class="sk-card swap-result">
@@ -1399,7 +1896,8 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   }
 
   /** Swap went away, however it did - closed, another sheet in its place, a lock (K 5d9bb760
-   *  swapScreenClosed, audit 2026-12-01 M4): the previewed payout isn't held any more. */
+   *  swapScreenClosed, audit 2026-12-01 M4): a kUSDT approval still up is declined, the trade waiting
+   *  on it is let go, and the previewed payout isn't held any more. */
   const endScreen = () => {
     if (ended) return;
     ended = true;
@@ -1411,6 +1909,8 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("keydown", onEscape, true);
     stopHistoryWatch();
+    hideKusdtSending();
+    answerApproval(false);
     if (openSwap === self) { openSwap = null; releasePayoutHold(); }
   };
   const self = {};
@@ -1424,9 +1924,9 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
   // a lock or an account switch takes the panel off without closing it (ui.js closeDialogs)
   const watchRemoval = new MutationObserver(() => { if (!handle.isOpen()) endScreen(); });
   watchRemoval.observe(document.body, { childList: true });
-  // No way out by a click beside it or Escape past the first step, while an exchange is being made
-  // (K 46bde0ad interactiveDismissDisabled, audit 2026-12-01-2 M3): Done closes it.
-  const keptOpen = () => creating() || (state.flowPath.length > 0 && !finishedStep(currentStep()));
+  // No way out by a click beside it or Escape past the first step, while an exchange is being made or
+  // a trade is on its way (K 46bde0ad interactiveDismissDisabled, audit 2026-12-01-2 M3): Done closes it.
+  const keptOpen = () => creating() || Boolean(sending) || (state.flowPath.length > 0 && !finishedStep(currentStep()));
   backdrop.addEventListener("click", (event) => { if (event.target === backdrop && keptOpen()) event.stopImmediatePropagation(); }, true);
   function onEscape(event) {
     if (event.key !== "Escape" || !keptOpen()) return;
@@ -1467,8 +1967,8 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     const field = event.target.closest("[data-swap-field]");
     if (field) {
       if (field.readOnly) return;
-      // cleaned as it's typed (K 5d9bb760, audit 2026-12-01 L8)
-      const value = cleanSwapAmount(field.value);
+      // cleaned as it's typed, to the coin's decimals: kUSDT takes 6 (K 5d9bb760, audit 2026-12-01 L8)
+      const value = cleanSwapAmount(field.value, decimalsFor(field.dataset.swapField === "send" ? fromCoin() : toCoin()));
       if (field.value !== value) field.value = value;
       clearSwapFailure(); // it was about the amount before
       if (field.dataset.swapField === "send") { state.amountText = value; state.editedSide = "send"; state.receiveAmountText = ""; }
@@ -1505,7 +2005,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     }
     if (t.closest("[data-swap-retry]")) { state.availability = "checking"; paint(); probe(); return; }
     if (t.closest("[data-swap-agree]")) {
-      if (!state.checks.changenow) return;
+      if (!state.checks.changenow || !state.checks.trestly) return;
       state.agreed = true;
       write(AGREEMENTS_KEY, true);
       paint();
@@ -1514,6 +2014,15 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     }
     if (t.closest("[data-swap-not-now]") || t.closest("[data-swap-done]")) { handle.close(); return; }
     if (t.closest("[data-swap-back]")) { goBack(); return; }
+    // "What do you want to swap?"
+    const startPick = t.closest("[data-start-choice]");
+    if (startPick) {
+      const next = WALLET_SWAP_STARTS[startPick.dataset.startChoice];
+      if (currentStep().kind !== "swap" || !next) return;
+      beginWalletSwap(next);
+      paint();
+      return;
+    }
     if (t.closest("[data-swap-flip]")) {
       if (!state.mode || creating() || !isOrderStep(currentStep())) return;
       flipDirection();
@@ -1524,7 +2033,7 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     if (pickSide) { openSideCoinPicker(pickSide.dataset.swapSide === "get" ? "get" : "pay"); return; }
     // back on the coin step (the start; Sell's comes after its address), whatever came after it
     if (t.closest("[data-swap-choose-coin]")) {
-      // the Wallet's Swap picks its coin on the order itself
+      // Other Cryptos picks its coin on the order itself
       if (state.mode === "other") { openSideCoinPicker(state.kasIsSendSide ? "get" : "pay"); return; }
       state.flowPath = state.flowStart === "sell" ? [{ kind: "sellCoin" }] : [];
       state.payoutOverride = null;
@@ -1543,29 +2052,64 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     }
     const choice = t.closest("[data-swap-choice]");
     if (choice) {
-      const c = coinByKey(choice.dataset.swapChoice);
+      const c = choice.dataset.swapChoice === "kusdt" ? KUSDT_COIN : coinByKey(choice.dataset.swapChoice);
+      // kUSDT isn't offered from a quantum one (K sellCoinScreen, efebfbf2)
+      if (c && isTrestlyCoin(c) && !coinChoiceOffersKusdt()) return;
       if (c) choosePair(c, currentStep().kind === "sellCoin");
       return;
     }
-    // Sell's address step
+    // Sell's and Buy kUSDT's address step
     const sellFrom = t.closest("[data-swap-sell-from]");
     if (sellFrom) {
       // the exchange being made keeps the address it was asked from (K 46bde0ad, L8)
       if (creating()) return;
       const c = sellFromChoiceAt(Number(sellFrom.dataset.swapSellFrom));
       if (!c || c.blocked) return;
-      setSaleFrom(c.target);
+      setKusdtFrom(c.target);
+      state.kusdtFromPickedByPerson = true; // the only place a pick is the person's (K-Desktop caf31b5 #1)
       clearSwapFailure(); // it was about the address before
       paint();
       return;
     }
     if (t.closest("[data-swap-sell-continue]")) {
-      if (currentStep().kind !== "sell" || creating()) return;
-      if (!hasValidSellPick({ target: saleTarget(), choices: sellFromRows().choices })) return;
-      state.coinQuery = "";
-      state.coinExpanded = new Set();
-      state.flowPath.push({ kind: "sellCoin" });
+      const kind = currentStep().kind;
+      if (!SELL_FROM_STEPS.has(kind) || creating()) return;
+      const anyCoin = sellFromIsAnyCoin(kind);
+      if (!hasValidSellPick({ target: kusdtTarget(), choices: sellFromRows(anyCoin).choices })) return;
+      if (anyCoin) {
+        state.coinQuery = "";
+        state.coinExpanded = new Set();
+        state.flowPath.push({ kind: "sellCoin" });
+        paint();
+        return;
+      }
+      // Swap > kUSDT keeps the way round it was flipped to; Buy kUSDT is always Kaspa for kUSDT
+      if (!isKusdt() || (kind === "buyKusdt" && !state.kasIsSendSide)) preparePair(KUSDT_COIN, true);
+      state.flowPath.push({ kind: "form" });
       paint();
+      reschedule();
+      refreshKusdtBalances();
+      return;
+    }
+    // Buy kUSDT: how to pay (K 7dcef32f)
+    const kusdtPay = t.closest("[data-swap-kusdt-pay]");
+    if (kusdtPay) {
+      if (currentStep().kind !== "buyKusdtHow") return;
+      if (kusdtPay.dataset.swapKusdtPay === "kaspa") {
+        // the address step, then the order (K buyKusdtWithKaspaStep: the pair set up on appear)
+        if (!state.kasIsSendSide || !isKusdt()) preparePair(KUSDT_COIN, true);
+        state.flowPath.push({ kind: "buyKusdt" });
+        paint();
+      } else if (kusdtPay.dataset.swapKusdtPay === "card" && cardBuyOffered()) {
+        // the card purchase (K openKusdtCardBuy): Trestly's buy page in a new tab (owner 2026-11-30)
+        openDebitCardBuy();
+      }
+      return;
+    }
+    if (t.closest("[data-swap-buy-kusdt-first]")) {
+      if (currentStep().kind !== "form" || !lacksKusdtNow()) return;
+      // Swap > kUSDT: the other way round on this address is buying kUSDT (K 5d9bb760)
+      if (state.mode === "kusdt") { flipDirection(); paint(); } else buyKusdtInstead();
       return;
     }
     // the "where" step
@@ -1586,24 +2130,39 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
       paint();
       return;
     }
+    const destKusdt = t.closest("[data-swap-dest-kusdt]");
+    if (destKusdt) {
+      const c = state.kusdtDestinations?.[Number(destKusdt.dataset.swapDestKusdt)];
+      if (!c) return;
+      setKusdtFrom(c);
+      // tapped: the address holding most kUSDT is never put over it (K 4ada9c85, K-Desktop caf31b5 #1)
+      state.kusdtFromPickedByPerson = true;
+      paint();
+      return;
+    }
     const proceed = t.closest("[data-swap-continue]");
     if (proceed) {
       if (proceed.disabled) return;
-      if (state.destination === "chosen" && !state.payoutOverride) return;
-      // the Wallet's Swap into Kaspa: where it lands is picked, and its Swap makes the exchange
+      if (!isKusdt() && state.destination === "chosen" && !state.payoutOverride) return;
+      // Swap > Other Cryptos into Kaspa: where it lands is picked, and its Swap makes the exchange
       // (K 5d9bb760 SwapDestinationStep(executes:))
       if (state.mode === "other") { execute(); return; }
+      // M5: a pick from another step that this list doesn't offer goes, even before it has loaded
+      if (isKusdt()) {
+        if (!state.kusdtDestinations) { if (state.kusdtFrom) setKusdtFrom(null); } else resetPickedAddressUnlessListed(state.kusdtDestinations);
+      }
       state.flowPath.push({ kind: "form" });
       paint();
       reschedule();
-      refreshSaleBalances();
+      refreshKusdtBalances();
       return;
     }
     // the order
     if (t.closest("[data-swap-max]")) { setMaxAmount(); return; }
+    if (t.closest("[data-swap-pick-kusdt]")) { swapKusdtInstead(); return; }
     if (t.closest("[data-swap-sale-from]")) { openSaleSourcePicker(); return; }
     if (t.closest("[data-swap-create]")) {
-      // the Wallet's Swap into Kaspa: where it lands is asked next, and that step's Swap makes the
+      // Swap > Other Cryptos into Kaspa: where it lands is asked next, and that step's Swap makes the
       // exchange (K 5d9bb760). Selling Kaspa, From is on the order: the exchange is made here (K bbb15042)
       if (state.mode === "other") {
         if (state.estimate.status !== "success" || creating() || (toCoin().ticker !== "kas" && !state.payoutText.trim())) return;
@@ -1734,10 +2293,11 @@ export async function showSwap({ start = "buy", coin = null, deposit = null, onC
     });
     return true;
   }
-  if (state.flowStart === "swapOther") beginWalletSwap();
+  if (state.flowStart === WALLET_SWAP_STARTS.kusdt || state.flowStart === WALLET_SWAP_STARTS.other) beginWalletSwap(state.flowStart);
   paint();
-  refreshSaleBalances();
+  refreshKusdtBalances();
   readHeldKeys().then(() => { if (currentStep().kind === "complete") paint(); });
+  if (currentStep().kind === "destination" && isKusdt()) loadKusdtDestinations();
   loadNextPayout().then(() => {
     if (currentStep().kind === "destination") paint(); else paintForm();
   });

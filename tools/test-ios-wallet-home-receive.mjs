@@ -3,17 +3,16 @@
 // Chatting Address at 0 KAS (kept while its sheet is up), Receive asking Chatting or Fresh Address,
 // a fresh receive address hidden until it's paid, and no fresh address ever handed out twice
 // (waiting, handed out, Receive's pointer and other screens' holds skipped; every candidate checked
-// on chain, a failed lookup never fresh). Since K iOS cf8b57dd (Trestly closed) the Wallet's row is
-// Kaspa alone and Receive hands out a quantum-protected address. Unknown balances are "--".
+// on chain, a failed lookup never fresh). Receive kUSDT holds its slot. Unknown balances are "--".
 // The pure pieces run here; the rest are source checks. Nothing reaches a network.
 // Run: node tools/test-ios-wallet-home-receive.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, releaseFundedWaiting,
-  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_PAGES, FUND_RECEIVE_OPTION, knownWalletTotal,
-  firstVerifiedFreshIndex, freshRegularIndex,
+  indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, revealReceivePatch, releaseFundedWaiting,
+  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_PAGES, RECEIVE_REVEAL_MS, FUND_RECEIVE_OPTION, knownWalletTotal,
 } from "../src/receive-waiting.js";
+import { firstVerifiedFreshIndex, freshRegularIndex } from "../shared/ui/kusdt-wallet.js";
 
 const root = new URL("..", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -27,6 +26,9 @@ async function check(name, fn) {
 const popup = read("src/popup.js");
 const receive = read("src/receive-screen.js");
 const wallet = read("src/wallet.js");
+const kusdtJs = read("src/kusdt.js");
+const screens = read("src/kusdt-screens.js");
+const kusdtCss = read("src/kusdt.css");
 const styles = read("src/styles.css");
 
 await check("reserved slots: waiting, handed out, the pointer and holds; junk dropped", () => {
@@ -37,21 +39,34 @@ await check("reserved slots: waiting, handed out, the pointer and holds; junk dr
 });
 
 await check("holds: one per purpose and account; a screen's own hold isn't in its way", () => {
-  // a swap's payout alone holds one now (the card buy and Receive kUSDT left with Trestly)
-  assert.deepEqual(Object.keys(FRESH_SLOT_PURPOSE), ["swapPayout"]);
-  const OTHER = "other";
   const h = createFreshSlotHolds();
-  h.hold("a", FRESH_SLOT_PURPOSE.swapPayout, 4);
-  h.hold("a", OTHER, 5);
-  h.hold("b", FRESH_SLOT_PURPOSE.swapPayout, 9);
-  h.hold("a", FRESH_SLOT_PURPOSE.swapPayout, 6); // replaces 4
+  h.hold("a", FRESH_SLOT_PURPOSE.cardBuy, 4);
+  h.hold("a", FRESH_SLOT_PURPOSE.kusdtReceive, 5);
+  h.hold("b", FRESH_SLOT_PURPOSE.cardBuy, 9);
+  h.hold("a", FRESH_SLOT_PURPOSE.cardBuy, 6); // replaces 4
   assert.deepEqual([...h.indices("a")].sort(), [5, 6]);
-  assert.deepEqual([...h.indices("a", { except: OTHER })], [6]);
-  assert.equal(h.held("a", OTHER), 5);
-  h.release("a", OTHER);
-  assert.equal(h.held("a", OTHER), null);
-  h.releaseEverywhere(FRESH_SLOT_PURPOSE.swapPayout);
+  assert.deepEqual([...h.indices("a", { except: FRESH_SLOT_PURPOSE.kusdtReceive })], [6]);
+  assert.equal(h.held("a", FRESH_SLOT_PURPOSE.kusdtReceive), 5);
+  h.release("a", FRESH_SLOT_PURPOSE.kusdtReceive);
+  assert.equal(h.held("a", FRESH_SLOT_PURPOSE.kusdtReceive), null);
+  h.releaseEverywhere(FRESH_SLOT_PURPOSE.cardBuy);
   assert.equal(h.indices("a").size + h.indices("b").size, 0);
+});
+
+await check("a receive address handed out: hidden while it waits only when newly revealed or hidden already", () => {
+  const state = { maxIndex: 2, qMaxIndex: -1, hidden: [1] };
+  const newly = revealReceivePatch(state, 5, { shown: false });
+  assert.equal(newly.waiting, true);
+  assert.equal(newly.patch.maxIndex, 5);
+  assert.deepEqual(newly.patch.hidden.sort(), [1, 3, 4, 5], "the slots between and the slot itself");
+  const wasHidden = revealReceivePatch(state, 1, { shown: false });
+  assert.equal(wasHidden.waiting, true);
+  assert.deepEqual(wasHidden.patch, {}, "already hidden: nothing to write");
+  const shownByHand = revealReceivePatch(state, 2, { shown: false });
+  assert.equal(shownByHand.waiting, false, "one you showed stays shown");
+  assert.deepEqual(shownByHand.patch, {});
+  const shown = revealReceivePatch(state, 1, { shown: true });
+  assert.deepEqual(shown.patch.hidden, []);
 });
 
 await check("a waiting address comes back once it holds Kaspa; unknown never counts", () => {
@@ -72,13 +87,14 @@ await check("the fund button: a chatting balance known to be 0, or its sheet sti
   assert.equal(FUND_RECEIVE_OPTION.title, "Receive Kaspa");
 });
 
-await check("Receive has two buttons, Fresh Address first; its quantum address is handed out as it's picked (K iOS cf8b57dd)", () => {
+await check("Receive has two buttons, Fresh Address first; a second on screen hands it out (K 5d9bb760)", () => {
   assert.deepEqual(RECEIVE_PAGES.map((p) => [p.id, p.title]), [["fresh", "Fresh Address"], ["chatting", "Chatting Address"]]);
+  assert.equal(RECEIVE_REVEAL_MS, 1000);
   assert.match(receive, /page: "fresh"/);
-  assert.match(receive, /fresh = await wallet\.freshReceive\(\)/);
-  assert.match(receive, /if \(fresh\.revealed\) noteFreshAddress\(main, fresh\.address\);/);
-  assert.match(receive, /notes: \[RECEIVE_NOTES\.kaspaOnly, RECEIVE_NOTES\.quantum, RECEIVE_NOTES\.receiveUse\]/);
+  assert.match(receive, /fresh = await wallet\.freshReceive\(\{ reveal: false \}\)/, "found without being handed out");
+  assert.match(receive, /if \(state\.page === "fresh" && !\(await handOut\(\)\)\) return;\n\s+copyText\(address\);/, "copied: handed out first");
   assert.match(receive, /wallet\.identityFor\(accountId\)/, "the chatting address from the recovery phrase");
+  assert.match(wallet, /if \(!reveal\) \{ holdFreshSlot\(purpose, index, account\.id\); return answer\(index, address\); \}/);
 });
 
 await check("a total from the kept figures only when every revealed address has one", () => {
@@ -103,17 +119,18 @@ await check("a fresh slot: every candidate checked, a failed lookup asked twice 
   assert.equal(all.reason, "allUsed", "no unchecked 21st");
 });
 
-await check("Wallet tab: the Kaspa row opening Manage Addresses, three squares (no Cold Storage: it's in the K app), Transact (K a512e744, cf8b57dd)", () => {
-  assert.match(popup, /\$\{kaspaRowHtml\(\{ amount: totalSompi != null \? `\$\{wallet\.formatKas\(totalSompi, 8\)\} KAS` : "--", worth: totalSompi != null && !IS_TESTNET \? wallet\.formatFiat\(totalSompi, s\.price\) : "" \}\)\}/);
-  assert.match(popup, /\$\("#kaspa-row"\)\.onclick = \(\) => showManageAddresses\(\{/);
-  assert.match(read("src/wallet-home.js"), /id="kaspa-row" aria-label="Kaspa balance, open Manage Addresses"/);
-  assert.doesNotMatch(popup, /showAssets|kusdtCardHtml|openManageKusdt|startKusdt|kusdt-screens/);
+await check("Wallet tab: one Assets row opening a row per asset, three squares (no Cold Storage: it's in the K app), Transact (K a512e744)", () => {
+  assert.match(popup, /\$\{assetsRowHtml\(assetsWorth\(s\)\)\}/);
+  const assets = popup.slice(popup.indexOf("function showAssets()"), popup.indexOf("// --- Expired .kachat names"));
+  assert.match(assets, /id="total-balance" aria-label="Kaspa balance, open Manage Addresses"/);
+  assert.match(assets, /\$\{kusdtCardHtml\(\)\}/);
+  assert.match(assets, /const fiat = total != null && !IS_TESTNET \? wallet\.formatFiat\(total, s\.price\) : "";/);
+  assert.match(assets, /\$\{total != null \? `\$\{esc\(wallet\.formatKas\(total, 8\)\)\} KAS` : "--"\}/);
   for (const title of ["Portfolio", "Your Usernames", "Buy/Sell History"]) assert.ok(popup.includes(`title: "${title}", icon: `), title);
   assert.ok(!popup.includes('title: "Cold Storage"'));
   const transact = popup.slice(popup.indexOf('bindActionPanel($("#transact")'), popup.indexOf("bindWalletPriceCard("));
-  assert.deepEqual([...transact.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy"]);
-  assert.match(transact, /title: "Buy", icon: HOME_ICONS\.cart, action: \(\) => import\("\.\/swaps\.js"\)\.then\(\(m\) => m\.showSwap\(\{ start: "buy", onClose: back \}\)\)/);
-  assert.match(transact, /title: "Send", icon: HOME_ICONS\.send, disabled: !main, action: sendKaspa/, "Send is Kaspa: no chooser");
+  assert.deepEqual([...transact.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
+  assert.match(screens, /<button class="wallet-balance-row" id="kusdt-card" aria-label="kUSDT balance, open Manage kUSDT">/);
   assert.match(styles, /\.wallet-balance-row-amount \{/);
   assert.match(styles, /\.toolbar-balance\.toolbar-fund \{/);
 });
@@ -128,7 +145,7 @@ await check("the fund button opens Buy Kaspa with Receive Kaspa; kept while its 
   assert.match(popup, /const fund = showsFundButton\(s\.balances\?\.main \?\? null, fundFlowOpen\(\)\);/);
   assert.match(popup, /if \(fundButton\) fundButton\.onclick = \(\) => openFundChattingAddress\(s\);/);
   assert.match(popup, /label: FUND_RECEIVE_OPTION\.title, subtitle: FUND_RECEIVE_OPTION\.subtitle, icon: ICONS\.qr, onClick: \(\) => \{ openChattingQr\(s, back\); \}/);
-  assert.doesNotMatch(popup, /Buy Kaspa with Debit Card/);
+  assert.match(popup, /IS_TESTNET \? null : \{ label: "Buy Kaspa with Debit Card"/);
 });
 
 await check("a window leaving its account lets go of its holds", () => {
@@ -136,23 +153,30 @@ await check("a window leaving its account lets go of its holds", () => {
 });
 
 await check("wallet.js: a fresh receive address waits off the list and is never handed out twice", () => {
-  // Receive: a quantum slot claimed past the chain's end, hidden and waiting, then handed out for good
-  // with the pointer moved to it; a regular pointer it replaces is kept as handed out (K iOS cf8b57dd)
-  assert.match(wallet, /const \{ index, address \} = await claimFreshQuantumSlot\(account, \{ shown: false \}\);\n\s+if \(!address\) return null;\n\s+await markReceiveHandedOut\(account\.id, index, \{ pointer: true \}\);/);
-  assert.match(wallet, /if \(state\.receiveIndex != null && !isQuantumIndex\(state\.receiveIndex\)\) handedOut\.add\(state\.receiveIndex\);/);
-  assert.match(wallet, /if \(state\.receiveIndex != null && isQuantumIndex\(state\.receiveIndex\)\) \{\n\s+const address = await addressAt\(state\.receiveIndex\);\n\s+if \(!address\) return null;/, "decides nothing while the pointer's address can't be worked out");
-  assert.match(wallet, /locks\.request\(`kapay-receive-\$\{account\.id\}`, pick\)/, "picks run one at a time");
-  assert.match(wallet, /&& i !== state\.receiveIndex && !state\.receiveHandedOut\.includes\(i\)\);/, "Generate never recycles Receive's slot");
+  assert.match(wallet, /await revealWaitingSlot\(account\.id, index, \{ extra: \{ receiveIndex: index \}, picked: \{ except: purpose \} \}\);/);
+  assert.doesNotMatch(wallet, /setSpendingHidden\(index, false, account\.id\);\n\s+return derived;/, "Receive no longer shows its address");
   assert.match(wallet, /receiveHandedOut: indexList\(\[\.\.\.current\.receiveHandedOut, \.\.\.indexList\(next\.receiveHandedOut\)\]\),/, "handed out stays handed out");
   assert.match(wallet, /return reservedReceiveIndices\(state\.receiveWaiting, state\.receiveIndex, \[\.\.\.state\.receiveHandedOut, \.\.\.freshSlotHolds\.indices\(accountId, \{ except \}\)\]\);/);
-  assert.match(wallet, /if \(used === false && !reservedIn\(await spendingState\(account\.id\), account\.id\)\.has\(index\)\) return index;/, "a slot handed out while the probe was out is passed over");
+  assert.match(wallet, /if \(now\.hidden\.includes\(index\) && !reservedIn\(now, account\.id, \{ except: purpose \}\)\.has\(index\)\) return index;/, "a slot handed out or shown while the probe was out is passed over");
   assert.match(wallet, /if \(purpose\) freshSlotHolds\.hold\(account\.id, purpose, index\);\n\s+\/\/ history, or a balance/, "held while its check runs");
   assert.match(wallet, /export async function nextSwapPayoutAddress\(\{ skip = \[\] \} = \{\}\)/);
   assert.match(wallet, /export async function reserveSwapPayoutAddress\(shown = null, \{ skip = \[\] \} = \{\}\)/);
   // the debit card buy opens Trestly's site and asks for no address here (owner 2026-11-30)
   assert.doesNotMatch(wallet, /CardBuyAddress/);
-  assert.match(wallet, /return saveSpendingState\(account\.id, \{ hidden: revealedSpendingIndices\(state\)\.filter\(\(i\) => !keep\.has\(Number\(i\)\)\), receiveWaiting: \[\] \}\);/, "Hide All forgets the waiting ones");
+  assert.match(wallet, /return saveSpendingState\(account\.id, \{ hidden: revealedSpendingIndices\(state\)\.filter\(\(i\) => !keep\.has\(Number\(i\)\)\), receiveWaiting: \[\], autoHidden: \[\] \}\);/, "Hide All forgets the waiting ones");
   assert.match(wallet, /const released = await releaseFundedWaitingSlots\(account\.id,/);
+});
+
+await check("kUSDT: Receive holds its fresh slot and lets go on Done; Generate skips it; the reserved slots wired", () => {
+  assert.match(screens, /fresh: fixedHolding \? null : w\.freshReceive\(\{ hold: true \}\)/);
+  assert.match(screens, /try \{ w\.releaseFreshReceive\(\); \} catch/);
+  assert.match(screens, /\$\("#back"\)\.onclick = done;/);
+  assert.match(screens, /await revealKusdtSlot\(R\.fresh\.index, owner, \{ waiting: true \}\);/);
+  assert.match(kusdtJs, /reservedSpendingIndices: \(\{ exceptReceiveHold = false \} = \{\}\) => \[\.\.\.wallet\.reservedFreshIndices\(ctx\.accountId, \{ except: exceptReceiveHold \? wallet\.FRESH_SLOT_PURPOSE\.kusdtReceive : null \}\)\],/);
+  assert.match(kusdtJs, /heldFreshReceiveIndex: \(\) => wallet\.heldFreshSlot\(wallet\.FRESH_SLOT_PURPOSE\.kusdtReceive, ctx\.accountId\),/);
+  assert.match(kusdtJs, /holdFreshReceiveIndex: \(index\) => wallet\.holdFreshSlot\(/);
+  assert.match(kusdtJs, /releaseFreshReceiveIndex: \(\) => wallet\.releaseFreshSlot\(/);
+  assert.match(kusdtJs, /if \(waiting\) await wallet\.revealFreshReceiveSlot\(index, \{ accountId, holdsKusdt: kusdtListedIndices\(\)\.has\(index\) \}\);/);
 });
 
 console.log(`\n${passed} passed`);

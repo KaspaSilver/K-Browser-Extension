@@ -15,7 +15,7 @@ export const SWAP_PORTFOLIO_TEXT = Object.freeze({
 
 /** The swap as Add to Portfolio's two steps take it (K SwapService.portfolioCandidate), or null when
  *  its amounts can't be read. `currency`: the app's. `sourceAddress`: your own address on the Kaspa
- *  side - where bought Kaspa landed, or (a past Trestly trade, before Trestly closed) the address that traded; a ChangeNOW sale's pay-in
+ *  side - where bought Kaspa landed, or (Trestly) the address that traded; a ChangeNOW sale's pay-in
  *  address is ChangeNOW's, so none. `keys`: every key the swap may already be in a portfolio under. */
 export function swapPortfolioCandidate(swap, { currency = "usd" } = {}) {
   const prefill = portfolioPrefill(swap);
@@ -27,7 +27,7 @@ export function swapPortfolioCandidate(swap, { currency = "usd" } = {}) {
     : null;
   return {
     isSwap: true,
-    // what the Swap section shows: ChangeNOW's exchange id, or a past Trestly trade's Kaspa txid
+    // what the Swap section shows: ChangeNOW's exchange id, or the Trestly trade's Kaspa txid
     shownId: String(swap.id),
     sourceTxId: swapSourceTxId(swap.id),
     keys: swapPortfolioKeys(swap),

@@ -201,10 +201,14 @@ check("Manage Addresses: the Total Balance card shows Chatting / Spending, \"--\
   assert.match(manage, /fiatText: totals\.total != null \? fiatTextFor\(totals\.total, repaint\) : "",/);
 });
 
-check("Hide All hides every spending address (it waited for kUSDT until Trestly closed, K iOS cf8b57dd)", () => {
+check("Hide All waits for kUSDT, then clears empty kUSDT addresses (6dfa609, caf31b5)", () => {
   const hideAll = between(manage, 'title: "Hide All Addresses?",', "\n    });");
-  assert.match(hideAll, /try \{ await wallet\.hideAllSpending\(\); \} catch \(error\) \{ toast\(error\.message\); \}/);
-  assert.doesNotMatch(hideAll, /kusdt|tokens\./);
+  assert.match(hideAll, /if \(tokens\.heldHoldings\(\) == null\) \{ try \{ await tokens\.refreshIfStale\(\); \}/);
+  assert.match(hideAll, /if \(kusdtAccount\(\) !== owner\) return;/);
+  assert.match(hideAll, /if \(tokens\.heldHoldings\(\) == null \|\| tokens\.clearShownEmpty\(\) === false\) \{/);
+  assert.match(hideAll, /toast\("Your kUSDT balances couldn't be checked yet\. Try Hide All again in a moment\."\);/);
+  assert.ok(hideAll.indexOf("clearShownEmpty") < hideAll.indexOf("wallet.hideAllSpending(kusdtListedIndices())"), "cleared first, then the listed ones are kept");
+  assert.match(read("shared/ui/kusdt-wallet.js"), /function clearShownEmpty\(\) \{\n[^]*?if \(!owner \|\| holdings == null\) return false;/, "the engine refuses while unknown");
 });
 
 if (failures.length) {

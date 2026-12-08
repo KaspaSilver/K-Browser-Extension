@@ -63,7 +63,8 @@ export function replaceSpendingPatch(state, { oldIndex, newIndex, hidesOld }) {
 
 /**
  * The addresses the one-time tidy hides (K hideEmptyUsedAddressesOnce): every shown spending address
- * that is used and holds nothing, except `keep` (the primary, .kachat name holders). `rows`: { index, hidden, used, balanceSompi }. Null while any shown row's use or balance
+ * that is used and holds nothing, except `keep` (the primary, what Manage kUSDT lists, .kachat name
+ * holders). `rows`: { index, hidden, used, balanceSompi }. Null while any shown row's use or balance
  * is unknown: it waits for a later load.
  */
 export function emptyUsedTidyTargets(rows, keep = new Set()) {

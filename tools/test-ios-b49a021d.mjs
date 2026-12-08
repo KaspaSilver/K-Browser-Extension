@@ -1,14 +1,13 @@
 // K iOS b49a021d / d88891ea, as K-Desktop 1cbe77e, 6b42f14, ecb4257, 76d4a7f and c8e775a have them:
-// past kUSDT swaps still read in Buy/Sell History (new ones left with Trestly, K iOS cf8b57dd); a
-// deposit's Send KAS from K only once; its checks stop at an end
+// kUSDT swaps in Buy/Sell History; a deposit's Send KAS from K only once; its checks stop at an end
 // state; Rename in place on address cards, saved once as it ends; expired usernames on Wallet's dot,
 // Your Usernames' "1 Expired" and a red pill; reminders for every name, a week before grace ends
-// too; a fresh payout skips used slots; Send refuses From = To.
+// too; a fresh payout skips kUSDT and used slots; Send refuses From = To.
 // Source checks, plus the pieces that run on their own (the history entry, the rename).
 // Run: node tools/test-ios-b49a021d.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { displayTicker } from "../shared/ui/swap-quote.js";
+import { kusdtSwapHistoryEntry, displayTicker, portfolioPrefill } from "../shared/ui/swap-quote.js";
 
 const root = new URL("..", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -27,13 +26,23 @@ const wallet = read("src/wallet.js");
 const send = read("src/send.js");
 const TXID = "ab".repeat(32);
 
-await check("a past kUSDT swap still reads: its ticker", () => {
+await check("a kUSDT swap's history entry: its txid, the address, Finished or Sending, marked Trestly", () => {
+  const e = kusdtSwapHistoryEntry({ txid: TXID, bought: true, confirmed: false, kasText: "10", kusdtText: "1.25", address: "kaspa:q1" });
+  assert.equal(e.id, TXID);
+  assert.equal(e.fromTicker, "kas");
+  assert.equal(e.toTicker, "kusdt");
+  assert.equal(e.toAmount, "1.25");
+  assert.equal(e.status, "sending");
+  assert.equal(e.provider, "trestly");
+  assert.equal(e.payoutAddress, "kaspa:q1");
+  assert.equal(kusdtSwapHistoryEntry({ txid: "", bought: true }), null);
   assert.equal(displayTicker("kusdt"), "kUSDT");
   assert.equal(displayTicker("btc"), "BTC");
+  assert.match(portfolioPrefill({ ...e, status: "finished", fromAmount: "10", toAmount: "1.25", createdAt: 1 })?.notes || "kUSDT swap (Trestly)", /kUSDT swap \(Trestly\)|ChangeNOW/);
 });
 
-await check("Buy/Sell History: a past kUSDT swap's row says Trestly, its details ask the network", () => {
-  assert.doesNotMatch(swaps, /recordKusdtSwap|noteKusdtSwap/, "no new ones are recorded");
+await check("Buy/Sell History: the kUSDT swap recorded after the trade, its row says Trestly, its details ask the network", () => {
+  assert.match(swaps, /noteKusdtSwap\(\{ record, target, owner \}\);\n\s+\/\/ and in Buy\/Sell History[^\n]*\n\s+try \{ recordKusdtSwap\(record, target\.address\); \}/);
   assert.match(swaps, /\$\{esc\(dateText\(swap\.createdAt\)\)\} · \$\{esc\(providerName\(swap\)\)\}/);
   assert.match(swaps, /const providerName = \(swap\) => \(swap\.provider === "trestly" \? "Trestly" : "ChangeNOW"\);/);
   assert.match(swaps, /Trestly's kUSDT pool on Kaspa/);
@@ -105,7 +114,7 @@ await check("Rename in place: saved once as it ends, Escape keeps the old name, 
   b.input().value = "Changed";
   b.input().fire("keydown", { key: "Escape" });
   assert.deepEqual(saved, [], "Escape keeps the old name");
-  for (const file of ["src/manage.js"]) {
+  for (const file of ["src/manage.js", "src/kusdt-screens.js"]) {
     const src = read(file);
     assert.match(src, /import \{ startInlineRename, inlineRenameActive \} from "\.\/inline-rename\.js";/, file);
     assert.match(src, /\/\/ a card's name is being typed: the rename's end repaints \(inline-rename\.js\)\n\s+if \(inlineRenameActive\(\)\) return;/, file);
@@ -137,7 +146,7 @@ await check("reminders for every name: the last call on the chatting address's t
   assert.match(notifier, /\} else if \(!s\.weekNoted && grace > 2n \* WEEK_MS && now >= graceEndsAt - WEEK_MS\) \{\n\s+post\(`graceweek-/);
 });
 
-await check("a fresh payout: past every revealed slot, checked on chain; the slot shown is the one reserved", () => {
+await check("a fresh payout: past every revealed slot, skipping kUSDT ones, checked on chain; the slot shown is the one reserved", () => {
   assert.match(wallet, /export async function nextSwapPayoutAddress\(\{ skip = \[\] \} = \{\}\)/);
   // every candidate checked, a failed lookup never fresh (K-Desktop caf31b5: firstVerifiedFreshIndex)
   assert.match(wallet, /return verifiedFreshRegularSlot\(account, \{ skip, purpose: FRESH_SLOT_PURPOSE\.swapPayout \}\);/);
@@ -145,7 +154,7 @@ await check("a fresh payout: past every revealed slot, checked on chain; the slo
   assert.match(wallet, /export async function reserveSwapPayoutAddress\(shown = null, \{ skip = \[\] \} = \{\}\)/);
   assert.match(wallet, /picked\.index > state\.maxIndex/, "a slot another window took isn't reserved twice");
   // exactly the slot previewed (K e0ecf6ec): none shown refuses, and a different one too
-  assert.match(swaps, /const reserved = await wallet\.reserveSwapPayoutAddress\(state\.nextPayout\);/);
+  assert.match(swaps, /const reserved = await wallet\.reserveSwapPayoutAddress\(state\.nextPayout, \{ skip: kusdtListedIndices\(\) \}\);/);
 });
 
 await check("Send refuses From = To (Compound UTXOs aside)", () => {

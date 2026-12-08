@@ -1,8 +1,8 @@
-// Address cards in Manage Addresses (K iOS 824a30bb ManagedAddressCard, K-Desktop d1d0d07 /
-// 0dc7311): each address on a card like the Total Balance card, with Copy, Send, Receive and Rename
-// (not the Chatting Address) and Tap to View History; the ⋮ keeps Send to Chatting Address and Hide;
-// Address Visibility and Discover at the top right; the floating + asks Regular or Quantum-Protected
-// (Manage kUSDT went with Trestly, K iOS cf8b57dd);
+// Address cards in Manage Addresses and Manage kUSDT (K iOS 824a30bb ManagedAddressCard, K-Desktop
+// d1d0d07 / 0dc7311): each address on a card like the Total Balance card, with Copy, Send, Receive
+// and Rename (not the Chatting Address) and Tap to View History; the ⋮ keeps Send to Chatting
+// Address and Hide (and Combine Coins for kUSDT); Address Visibility and Discover at the top right;
+// the floating + asks Regular or Quantum-Protected (Manage kUSDT's adds a fresh regular address);
 // history pages show the full address and have no Send / Receive unless a notification opened
 // them. Use Their Username fills in the bare name. Source checks only.
 // Run: node tools/test-address-cards.mjs
@@ -19,6 +19,7 @@ function check(name, fn) {
 }
 
 const manage = read("src/manage.js");
+const kusdt = read("src/kusdt-screens.js");
 
 // the card itself, evaluated
 const cardSource = manage.slice(manage.indexOf("export function quantumTagHtml"), manage.indexOf("// SF Symbols these screens use"));
@@ -72,10 +73,8 @@ check("Manage Addresses: Discover and Address Visibility at the top right; the +
   assert.match(manage, /id="discover" aria-label="Discover Addresses"/);
   assert.match(manage, /id="visibility" aria-label="Address Visibility"/);
   assert.match(manage, /id="new-address" aria-label="New Address"/);
-  // Receive hands out quantum-protected addresses since K iOS cf8b57dd; no kUSDT words left
-  assert.match(manage, /label: "Regular Address", subtitle: "A standard Kaspa address\."/);
-  assert.match(manage, /label: "Quantum-Protected Address", subtitle: "Like Receive gives you\. Keeps its key hidden until it spends\."/);
-  assert.doesNotMatch(manage, /kUSDT included|kUSDT can.t|refuseHidingKusdtListed/);
+  assert.match(manage, /label: "Regular Address", subtitle: "Like Receive gives you\. Works with everything, kUSDT included\."/);
+  assert.match(manage, /label: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends\. kUSDT can't be sent to or received on it\."/);
   assert.doesNotMatch(manage, /title: "Address Actions",\n\s+cancel: false,\n\s+rows: state\.discovery/);
 });
 
@@ -85,6 +84,25 @@ check("an address's page: the full address on its card; Send / Receive only when
   assert.match(manage, /if \(row\) showSpendingAddress\(\{ row, onBack, showsSendReceive: true \}\);/, "a notification's page keeps them");
   assert.match(manage, /showManageAddress\(\{ address: state\.chatting\.address, onBack: back, onChangeIdentity, showsSendReceive: false \}\);/);
   assert.match(manage, /const showsSendReceive = opts\.showsSendReceive !== false;/);
+  assert.match(kusdt, /function openAddressPage\(id, \{ onBack, showsSendReceive = false \}\)/);
+  assert.match(kusdt, /<div class="bal-card-address mono selectable">\$\{esc\(h\.address\)\}<\/div>/);
+});
+
+check("Manage kUSDT: the same card, no quantum tag, no Rename on the Chatting Address; the ⋮ holds Send to Chatting Address, Combine Coins and Hide", () => {
+  assert.match(kusdt, /import \{ managedAddressCardHtml \} from "\.\/manage\.js";/);
+  const row = kusdt.slice(kusdt.indexOf("const rowHtml = (h) => {"), kusdt.indexOf("const paint = () => {", kusdt.indexOf("const rowHtml = (h) => {")));
+  assert.doesNotMatch(row, /tagHtml/);
+  assert.match(row, /\.\.\.\(chatting \? \[\] : \[\{ action: "rename", icon: "rename", title: "Rename" \}\]\),/);
+  assert.match(kusdt, /const hasMenu = \(h\) => h\.spendingIndex != null \|\| h\.coinCount > 1;/, "the Chatting Address's ⋮ only for Combine Coins");
+  const menu = kusdt.slice(kusdt.indexOf("const rowMenu = (id, anchor) => {"), kusdt.indexOf("const rename = (h) =>"));
+  assert.match(menu, /title: "Send to Chatting Address"/);
+  assert.match(menu, /title: "Combine Coins"/);
+  assert.match(menu, /title: "Hide Address"/);
+  // in the panel beside the ⋮ (K iOS 4b37172c)
+  assert.match(menu, /openActionPanel\(anchor, \{ label: labelOf\(h\), align: "end", below: "auto", items: \(\) => items \}\);/);
+  assert.doesNotMatch(menu, /Rename Address|Copy Address|Show QR Code/);
+  assert.match(kusdt, /id="kusdt-visibility"/);
+  assert.match(kusdt, /\$\("#kusdt-new"\)\.onclick = generate;/, "the + adds a fresh regular address");
 });
 
 check("Use Their Username fills in the bare name", () => {

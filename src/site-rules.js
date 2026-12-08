@@ -1,6 +1,8 @@
 // The website broker's rules with no browser in them, shared by background.js (the worker) and
 // approve.js (the approval window), and checked by tools/test-site-rules.mjs (audit 2026-11-07).
 
+import { siteErrorAnswer } from "./trestly-site.js";
+
 // --- answers to the site ----------------------------------------------------------------------
 
 export const rejected = () => ({ error: { code: 4001, message: "The request was rejected in K." } });
@@ -19,6 +21,9 @@ export function maybeSent(txid = "") {
  */
 export function approvalAnswer(entry, message) {
   if (message?.outcomeUnknown) return maybeSent(message.txid);
+  // a trade Trestly's site asked for ended in its own error: its code and words go back
+  const siteError = siteErrorAnswer(message?.siteError);
+  if (siteError) return siteError;
   if (message?.error) return entry?.sending ? maybeSent() : rejected();
   return { result: message?.result };
 }
@@ -33,8 +38,8 @@ export function claimDecision({ entry, unlocked, loggedOut, connected = true }) 
   if (!entry || entry.done) return { ok: false, reason: "expired" };
   if (loggedOut) return { ok: false, reason: "signedOut" };
   if (!unlocked) return { ok: false, reason: "locked" };
-  // connecting needs no connection yet
-  if (entry.kind !== "connect" && !connected) return { ok: false, reason: "disconnected" };
+  // connecting (K's Kaspa address, or its Ethereum one on Trestly's buy page) needs no connection yet
+  if (entry.kind !== "connect" && entry.kind !== "ethConnect" && !connected) return { ok: false, reason: "disconnected" };
   return { ok: true };
 }
 
@@ -71,7 +76,7 @@ export function cooldownLeft(rejectedAt, now) {
 }
 
 // The kinds a site not connected yet can ask for (Connect): each opens K with no click of yours.
-export const UNASKED_KINDS = Object.freeze(["connect"]);
+export const UNASKED_KINDS = Object.freeze(["connect", "ethConnect"]);
 
 /**
  * Milliseconds before a `kind` request from a site may open K: the site's own cooldown after its
