@@ -30,7 +30,7 @@ import {
 } from "./ui.js";
 import { kusdtCoinIconHtml } from "./kusdt-icons.js";
 import { ENDPOINT_DEFAULTS, DEFAULT_MAINNET_INDEXER, getEndpoint, getEndpointOverride, setEndpoint } from "../shared/engine/endpoints.js";
-import { tabTopHtml, bindTabTop } from "./dock.js";
+import { tabTopHtml, bindTabTop, paintStatusDot } from "./dock.js";
 import { kachatRegistry } from "./kachat-names.js";
 import { KachatNamesService } from "../shared/engine/kachat-names/service.js";
 import { connections, removeConnection } from "./approve.js";
@@ -76,11 +76,32 @@ function rowHtml(id, icon, label, value = "", danger = false) {
  *                                      and chatting address once the password confirms it
  * @param {Function} [opts.onDonate]    the Donate to K row (the tab only, mainnet)
  */
+// --- the status dot (owner, 2026-12-10): on Settings only, graded by a timed check of the node -----
+// green answered within a second, yellow slower or not synced (or still connecting), red no node.
+// Checked when Settings shows, every 20 seconds while it does, and on a click of the dot.
+const CONNECTION_CHECK_MS = 20_000;
+let connectionTimer = null;
+let checking = null;
+function checkConnection() {
+  checking ??= wallet.connectionHealth()
+    .then((found) => { if (app.dataset.screen === "settings" && document.getElementById("tab-dot")) paintStatusDot(found); })
+    .finally(() => { checking = null; });
+  return checking;
+}
+function watchConnection() {
+  clearInterval(connectionTimer);
+  checkConnection();
+  connectionTimer = setInterval(() => {
+    if (!document.getElementById("tab-dot")) { clearInterval(connectionTimer); connectionTimer = null; return; }
+    checkConnection();
+  }, CONNECTION_CHECK_MS);
+}
+
 export async function showSettings(opts) {
   const { onBack, appSettings = false, isDockTab = false, onLogOut = null, onDelete = null, onDonate = null } = opts;
   const back = () => showSettings(opts);
   render(`
-    ${isDockTab ? tabTopHtml("Settings") : navHeader({ title: appSettings ? "App Settings" : "Settings" })}
+    ${isDockTab ? tabTopHtml("Settings", { statusDot: true, backupBanner: true }) : navHeader({ title: appSettings ? "App Settings" : "Settings" })}
     <section class="screen settings ${isDockTab ? "settings-tab" : ""}">
       <div class="glass list">
         ${appSettings ? rowHtml("security", ICONS.lockShieldSmall, "Security") : rowHtml("account", PERSON_CIRCLE, "Account")}
@@ -96,8 +117,7 @@ export async function showSettings(opts) {
         </button>
       </div>` : ""}
     </section>`, "settings");
-  if (isDockTab) bindTabTop();
-  else $("#back").onclick = onBack;
+  if (isDockTab) { bindTabTop({ onDot: checkConnection }); watchConnection(); } else $("#back").onclick = onBack;
   const on = (id, fn) => { const row = $(`#${id}`); if (row) row.onclick = fn; };
   on("account", () => showAccountPage({ onBack: back, onDelete, onSwitch: onLogOut }));
   on("security", () => showSecurity({ onBack: back }));

@@ -33,7 +33,7 @@ import { kachatLive, kachatNames, kachatRegistry, forgetKachatSigner } from "./k
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
 import { faucetCardHtml, startFaucetClaim, noteFaucetBalance, faucetPending } from "./faucet.js";
 import { showSettings, K_DONATION_ADDRESS } from "./settings.js";
-import { setBackupContext, backupBannerHtml, bindBackupBanner, hygieneCardHtml, bindHygieneCard, clearBackupFlow } from "./account-backup.js";
+import { setBackupContext, hygieneCardHtml, bindHygieneCard, clearBackupFlow } from "./account-backup.js";
 import { showApproval, followOwedConnections } from "./approve.js";
 import { confirmSpend, cancelSpendPrompt } from "./spend-auth.js";
 import { setShownAccount, shownAccount, followsSwitch } from "./account-scope.js";
@@ -205,10 +205,10 @@ async function followAccountSwitch() {
 // --- home: K iOS's Wallet tab ----------------------------------------------------------------
 //
 // Section for section as WalletView lays it out since K iOS a512e744 (K-Desktop 032e31d, owner
-// 2026-12-02): the toolbar (connection dot and Buy/Sell History's clock, the whole hot wallet's balance in
-// the middle - Tap To Fund Your Chatting Address while the chatting balance is 0 - the eye, the bell, then
-// expand and lock), the backup
-// banner while it's owed and the pinned "Wallet" title; then Kaspa's price, the Assets row (opening a row
+// 2026-12-02): the toolbar (Buy/Sell History's clock, the whole hot wallet's balance in the middle - Tap
+// To Fund Your Chatting Address while the chatting balance is 0 - the eye, the bell, then expand and
+// lock; the connection's dot and the backup banner are on Settings only, owner 2026-12-10) and the
+// pinned "Wallet" title; then Kaspa's price, the Assets row (opening a row
 // for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Portfolio and Your Usernames as squares
 // (Buy/Sell History is the clock at the top left since K iOS 63daa3ed; its square was Covenants' there). Send, Receive, Request Payment, Swap and Buy with Debit Card rise out
 // of Transact, the pill at the bottom (wallet-home.js). Portfolio keeps its dock item here, as on
@@ -219,11 +219,6 @@ async function followAccountSwitch() {
 
 let homeState = null;
 
-function connectionDot(state) {
-  const cls = state === "ok" ? "ok" : state === "bad" ? "bad" : "busy";
-  const label = state === "ok" ? "Connected" : state === "bad" ? "Not connected" : "Connecting";
-  return `<button class="dot-button" id="dot" aria-label="${label}" title="${label}"><span class="dot ${cls}"></span></button>`;
-}
 
 // --- Starter tip (K iOS 63daa3ed StarterTipsPresenter; starter-tips.js) ----------------------------
 // Once a popup, 3 s after the Wallet shows: Get a Username, where usernames are live and a complete read
@@ -419,7 +414,6 @@ function paintHome() {
     <div class="profile">
       <header class="toolbar">
         <div class="toolbar-left">
-          ${connectionDot(s.connection)}
           <button class="icon" id="swap-history" aria-label="Buy/Sell History" title="Buy/Sell History">${HOME_ICONS.history}</button>
         </div>
         ${fund ? `<button class="toolbar-balance toolbar-fund" id="fund" title="${esc(FUND_BUTTON_TEXT)}">
@@ -436,7 +430,6 @@ function paintHome() {
           <button class="icon" id="lock" aria-label="Lock" title="Lock">${ICONS.lock}</button>
         </div>
       </header>
-      ${backupBannerHtml()}
       <div class="profile-title"><h1>Wallet</h1></div>
       <section class="profile-body">
         ${graceBannerHtml(s)}
@@ -456,7 +449,6 @@ function paintHome() {
       ${transactPillHtml()}
     </div>`, "home");
 
-  $("#dot").onclick = () => toast(s.connection === "ok" ? `Connected to ${wallet.connectedNodeUrl().replace(/^wss:\/\//, "")}` : s.connection === "bad" ? "Can't reach a Kaspa node - retrying" : "Connecting to the Kaspa network…");
   const copyBalance = () => { if (totalSompi != null) copyText(wallet.formatKas(totalSompi, 8), "Balance"); };
   const balanceButton = $("#balance");
   if (balanceButton) balanceButton.onclick = copyBalance;
@@ -465,7 +457,6 @@ function paintHome() {
   $("#lock").onclick = lockWallet;
   $("#bell").onclick = openBell;
   bindGraceBanner(s);
-  bindBackupBanner(showHome);
   bindHygieneCard(showHome);
   const expand = $("#expand");
   if (expand) expand.onclick = async () => { await ext.tabs.create({ url: ext.runtime.getURL("popup.html?view=tab") }); window.close(); };

@@ -30,7 +30,6 @@ import { feesButtonHtml, showUsernameFees } from "./kachat-fees.js";
 import { IS_TESTNET } from "./net.js";
 import * as dock from "./dock.js";
 import * as live from "./kachat-live.js";
-import { backupBannerHtml, bindBackupBanner } from "./account-backup.js";
 
 
 const redact = (text) => `<span class="redacted">${esc(text)}</span>`;
@@ -135,7 +134,6 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
         <button class="icon plain accent" id="how" aria-label="How it works">${SYMBOLS.question}</button>
       </div>
     </header>
-    ${backupBannerHtml()}
     <section class="km km-hub">
       <div class="km-hero compact">
         <div class="km-usernames-title">Usernames</div>
@@ -155,8 +153,6 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
   dock.remember(() => again());
   if (onBack) $("#back").onclick = onBack;
   bindStats();
-  // .kachat has no title: the backup banner sits under the bar (KaPay iOS 953b255)
-  bindBackupBanner(() => again());
   // About .kachat, full screen (KaPay iOS e188209: it was a half sheet)
   $("#how").onclick = () => { const top = at(); live.hub.onChange = null; showAboutKachat({ onBack: () => again(top) }); };
   const scroller = app.querySelector(".km");

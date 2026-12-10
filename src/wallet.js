@@ -463,6 +463,28 @@ export function connectedNodeUrl() {
   return rpc?.url || "";
 }
 
+/** Answered in under this long: a good connection; slower is yellow on Settings' dot. */
+export const SLOW_NODE_MS = 1000;
+/**
+ * How good the connection is now (Settings' status dot, owner 2026-12-10): one server-info round trip
+ * to the node in use, timed. `{ state, latencyMs, url }`: "good" answered fast and synced, "slow"
+ * answered slowly or isn't synced, "bad" no node answered. Never throws.
+ */
+export async function connectionHealth() {
+  let node = null;
+  try { node = await connection(); } catch { node = null; }
+  if (!node) return { state: "bad", latencyMs: null, url: "" };
+  const started = globalThis.performance?.now?.() ?? Date.now();
+  try {
+    const info = await withTimeout(node.getServerInfo(), 5000, "Connection check");
+    const latencyMs = Math.round((globalThis.performance?.now?.() ?? Date.now()) - started);
+    const state = info?.isSynced === false || latencyMs >= SLOW_NODE_MS ? "slow" : "good";
+    return { state, latencyMs, url: node.url || "" };
+  } catch {
+    return { state: "bad", latencyMs: null, url: node.url || "" };
+  }
+}
+
 // A hung server never answers a close (KaPay iOS 2da5f4b: Log Out and Delete don't wait on one): at
 // most a few seconds. The connection is dropped from here at once, and the close carries on.
 const DISCONNECT_WAIT_MS = 4000;

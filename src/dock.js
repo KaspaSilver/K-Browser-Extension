@@ -102,33 +102,63 @@ onRender((screen) => {
   for (const button of dockEl.querySelectorAll("[data-dock]")) button.onclick = () => selectTab(button.dataset.dock);
 });
 
-// --- the toolbar every tab's first screen shares (iOS: connection dot, the chatting wallet's
-// balance in the middle) and its large title ------------------------------------------------
+// --- the toolbar every tab's first screen shares (the chatting wallet's balance in the middle; the
+// connection's status dot on Settings only) and its large title --------------------------------
 
 const status = { connection: "busy", balanceText: null, nodeUrl: "" };
 
 export function setStatus(patch) { Object.assign(status, patch); }
 
 /** Lock, log out, delete or an account switch: no account's balance stays in the toolbar. */
-export function resetStatus() { Object.assign(status, { connection: "busy", balanceText: null, nodeUrl: "" }); }
+export function resetStatus() { Object.assign(status, { connection: "busy", balanceText: null, nodeUrl: "" }); health = null; }
 
-/** Between the toolbar and the title, the backup banner while the backup is owed (KaPay iOS 953b255
- *  pinnedTabHeader): every tab shows it. */
-export function tabTopHtml(title, { rightHtml = "" } = {}) {
-  const cls = status.connection === "ok" ? "ok" : status.connection === "bad" ? "bad" : "busy";
+/** The toolbar and the large title. Settings alone carries the connection's status dot and, while
+ *  the backup is owed, the backup banner (owner, 2026-12-10: no other screen shows them). */
+export function tabTopHtml(title, { rightHtml = "", statusDot = false, backupBanner = false } = {}) {
+  // the last check's grade, else what the Wallet's connection says
+  const cls = health ? (health.state === "good" ? "ok" : health.state === "bad" ? "bad" : "busy")
+    : status.connection === "ok" ? "ok" : status.connection === "bad" ? "bad" : "busy";
   return `
     <header class="tab-toolbar">
-      <button class="dot-button" id="tab-dot" aria-label="Connection"><span class="dot ${cls}"></span></button>
+      ${statusDot ? `<button class="dot-button" id="tab-dot" aria-label="${esc(dotLabel(cls))}" title="${esc(dotLabel(cls))}"><span class="dot ${cls}"></span></button>` : "<span></span>"}
       <div class="toolbar-balance"><img src="icons/kaspa-logo.png" alt="" /><span>${status.balanceText != null ? esc(status.balanceText) : "--"} KAS</span></div>
       <div class="toolbar-right">${rightHtml}</div>
     </header>
-    ${backupBannerHtml()}
+    ${backupBanner ? backupBannerHtml() : ""}
     <h1 class="large-tab-title">${esc(title)}</h1>`;
 }
 
-export function bindTabTop() {
+const dotLabel = (cls) => (cls === "ok" ? "Connected" : cls === "bad" ? "Not connected" : "Connecting");
+
+/** What the status dot says when clicked: the node, and how long it took to answer. */
+let health = null;
+function healthText() {
+  const where = (health?.url || status.nodeUrl || "").replace(/^wss?:\/\//, "");
+  const ms = health?.latencyMs;
+  const took = ms == null ? "" : ms < 1000 ? ` · ${ms} ms` : ` · ${(ms / 1000).toFixed(1)} s`;
+  if (health?.state === "good") return `Connected to ${where}${took}`;
+  if (health?.state === "slow") return `Slow connection to ${where}${took}`;
+  if (health?.state === "bad" || status.connection === "bad") return "Can't reach a Kaspa node - retrying";
+  if (status.connection === "ok") return `Connected to ${where}`;
+  return "Connecting to the Kaspa network…";
+}
+
+/** The status dot as a check found it: green answered fast, yellow slow or still connecting, red none. */
+export function paintStatusDot(next) {
+  health = next;
+  const button = document.getElementById("tab-dot");
+  const dot = button?.querySelector(".dot");
+  if (!dot) return;
+  const cls = next?.state === "good" ? "ok" : next?.state === "bad" ? "bad" : "busy";
+  dot.className = `dot ${cls}`;
+  const label = next?.state === "slow" ? "Slow connection" : dotLabel(cls);
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
+export function bindTabTop({ onDot = null } = {}) {
   const dot = document.getElementById("tab-dot");
-  if (dot) dot.onclick = () => toast(status.connection === "ok" ? `Connected to ${status.nodeUrl.replace(/^wss:\/\//, "")}` : status.connection === "bad" ? "Can't reach a Kaspa node - retrying" : "Connecting to the Kaspa network…");
+  if (dot) dot.onclick = () => { toast(healthText()); onDot?.(); };
   // the steps come back to this tab's first screen, the banner gone once they're finished
   bindBackupBanner(() => roots[current]?.());
 }
