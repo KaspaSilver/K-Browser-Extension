@@ -47,7 +47,7 @@ body.tab .kl-offer-entry .ss-key { height: 52px; }
 .kl-claim-lengths { display: flex; flex-direction: column; gap: 12px; }
 .kl-claim-length {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 0 18px; box-sizing: border-box;
-  border: .8px solid rgba(255,255,255,.12); border-radius: 20px; background: var(--panel);
+  border: .8px solid var(--w12); border-radius: 20px; background: var(--panel);
   color: var(--text); font: inherit; font-size: 18px; font-weight: 650; text-align: left; cursor: pointer;
   transition: transform .12s ease, background-color .12s ease;
 }

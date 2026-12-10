@@ -66,6 +66,11 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
     for (const each of both(address)) local.push(`kachat.utxoLabels.${each}`, `kachat.utxoLabels.${lower(each)}`);
   }
   const page = [];
+  // starter-tips.js: the username tip's Don't Show Again and last showing, per account (K iOS 63daa3ed)
+  if (accountId) {
+    const id = String(accountId).toLowerCase();
+    page.push(`kachat_tip_never_username_${id}`, `kachat_tip_shown_username_${id}`);
+  }
   for (const each of chatting ? both(chatting) : []) {
     const key = lower(each);
     page.push(

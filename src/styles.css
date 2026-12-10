@@ -8,7 +8,7 @@
   --sheet: #1c1c1e; --card: #2c2c2e; --raised: #3a3a3c; --grab: #48484a;
   --text: #ffffff;
   --muted: #98989f;
-  --line: rgba(255, 255, 255, .1);
+  --line: var(--w10);
   --kaspa: #70c7ba;
   --kaspa-ink: #70c7ba;
   --on-accent: #ffffff;
@@ -18,6 +18,10 @@
   --onboard-row: #1a2624;
   --danger: #ff6b6b;
   --radius: 14px;
+  /* faint white lines and fills over dark (K iOS KPalette.hairline / subtleFill): faint black in Light */
+  --w05: rgba(255, 255, 255, .05); --w06: rgba(255, 255, 255, .06); --w08: rgba(255, 255, 255, .08);
+  --w10: rgba(255, 255, 255, .1); --w12: rgba(255, 255, 255, .12); --w14: rgba(255, 255, 255, .14);
+  --w15: rgba(255, 255, 255, .15); --w18: rgba(255, 255, 255, .18); --w20: rgba(255, 255, 255, .2);
   color-scheme: dark;
 }
 
@@ -57,7 +61,7 @@ body.dock-on { --dock-h: 56px; }
 
 /* iOS ConnectionStatusIndicator: a 12 pt dot with a faint outline - system green connected,
    orange connecting, red disconnected. */
-.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; box-shadow: inset 0 0 0 1px var(--w20); }
 .dot.ok { background: #30d158; }
 .dot.busy { background: #ff9f0a; }
 .dot.bad { background: #ff453a; }
@@ -165,7 +169,7 @@ body.onboarding {
   --panel-2: #2c2c2e;
   --text: #ffffff;
   --muted: #98989f;
-  --line: rgba(255, 255, 255, .1);
+  --line: var(--w10);
   --kaspa-ink: #70c7ba;
   color-scheme: dark;
 }
@@ -183,7 +187,7 @@ body.onboarding .onboard { background: radial-gradient(circle at 50% 28%, rgba(1
 .onboard .buttons button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; font-size: 16px; border-radius: 12px; }
 .onboard .buttons button.secondary { background: #2c2c2e; border: 0; color: #fff; }
 .onboard form { display: flex; flex-direction: column; gap: 12px; }
-.onboard input { background: var(--onboard-row); border-color: rgba(255,255,255,.08); padding: 14px; font-size: 15px; }
+.onboard input { background: var(--onboard-row); border-color: var(--w08); padding: 14px; font-size: 15px; }
 
 /* --- iOS navigation: back chevron + label, inline title, large title ------------------------ */
 .navbar {
@@ -260,7 +264,9 @@ body.tab:has(.profile) { height: 100vh; }
 body.tab .profile { height: calc(100vh - 48px - var(--dock-h, 0px)); }
 
 /* The right side holds the bell, expand and lock: it takes what it needs and the balance the rest. */
-.toolbar { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; padding: 8px 10px 2px; }
+.toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 8px 10px 2px; }
+/* the connection dot, then Buy/Sell History's clock (K iOS 63daa3ed) */
+.toolbar-left { justify-self: start; display: flex; align-items: center; gap: 0; }
 .dot-button { background: transparent; padding: 8px; justify-self: start; border-radius: 50%; display: inline-flex; line-height: 0; }
 .dot-button .dot { display: block; }
 .toolbar-balance {
@@ -290,7 +296,7 @@ body.tab .profile { height: calc(100vh - 48px - var(--dock-h, 0px)); }
 /* iOS glassBackground: regularMaterial, a hairline white edge, a soft shadow, radius 18. */
 .glass {
   background: rgba(44, 44, 46, .72);
-  border: .8px solid rgba(255, 255, 255, .18);
+  border: .8px solid var(--w18);
   border-radius: 18px;
   box-shadow: 0 5px 10px rgba(0, 0, 0, .12);
 }
@@ -336,7 +342,7 @@ button.link { background: transparent; color: var(--kaspa); padding: 0 0 4px; fo
 .circle-action {
   width: 54px; height: 54px; padding: 0; border-radius: 50%; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(58, 58, 60, .85); border: .8px solid rgba(255, 255, 255, .18); color: var(--kaspa);
+  background: rgba(58, 58, 60, .85); border: .8px solid var(--w18); color: var(--kaspa);
 }
 
 .nav-row { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--text); font-weight: 400; font-size: 15px; text-align: left; }
@@ -376,7 +382,7 @@ button.link { background: transparent; color: var(--kaspa); padding: 0 0 4px; fo
 .form-footer { color: var(--muted); font-size: 12px; padding: 0 12px; line-height: 1.35; }
 .form-card { background: var(--panel); border-radius: 10px; overflow: hidden; }
 .form-row { display: flex; align-items: center; gap: 8px; padding: 11px 14px; background: transparent; color: var(--text); font-weight: 400; font-size: 15px; text-align: left; width: 100%; border-radius: 0; }
-.form-row + .form-row, .form-card > * + .form-row { border-top: .5px solid rgba(255, 255, 255, .1); }
+.form-row + .form-row, .form-card > * + .form-row { border-top: .5px solid var(--w10); }
 .form-row.between { justify-content: space-between; }
 .stack-tight { flex-direction: column; align-items: flex-start; gap: 3px; }
 .nav-like .muted { display: inline-flex; align-items: center; gap: 6px; }
@@ -433,9 +439,9 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .key-box { padding: 14px; word-break: break-all; font-size: 13px; user-select: text; }
 .blurred-key { filter: blur(6px); user-select: none; }
 .address-list-row .chip { margin-left: 4px; vertical-align: middle; }
-.menu-sheet { position: fixed; top: 52px; right: 12px; background: var(--panel-2); border: .5px solid rgba(255,255,255,.14); border-radius: 13px; box-shadow: 0 12px 30px rgba(0,0,0,.5); overflow: hidden; z-index: 10; min-width: 250px; }
+.menu-sheet { position: fixed; top: 52px; right: 12px; background: var(--panel-2); border: .5px solid var(--w14); border-radius: 13px; box-shadow: 0 12px 30px rgba(0,0,0,.5); overflow: hidden; z-index: 10; min-width: 250px; }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; background: transparent; color: var(--text); font-weight: 400; font-size: 14px; border-radius: 0; text-align: left; }
-.menu-item + .menu-item { border-top: .5px solid rgba(255,255,255,.1); }
+.menu-item + .menu-item { border-top: .5px solid var(--w10); }
 .menu-item svg { color: var(--kaspa); flex: none; }
 .toggle { width: 42px; height: 26px; border-radius: 999px; background: var(--raised); position: relative; flex: none; transition: background .15s; }
 .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
@@ -612,7 +618,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .km-featured-card { width: 170px; height: 90px; border-radius: 14px; background: var(--kaspa); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; }
 .km-list { margin: 0 16px; overflow: hidden; }
 .km-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; background: transparent; color: var(--text); font-weight: 400; text-align: left; border-radius: 0; }
-.km-row + .km-row { border-top: .5px solid rgba(255,255,255,.12); }
+.km-row + .km-row { border-top: .5px solid var(--w12); }
 .km-row .tx-meta { gap: 4px; align-items: flex-start; }
 .km-dot { width: 36px; height: 36px; border-radius: 50%; background: rgba(112,199,186,.25); flex: none; }
 .km-dot.big { width: 40px; height: 40px; }
@@ -643,7 +649,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .km-notes svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
 .km-how { margin: 0; padding: 4px 0; }
 .km-how-row { display: flex; gap: 14px; align-items: flex-start; padding: 10px 16px; }
-.km-how-row + .km-how-row { border-top: .5px solid rgba(255,255,255,.12); }
+.km-how-row + .km-how-row { border-top: .5px solid var(--w12); }
 .km-how-icon { width: 30px; display: inline-flex; justify-content: center; flex: none; }
 .km-form-button { justify-content: center; color: var(--kaspa); font-weight: 700; }
 .km-form-button:disabled { background: transparent !important; color: rgba(235,235,245,.3) !important; }
@@ -791,7 +797,7 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 .ios-tx .tx-meta .tiny:last-child:not(.mono) { white-space: normal; }
 
 /* --- The dock: iOS UITabBar (default background: translucent bar material, hairline on top) --- */
-#dock { flex: none; height: var(--dock-h, 56px); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: rgba(22, 22, 24, .94); backdrop-filter: blur(20px); border-top: .5px solid rgba(255, 255, 255, .15); padding-bottom: 4px; }
+#dock { flex: none; height: var(--dock-h, 56px); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: rgba(22, 22, 24, .94); backdrop-filter: blur(20px); border-top: .5px solid var(--w15); padding-bottom: 4px; }
 #dock[hidden] { display: none; }
 .dock-item { background: transparent; border-radius: 0; padding: 6px 0 0; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #8e8e93; font-size: 10px; font-weight: 550; }
 .dock-item svg { width: 26px; height: 26px; }
@@ -851,7 +857,7 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 .kl-buttons { display: flex; gap: 10px; }
 .kl-result-button { width: 100%; color: var(--text); font-weight: 400; text-align: left; }
 .kl-row-with-button { display: flex; align-items: center; gap: 8px; padding-right: 12px; }
-.kl-row-with-button + .kl-row-with-button { border-top: .5px solid rgba(255,255,255,.12); }
+.kl-row-with-button + .kl-row-with-button { border-top: .5px solid var(--w12); }
 .kl-row-with-button .km-row { flex: 1; min-width: 0; padding-right: 0; }
 .kl-detail { padding-top: 0; }
 .kl-name-card { align-items: stretch; }
@@ -908,14 +914,14 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 
 /* --- Send Kaspa pieces (send-pieces.js, iOS SendKaspaComponents) ------------------------- */
 .sk-form { gap: 18px; padding: 12px 20px 24px; }
-.sk-card { background: var(--panel); border: .8px solid rgba(255,255,255,.12); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.sk-card { background: var(--panel); border: .8px solid var(--w12); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .sk-label { color: var(--muted); font-size: 12px; font-weight: 650; }
 .sk-field-row { display: flex; align-items: center; gap: 12px; }
 .sk-recipient { flex: 1; min-width: 0; background: transparent; border: 0; padding: 0; font-size: 14px; box-shadow: none; }
 .sk-recipient:focus-visible { outline: none; }
 .sk-locked { display: flex; align-items: center; gap: 8px; color: var(--kaspa); }
 .sk-locked .mono { color: var(--text); }
-.sk-resolution { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.sk-resolution { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--w05); }
 .sk-resolution .tx-meta { gap: 2px; min-width: 0; }
 .sk-avatar { width: 44px; height: 44px; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--kaspa) 20%, var(--bg)); color: var(--kaspa); display: inline-flex; align-items: center; justify-content: center; }
 .sk-status { display: flex; align-items: center; gap: 6px; font-size: 12px; }
@@ -928,18 +934,18 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 .sk-amount-input:focus-visible { outline: none; }
 .sk-amount-unit { font-size: calc(var(--size, 46px) * .55); font-weight: 650; color: var(--muted); font-family: ui-rounded, -apple-system, system-ui, sans-serif; }
 .sk-amount-actions { display: flex; gap: 10px; }
-.sk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 14px; background: var(--panel); border: .8px solid rgba(255,255,255,.12); color: var(--text); font-size: 12px; font-weight: 400; }
+.sk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 14px; background: var(--panel); border: .8px solid var(--w12); color: var(--text); font-size: 12px; font-weight: 400; }
 .sk-chip.accent { color: var(--kaspa); font-weight: 650; padding: 7px 14px; }
 .sk-chip:disabled { opacity: .5; }
 .sk-pills { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .sk-pills:empty { display: none; }
-.sk-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 14px; background: var(--panel); border: .8px solid rgba(255,255,255,.12); color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; max-width: 100%; overflow: hidden; }
+.sk-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 14px; background: var(--panel); border: .8px solid var(--w12); color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; max-width: 100%; overflow: hidden; }
 button.sk-pill:disabled { opacity: 1; background: var(--panel) !important; color: var(--muted) !important; }
 .sk-fee-row { display: flex; align-items: center; justify-content: space-between; font-size: 15px; }
-.sk-divider { height: .5px; background: rgba(255,255,255,.12); }
+.sk-divider { height: .5px; background: var(--w12); }
 /* UTXO Selection: its own card above the fee (K iOS b0f0a4e6) */
 .sk-utxo-card { flex-direction: row; align-items: center; gap: 12px; width: 100%; text-align: left; color: var(--text); font-weight: 400; cursor: pointer; }
-.sk-utxo-card:hover { border-color: rgba(255,255,255,.2); }
+.sk-utxo-card:hover { border-color: var(--w20); }
 .sk-utxo-icon { flex: none; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--kaspa); background: color-mix(in srgb, var(--kaspa) 15%, transparent); }
 .sk-utxo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sk-utxo-title { font-size: 14px; font-weight: 600; }
@@ -1199,7 +1205,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
   width: 56px; height: 56px; padding: 0; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--kaspa); background: rgba(44, 44, 46, .78); backdrop-filter: blur(20px);
-  border: .8px solid rgba(255, 255, 255, .18); box-shadow: 0 5px 14px rgba(0, 0, 0, .3);
+  border: .8px solid var(--w18); box-shadow: 0 5px 14px rgba(0, 0, 0, .3);
 }
 .fab:hover { background: rgba(58, 58, 60, .86); }
 .fab:disabled { opacity: .45; }
@@ -1325,7 +1331,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .conn-card {
   display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px; border-radius: 18px; text-align: left;
   background: var(--panel); color: var(--text); font: inherit; font-weight: 400; cursor: pointer;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18);
+  box-shadow: inset 0 0 0 1px var(--w18);
 }
 .conn-card-icon { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--kaspa); background: color-mix(in srgb, var(--kaspa) 15%, transparent); }
 .conn-card-icon svg { width: 20px; height: 20px; }
@@ -1394,7 +1400,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
    6dfa609): a row per asset - its logo, name, total and worth, a chevron - in one glass card. */
 .wallet-balance-list {
   display: flex; flex-direction: column; overflow: hidden; border-radius: 18px;
-  background: rgba(44, 44, 46, .72); border: .8px solid rgba(255, 255, 255, .18); box-shadow: 0 5px 10px rgba(0, 0, 0, .12);
+  background: rgba(44, 44, 46, .72); border: .8px solid var(--w18); box-shadow: 0 5px 10px rgba(0, 0, 0, .12);
 }
 .wallet-balance-row {
   position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; margin: 0; padding: 14px 16px;

@@ -486,13 +486,10 @@ export async function checkReceipts(addresses, { force = false, account = null }
   const switched = () => scope !== myScope;
   try {
     const list = [...new Set(addresses.map((a) => String(a.address).toLowerCase()).filter(Boolean))];
-    // the first label an address gets wins: chatting, then spending
-    const labels = new Map();
     const chattingSet = new Set();
     const alertsOn = new Set();
     for (const a of addresses) {
       const key = String(a.address).toLowerCase();
-      if (!labels.has(key)) labels.set(key, a.label);
       if (a.chatting) chattingSet.add(key);
       // an address listed quiet once and plainly again stays listed
       if (!a.quiet) alertsOn.add(key);
@@ -531,14 +528,15 @@ export async function checkReceipts(addresses, { force = false, account = null }
       // (K iOS f5def5c8, from K Android's audit). Only what came since the last look counts.
       if (balance === prev || (balance < prev && chatting)) continue;
       const delta = balance > prev ? balance - prev : 0n;
-      const label = labels.get(address) || "Your address";
       const listed = listsInBell({ switchOn: !muted.has(address), alertsOff: !alertsOn.has(address) });
       const fileReceived = (txId, sompi, blockTime) => {
         if (!listed) return;
         record({
           id: `wallet-${txId}-${address.slice(-12)}`, source: "wallet",
-          title: `Received ${formatKas(sompi)} ${KAS_UNIT}`,
-          body: `${label} ${shortAddress(address)}`,
+          // "Received 50 KAS on kaspa:qq…": the address it landed on, nothing under it (K iOS 63daa3ed;
+          // a "Chatting address" label read like where it came from)
+          title: `Received ${formatKas(sompi)} ${KAS_UNIT} on ${shortAddress(address)}`,
+          body: "",
           timestamp: blockTime || stamp,
           // the address it reached: the row opens its history (iOS 95e2cba)
           targetId: address,
@@ -619,8 +617,8 @@ export async function checkReceipts(addresses, { force = false, account = null }
         record({
           // the same coins, the same row: never filed twice
           id: `wallet-bal-${address.slice(-12)}-${stableNotificationHash([...found.unread].sort().join(","))}`, source: "wallet",
-          title: `Balance increased by ${formatKas(left)} ${KAS_UNIT}`,
-          body: `${label} ${shortAddress(address)}`,
+          title: `Balance increased by ${formatKas(left)} ${KAS_UNIT} on ${shortAddress(address)}`,
+          body: "",
           timestamp: stamp,
           targetId: address,
         });

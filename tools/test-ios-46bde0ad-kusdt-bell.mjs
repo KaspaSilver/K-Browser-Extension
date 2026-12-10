@@ -84,7 +84,8 @@ const tx = (txid, { from = THEIRS, to = S1, amount = 100_000_000, at = Date.now(
   outputs: [{ index: 0, script_public_key_address: to, amount }],
 });
 const entries = () => JSON.parse(memory.get(`kachat_bell_entries:mainnet:${MAIN}`) || "[]");
-const titles = () => entries().map((e) => e.title);
+// the address a notice names (K iOS 63daa3ed) is checked in test-ios-63daa3ed.mjs
+const titles = () => entries().map((e) => e.title.replace(/ on kaspa(test)?:\S+$/, ""));
 const addresses = [
   { address: MAIN, label: "Chatting address", chatting: true },
   { address: S1, label: "Spending address" },

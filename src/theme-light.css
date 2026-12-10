@@ -1,0 +1,70 @@
+/* Light (K iOS 63daa3ed, K-Desktop 43b153e; owner 2026-12-10: Light is back beside Dark). Applied when the
+   effective theme is light - Settings > Appearance > Theme: Light, or System on a light computer - through
+   data-theme on <html> (theme.js). Dark is the stylesheets as written. The palette is iOS's light system
+   palette, as the extension had before 2026-12-03, with K's light accent #0E8C80 (the dark #70C7BA is too pale
+   for text on white). A new color needs both values: a variable set here, or a rule below. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f2f7;
+  --panel: #ffffff;
+  --panel-2: #e5e5ea;
+  --sheet: #f2f2f7; --card: #ffffff; --raised: #e5e5ea; --grab: #c7c7cc;
+  --text: #000000;
+  --muted: #6c6c70;
+  --line: rgba(0, 0, 0, .1);
+  --kaspa: #0e8c80;
+  --kaspa-ink: #0e8c80;
+  --kaspa-dim: rgba(14, 140, 128, .14);
+  --danger: #d64545;
+  --orange: #ff9500;
+  /* the sign-in page: a white with the icon's faint green cast, its rows white with an edge (K OnboardingView) */
+  --onboard-bg: #f6fbfa;
+  --onboard-row: #ffffff;
+  /* K iOS KPalette.hairline / subtleFill: faint black where Dark has faint white */
+  --w05: rgba(0, 0, 0, .04); --w06: rgba(0, 0, 0, .05); --w08: rgba(0, 0, 0, .06);
+  --w10: rgba(0, 0, 0, .08); --w12: rgba(0, 0, 0, .1); --w14: rgba(0, 0, 0, .1);
+  --w15: rgba(0, 0, 0, .1); --w18: rgba(0, 0, 0, .08); --w20: rgba(0, 0, 0, .12);
+  /* Portfolio */
+  --pf-green: #34c759; --pf-red: #ff3b30; --pf-orange: #ff9500; --pf-yellow: #ffcc00;
+  --pf-glass: rgba(255, 255, 255, .85); --pf-glass-edge: rgba(0, 0, 0, .08); --pf-sep: rgba(0, 0, 0, .1); --pf-fill: rgba(0, 0, 0, .05);
+}
+
+/* The sign-in screens have a light version too (K OnboardingView.pageBackground): styles.css sets them dark. */
+:root[data-theme="light"] body.onboarding {
+  --panel-2: #e5e5ea;
+  --text: #000000;
+  --muted: rgba(60, 60, 67, .6);
+  --line: rgba(0, 0, 0, .1);
+  --kaspa-ink: #0e8c80;
+  color-scheme: light;
+}
+:root[data-theme="light"] body.onboarding .onboard { background: radial-gradient(circle at 50% 28%, rgba(14, 140, 128, .10), transparent 60%); }
+:root[data-theme="light"] .onboard .buttons button.secondary { background: #e5e5ea; color: #000; }
+:root[data-theme="light"] .onboard input,
+:root[data-theme="light"] .saved-row { border: .8px solid rgba(0, 0, 0, .1); }
+:root[data-theme="light"] .onboard-gear,
+:root[data-theme="light"] .saved-main { color: var(--text); }
+
+/* Materials and cards written on near-black (K KPalette.cardBase): white in Light */
+:root[data-theme="light"] .glass,
+:root[data-theme="light"] .wallet-balance-list,
+:root[data-theme="light"] .get-domain { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .08); }
+:root[data-theme="light"] .circle-action { background: rgba(255, 255, 255, .9); border-color: rgba(0, 0, 0, .08); }
+:root[data-theme="light"] .fab { background: rgba(255, 255, 255, .86); border-color: rgba(0, 0, 0, .08); box-shadow: 0 5px 14px rgba(0, 0, 0, .14); }
+:root[data-theme="light"] .fab:hover { background: rgba(242, 242, 247, .95); }
+:root[data-theme="light"] .segmented button[aria-checked="true"] { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+:root[data-theme="light"] .wallet-square {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--kaspa) 30%, transparent), color-mix(in srgb, var(--kaspa) 4%, transparent)), #ffffff;
+}
+:root[data-theme="light"] .panel { background: var(--bg); }
+:root[data-theme="light"] #dock { background: rgba(249, 249, 249, .94); }
+:root[data-theme="light"] .menu-picker select option { color: #000; background: #fff; }
+:root[data-theme="light"] .pf-toast { background: rgba(255, 255, 255, .95); border-color: rgba(0, 0, 0, .08); box-shadow: 0 6px 20px rgba(0, 0, 0, .14); }
+:root[data-theme="light"] .pf-grid { stroke: rgba(60, 60, 67, .14); }
+:root[data-theme="light"] .pf-axis { fill: #6c6c70; }
+:root[data-theme="light"] .pf-field-row input.pf-date::-webkit-calendar-picker-indicator { filter: none; }
+
+/* The dark-green QR pages are Dark only (K iOS 709ab132 qrScreenBackground): white in Light */
+:root[data-theme="light"] .receive-screen,
+:root[data-theme="light"] #app[data-screen="qr"],
+:root[data-theme="light"] #app[data-screen="qr"] .navbar { background: #ffffff; }

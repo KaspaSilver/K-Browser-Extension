@@ -27,6 +27,11 @@ const SLIDE_PX = 10;
 let open = null; // { close }
 /** Closes the panel showing, if any. */
 export function closeActionPanel() { open?.close(); }
+/** A panel is up (a screen that repaints itself waits for it: a repaint would close it). */
+export const actionPanelIsOpen = () => Boolean(open);
+const closedHooks = [];
+/** `hook()` after any panel closes, before a picked choice runs. */
+export function onActionPanelClosed(hook) { closedHooks.push(hook); }
 // a screen drawn under it (lock, an account switch, a choice's own screen): it goes
 onRender(() => closeActionPanel());
 
@@ -70,6 +75,7 @@ function openPanel(button, { label = "Actions", items, align = "center", below =
     button?.setAttribute("aria-expanded", "false");
     if (before?.isConnected) before.focus?.({ preventScroll: true });
     onClose?.();
+    for (const hook of closedHooks) { try { hook(); } catch { /* never in the way of the choice */ } }
   };
   const pick = (row) => { close(); row?.action?.(); };
   const onKey = (event) => {

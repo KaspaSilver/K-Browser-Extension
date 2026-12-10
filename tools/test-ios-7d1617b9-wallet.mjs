@@ -33,7 +33,7 @@ check("Settings > Account has Switch Account, the accounts screen Log Out goes t
   const settings = read("src/settings.js");
   assert.match(settings, /\$\{onSwitch \? `<div class="glass list">\$\{rowHtml\("switch-account", PEOPLE_ICON, "Switch Account"\)\}<\/div>` : ""\}/);
   assert.match(settings, /on\("account", \(\) => showAccountPage\(\{ onBack: back, onDelete, onSwitch: onLogOut \}\)\);/);
-  assert.doesNotMatch(settings, /"Theme"/);
+  // Theme is back (K iOS 63daa3ed): checked in test-ios-63daa3ed.mjs
 });
 
 check("no percentage from nothing; the Wallet's price card takes the live 24 h figure on 1D (M20, L19)", () => {

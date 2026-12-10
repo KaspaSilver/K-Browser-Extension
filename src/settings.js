@@ -6,8 +6,8 @@
 //                    it's owed (account-backup.js), View 12 or 24 Words, Auto-Lock and Change Password (the browser's stand-ins for the Face ID
 //                    toggles: every secret is behind the wallet password instead), Delete Account last
 //   Connected Sites  the extension's own addition: websites connected through window.kachat
-//   Appearance       Currency (iOS also has Language; the extension is English only for now). K is
-//                    always dark (K iOS 345a03c3): no Theme
+//   Appearance       Theme (System, Light or Dark; K iOS 63daa3ed), Currency (iOS also has Language;
+//                    the extension is English only for now)
 //   Advanced         Connection Settings (Kaspa Node and its IP Address Book; Domains: the .kachat
 //                    indexer and Trestly's; the Kaspa REST API), Kaspa Explorer, Testnet
 //   Help & About     the guides, then Created, Version, Website, "Cold Storage is in the K app",
@@ -21,6 +21,7 @@
 // keeps only the pages that need no account, as on iOS.
 
 import { appVersionLabel, appVersionText } from "./version.js";
+import { THEMES, themePreference, setThemePreference, themeLabel } from "./theme.js";
 import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import { ext, tellBackground } from "./browser.js";
@@ -285,12 +286,39 @@ async function showAppearance({ onBack }) {
     ${navHeader({ title: "Appearance" })}
     <section class="screen settings">
       <div class="glass list">
+        ${rowHtml("theme", "", "Theme", themeLabel())}
+      </div>
+      <p class="form-footer">System follows your computer's light or dark setting.</p>
+      <div class="glass list">
         ${rowHtml("currency", "", "Currency", currencyLabel(current))}
       </div>
       <p class="form-footer">Used for the value shown beside amounts. Prices come from CoinGecko.</p>
     </section>`, "settings");
   $("#back").onclick = onBack;
+  $("#theme").onclick = () => showThemePicker({ onBack: () => showAppearance({ onBack }) });
   $("#currency").onclick = () => showCurrencyPicker({ current, onBack: () => showAppearance({ onBack }) });
+}
+
+/** Theme (K iOS 63daa3ed AppAppearance): System, Light or Dark. A pick repaints at once, this page too. */
+function showThemePicker({ onBack }) {
+  const current = themePreference();
+  render(`
+    ${navHeader({ title: "Theme" })}
+    <section class="screen settings">
+      <div class="glass list" role="radiogroup" aria-label="Theme">
+        ${THEMES.map(([id, name]) => `
+          <button class="list-row" role="radio" data-theme-choice="${id}" aria-checked="${id === current}">
+            <span>${esc(name)}</span>${id === current ? `<span class="accent">${ICONS.checkmark}</span>` : ""}
+          </button>`).join("")}
+      </div>
+    </section>`, "settings");
+  $("#back").onclick = onBack;
+  for (const row of app.querySelectorAll("[data-theme-choice]")) {
+    row.onclick = () => {
+      setThemePreference(row.dataset.themeChoice);
+      onBack();
+    };
+  }
 }
 
 function showCurrencyPicker({ current, onBack }) {

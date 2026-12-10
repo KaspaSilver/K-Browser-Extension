@@ -55,7 +55,7 @@ body.tab #app:has(> .ss-screen) { height: calc(100vh - 48px - var(--dock-h, 0px)
 /* "To alice.kachat", "From Chatting Address" (iOS SendStepChip). */
 .ss-chips { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .ss-chips.start { align-items: flex-start; }
-.ss-chip { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 7px 12px; border-radius: 16px; background: var(--panel); border: .8px solid rgba(255,255,255,.12); font-size: 13px; }
+.ss-chip { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 7px 12px; border-radius: 16px; background: var(--panel); border: .8px solid var(--w12); font-size: 13px; }
 .ss-chip-label { color: var(--muted); flex: 0 0 auto; }
 .ss-chip-value { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-chip-value.mono { font-weight: 400; font-size: 12px; }
@@ -95,7 +95,7 @@ body.tab .ss-key { height: 54px; }
 .ss-list-section { margin: 4px 0 0; color: var(--muted); font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .3px; }
 .ss-source-row {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px; border-radius: 16px; text-align: left;
-  background: var(--panel); border: 1.5px solid rgba(255,255,255,.08); color: var(--text); font-weight: 400;
+  background: var(--panel); border: 1.5px solid var(--w08); color: var(--text); font-weight: 400;
 }
 .ss-source-row.current { border-color: var(--kaspa); }
 .ss-source-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -126,7 +126,7 @@ body.tab .ss-key { height: 54px; }
 .ss-review-fiat { font-size: 14px; color: var(--muted); }
 .ss-review-card { gap: 12px; font-size: 14px; }
 .ss-review-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.ss-review-row + .ss-review-row { padding-top: 12px; border-top: .5px solid rgba(255,255,255,.12); }
+.ss-review-row + .ss-review-row { padding-top: 12px; border-top: .5px solid var(--w12); }
 .ss-review-label { color: var(--muted); flex: 0 0 auto; }
 .ss-review-value { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .ss-review-value strong { font-weight: 650; }
@@ -187,7 +187,7 @@ body.tab .ss-key { height: 54px; }
 .sk-swipe-detail { margin: 6px 0 0; padding: 0 22px; font-size: 12px; color: var(--muted); }
 .sk-swipe-failure {
   margin: 20px 18px 0; display: flex; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 14px;
-  background: var(--panel); border: .8px solid rgba(255,255,255,.12); color: #ff453a; font-size: 14px; line-height: 1.35;
+  background: var(--panel); border: .8px solid var(--w12); color: #ff453a; font-size: 14px; line-height: 1.35;
   animation: sk-swipe-fade .35s ease; max-height: 140px; overflow-y: auto;
 }
 .sk-swipe-failure.unknown { color: var(--orange, #ff9f0a); }
@@ -195,7 +195,7 @@ body.tab .ss-key { height: 54px; }
 .sk-swipe-tx { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 18px 0; animation: sk-swipe-fade .35s ease; }
 .sk-sent-txid {
   width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 12px; border-radius: 14px;
-  background: var(--panel); border: .8px solid rgba(255,255,255,.12); color: var(--kaspa-ink); text-decoration: none;
+  background: var(--panel); border: .8px solid var(--w12); color: var(--kaspa-ink); text-decoration: none;
 }
 .sk-sent-txid.plain { color: var(--muted); background: transparent; border: 0; margin: 0; }
 .sk-sent-txid-text { min-width: 0; display: flex; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
