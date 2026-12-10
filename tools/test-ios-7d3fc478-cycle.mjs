@@ -1,5 +1,6 @@
 // K iOS 7d3fc478 / 7612c310 (audits 2026-12-08-4 L29, -5 L32, -6 L38): time frames are the cycle
-// button, never a row of pills - Portfolio's chart range and Make an Offer's "Refundable after".
+// button, never a row of pills - Make an Offer's "Refundable after". Portfolio's two charts are the
+// exception, a row of buttons again (K iOS 74cfd3d8, owner 2026-12-09).
 // The range is keyed by its position (YTD can equal 7, 30 or 90 days), the pick kept only while it's
 // the range shown, and a range whose chart didn't load is asked for again whenever its screen shows.
 // Renew's Years stays as it is.
@@ -22,7 +23,7 @@ async function check(name, fn) {
 // YTD on a day it equals 30, as early February
 const RANGES = [["1D", 1], ["1W", 7], ["1M", 30], ["3M", 90], ["YTD", 30], ["1Y", 365], ["All", 0]];
 
-await check("the range is by position: YTD equal to 1M keeps its own place, so the cycle moves on", () => {
+await check("the range is by position: YTD equal to 1M keeps its own place", () => {
   assert.equal(rangePosition(RANGES, 30, 4), 4); // YTD picked: YTD shown, the next click goes to 1Y
   assert.equal(rangePosition(RANGES, 30, 2), 2); // 1M picked: 1M shown, the next click goes to 3M
 });
@@ -37,12 +38,12 @@ await check("the pick holds only while it's the range shown; else the last with 
   assert.equal(rangePosition(RANGES, 12345, null), 6);
 });
 
-await check("Portfolio's range switch is the cycle button keyed by position; no radio pills", () => {
+await check("Portfolio's range switch is a row of buttons again, keyed by position (K iOS 74cfd3d8)", async () => {
   const src = read("src/portfolio-screens.js");
-  assert.match(src, /pageCycleHtml\(tabs, String\(rangePosition\(ranges\)\), \{ attr: "data-range-pos"/);
+  assert.match(src, /data-range-pos="\$\{i\}" aria-checked="\$\{i === shown\}"/);
   assert.match(src, /pickedRangePos = pos;\s*onChange\(\);\s*core\.setRangeDays\(range\[1\]\);/);
-  assert.doesNotMatch(src, /role="radio" data-days/);
-  assert.doesNotMatch(read("src/portfolio.css"), /\.pf-ranges/);
+  assert.doesNotMatch(src, /pageCycleHtml/);
+  assert.match(read("src/portfolio.css"), /\.pf-ranges \{ display: flex; gap: 8px; \}/);
 });
 
 await check("both chart screens ask for their range's history again each time they show (-6 L38)", () => {

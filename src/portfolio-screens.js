@@ -5,7 +5,7 @@
 // never steals focus from the converter. Network Hashrate and its Mining Estimate left Portfolio
 // for K's Explorer (K iOS 961fc05a), which the extension doesn't have.
 
-import { app, esc, render, $, pageCycleHtml } from "./ui.js";
+import { app, esc, render, $ } from "./ui.js";
 import * as dock from "./dock.js";
 import * as core from "./portfolio-core.js";
 import { mountAreaChart } from "./portfolio-charts.js";
@@ -29,7 +29,7 @@ const RANGES = () => [["1D", 1], ["1W", 7], ["1M", 30], ["3M", 90], ["YTD", core
 // have moved it (-6 L38).
 let pickedRangePos = null;
 
-/** The position the cycle shows: the one picked while it's still the range shown, else the last with
+/** The position lit: the one picked while it's still the range shown, else the last with
  *  that day count, else All. */
 export function rangePosition(ranges = RANGES(), days = market.rangeDays, picked = pickedRangePos) {
   if (Number.isInteger(picked) && picked >= 0 && picked < ranges.length && ranges[picked][1] === days) return picked;
@@ -37,13 +37,15 @@ export function rangePosition(ranges = RANGES(), days = market.rangeDays, picked
   return ranges.length - 1;
 }
 
-/** The range switch, the cycle button as every time switch in K: time frames are never a row of
- *  pills (K iOS 7d3fc478, owner 2026-12-08, audit 2026-12-08-4 L29). Each click goes to the next range. */
+/** The range switch: a row of buttons, every time frame in view (K iOS 74cfd3d8, owner 2026-12-09:
+ *  Portfolio's two charts only; everywhere else in K a time switch is a cycle button). Keyed by
+ *  position; the lit one clicked again asks for its range again, so a chart that didn't load can be
+ *  retried (K audit 2026-12-08-6 L38). */
 function rangePickerHtml() {
   const ranges = RANGES();
-  const tabs = ranges.map(([label], i) => [String(i), label]);
-  return pageCycleHtml(tabs, String(rangePosition(ranges)), { attr: "data-range-pos", className: "pf-range-cycle" })
-    .replace('title="Switches to the next page"', 'title="Switches the time period"');
+  const shown = rangePosition(ranges);
+  return `<div class="pf-ranges" role="radiogroup" aria-label="Time period">${ranges.map(([label], i) =>
+    `<button type="button" role="radio" data-range-pos="${i}" aria-checked="${i === shown}">${esc(label)}</button>`).join("")}</div>`;
 }
 
 function bindRangePicker(onChange) {
@@ -260,8 +262,7 @@ export function showPriceScreen({ onBack, backLabel = "Portfolio", screen = "por
   });
   paintAll();
   core.refreshSpotPriceIfStale();
-  // a range whose chart didn't load is asked for again each time this shows: the cycle always moves
-  // on, so a tap can't retry it (K audit 2026-12-08-6 L38)
+  // a range whose chart didn't load is asked for again each time this shows (K audit 2026-12-08-6 L38)
   core.ensureHistory(market.rangeDays);
   if (market.flipped) core.ensureAltSeries();
 }
@@ -374,8 +375,7 @@ export function showValueScreen({ onBack }) {
   });
   paintAll();
   core.refreshSpotPriceIfStale();
-  // a range whose chart didn't load is asked for again each time this shows: the cycle always moves
-  // on, so a tap can't retry it (K audit 2026-12-08-6 L38)
+  // a range whose chart didn't load is asked for again each time this shows (K audit 2026-12-08-6 L38)
   core.ensureHistory(market.rangeDays);
   if (market.flipped) core.ensureAltSeries();
 }

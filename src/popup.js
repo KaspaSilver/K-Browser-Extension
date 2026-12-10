@@ -52,7 +52,7 @@ import {
 } from "./receive-waiting.js";
 import { showReceive } from "./receive-screen.js";
 import { bindActionPanel, askInPanel } from "./action-panel.js";
-import { HOME_ICONS, assetsWorthText, assetsRowHtml, squareHtml, transactPillHtml } from "./wallet-home.js";
+import { HOME_ICONS, assetsWorthText, assetsRowHtml, squareHtml, transactPillHtml, walletEyeHtml, walletMasked, walletValuesHidden, setWalletValuesHidden, WALLET_MASKED } from "./wallet-home.js";
 import { savedHistoryCount } from "./swap-history.js";
 import { walletPriceCardHtml, bindWalletPriceCard, portfoliosWorthText } from "./portfolio-price-card.js";
 
@@ -287,7 +287,8 @@ function paintKusdtCard() {
 }
 watchKusdtCard(paintKusdtCard);
 function openKusdtManage() { openManageKusdt({ onBack: showHome }); }
-const assetsWorth = (s) => assetsWorthText({ kaspaSompi: s.balances?.total ?? null, units: kusdt().balance(), price: s.price });
+// dots while Wallet's eye hides amounts (K iOS 217f59ed)
+const assetsWorth = (s) => walletMasked(assetsWorthText({ kaspaSompi: s.balances?.total ?? null, units: kusdt().balance(), price: s.price }));
 
 /** Assets (K iOS a512e744 WalletAssetsView): what the account holds, a row each. Kaspa (chatting and
  *  spending together, hidden addresses too) opens Manage Addresses, kUSDT opens Manage kUSDT. */
@@ -384,9 +385,10 @@ function paintHome() {
           <span>${esc(FUND_BUTTON_TEXT)}</span>
         </button>` : `<button class="toolbar-balance" id="balance" aria-label="Copy balance">
           <img src="icons/kaspa-logo.png" alt="" />
-          <span>${totalSompi != null ? esc(wallet.formatKas(totalSompi, 8)) : "--"} KAS</span>
+          <span>${walletValuesHidden() ? WALLET_MASKED : `${totalSompi != null ? esc(wallet.formatKas(totalSompi, 8)) : "--"} KAS`}</span>
         </button>`}
         <div class="toolbar-right">
+          ${walletEyeHtml()}
           ${bell.bellButtonHtml()}
           ${isTab ? "" : `<button class="icon" id="expand" aria-label="Open in a tab" title="Open in a tab">${ICONS.expand}</button>`}
           <button class="icon" id="lock" aria-label="Lock" title="Lock">${ICONS.lock}</button>
@@ -402,7 +404,7 @@ function paintHome() {
         ${hygieneCardHtml()}
         ${IS_TESTNET && main ? faucetCardHtml(main) : ""}
         <div class="wallet-squares">
-          ${squareHtml({ id: "portfolio", title: "Portfolio", icon: HOME_ICONS.portfolio, detail: portfoliosWorthText(s.account.id) })}
+          ${squareHtml({ id: "portfolio", title: "Portfolio", icon: HOME_ICONS.portfolio, detail: walletMasked(portfoliosWorthText(s.account.id)) })}
           ${squareHtml({ id: "domains", title: "Your Usernames", icon: ICONS.at, detail: String(domainCount), badge: expiredCount ? `<span class="nav-row-expired">${ICONS.warning}${esc(`${expiredCount} Expired`)}</span>` : "" })}
           ${squareHtml({ id: "swap-history", title: "Buy/Sell History", icon: HOME_ICONS.history, detail: String(main ? savedHistoryCount(main) : 0) })}
         </div>
@@ -443,7 +445,9 @@ function paintHome() {
     ],
   });
   // the card also keeps the Portfolio square's figure: what every portfolio is worth
-  bindWalletPriceCard({ onBack: showHome, worthEl: $("#portfolio .wallet-square-detail") });
+  bindWalletPriceCard({ onBack: showHome, worthEl: $("#portfolio .wallet-square-detail"), worthText: walletMasked });
+  // the eye hides every amount here but Kaspa's price (K iOS 217f59ed); the screen is drawn again
+  $("#wallet-eye").onclick = () => { setWalletValuesHidden(!walletValuesHidden()); paintHome(); };
   $("#assets").onclick = showAssets;
   $("#portfolio").onclick = () => dock.selectTab("portfolio");
   $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));

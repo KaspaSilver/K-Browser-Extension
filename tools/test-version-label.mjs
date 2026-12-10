@@ -23,7 +23,7 @@ check("shown on the unlock screen, the welcome screen and About", () => {
   assert.match(unlock, /\$\{appVersionLabel\(\) \? `<p class="onboard-version">\$\{esc\(appVersionLabel\(\)\)\}<\/p>` : ""\}/);
   assert.match(onboarding, /const appVersion = appVersionLabel\(\);/);
   assert.match(read("src/settings.js"), /<span>Version<\/span><span class="muted">\$\{esc\(appVersionText\(\)\)\}<\/span>/);
-  assert.equal(JSON.parse(read("public/manifest.json")).version, "5.5");
+  assert.equal(JSON.parse(read("public/manifest.json")).version, "5.5.1");
 });
 
 console.log(`\n${passed} passed`);

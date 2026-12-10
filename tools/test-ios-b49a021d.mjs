@@ -157,11 +157,12 @@ await check("a fresh payout: past every revealed slot, skipping kUSDT ones, chec
   assert.match(swaps, /const reserved = await wallet\.reserveSwapPayoutAddress\(state\.nextPayout, \{ skip: kusdtListedIndices\(\) \}\);/);
 });
 
-await check("Send refuses From = To (Compound UTXOs aside)", () => {
-  assert.match(send, /const sendsToItself = \(\) => !opts\.compound && Boolean\(state\.recipient\?\.address\)/);
-  assert.match(send, /!state\.fillingMax && !sendsToItself\(\);/);
-  assert.match(send, /canContinue: \(\) => !\(state\.choosingFrom && isChattingSource\(\)\) && !sendsToItself\(\),/);
-  assert.match(send, /const SENDS_TO_ITSELF = "This is the address the Kaspa is going to\. Choose another address to send from\.";/);
+await check("Send refuses only a quantum-protected address paying itself (K iOS 289a5fed)", () => {
+  assert.match(send, /const quantumPaysItself = \(\) => !opts\.compound && Boolean\(state\.recipient\?\.address\) && isQuantumSource\(\)/);
+  assert.match(send, /!state\.fillingMax && !quantumPaysItself\(\);/);
+  assert.match(send, /canContinue: \(\) => !\(state\.choosingFrom && isChattingSource\(\)\) && !quantumPaysItself\(\),/);
+  assert.match(send, /const QUANTUM_PAYS_ITSELF = "A quantum-protected address can't pay itself: this send puts its key on chain\. Pick another one to send from\.";/);
+  assert.doesNotMatch(send, /sendsToItself|SENDS_TO_ITSELF/);
 });
 
 await check("full screen: sheets and panels in the centered column, not across the window", () => {

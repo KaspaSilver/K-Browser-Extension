@@ -145,7 +145,7 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
       <div class="km-search km-search-lead">
         <label class="km-card km-search-field">
           <span class="accent km-search-icon">${ICONS.search}</span>
-          <input id="search" type="text" value="${esc(state.search)}" placeholder="Type the name you want" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+          <input id="search" type="text" value="${esc(state.search)}" placeholder="Type the name you want" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" />
           <button type="button" class="km-search-clear" id="search-clear" aria-label="Clear" ${state.search ? "" : "hidden"}>${CLEAR_ICON}</button>
         </label>
         <div id="search-result">${searchResult()}</div>
@@ -176,6 +176,8 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
     paintSearch();
   };
   field.oninput = () => { state.search = field.value; typed(); };
+  // it searches as you type: Enter (the key named Done) only closes the keyboard (K iOS 22ddf6e1)
+  field.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); field.blur(); } };
   clear.onclick = () => { state.search = ""; field.value = ""; typed(); field.focus(); };
   // coming back from a name: the result for what is still typed
   if (state.search.trim() && isLive()) live.hub.lookup(state.search.trim().toLowerCase());

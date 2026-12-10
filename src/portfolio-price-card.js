@@ -6,7 +6,8 @@
 //   walletPriceCardHtml()                       the card's markup
 //   bindWalletPriceCard({ onBack, worthEl })    after each draw: the card loads, keeps itself current
 //       and opens the chart, whose Back calls onBack(). `worthEl`: an element kept showing
-//       portfoliosWorthText(); nothing else on the screen is drawn again.
+//       portfoliosWorthText(), passed through `worthText` (Wallet's eye); nothing else on the screen
+//       is drawn again.
 //   portfoliosWorthText(accountId)              "$1,234.56"; dots while amounts are hidden; "" with no
 //       portfolio, no price yet, or while another account's portfolios are the ones loaded
 
@@ -54,7 +55,7 @@ export function portfoliosWorthText(accountId = null) {
 }
 
 let stopWatching = null;
-export function bindWalletPriceCard({ onBack, worthEl = null } = {}) {
+export function bindWalletPriceCard({ onBack, worthEl = null, worthText = (text) => text } = {}) {
   stopWatching?.();
   const host = document.getElementById("wallet-price");
   if (!host) return;
@@ -63,7 +64,7 @@ export function bindWalletPriceCard({ onBack, worthEl = null } = {}) {
   const paint = () => {
     const html = cardHtml();
     if (html !== shown) { shown = html; host.innerHTML = html; fitText(host); }
-    if (worthEl && ready) worthEl.textContent = portfoliosWorthText() || " ";
+    if (worthEl && ready) worthEl.textContent = worthText(portfoliosWorthText()) || " ";
   };
   const stop = core.subscribe(() => { if (host.isConnected) paint(); else stop(); });
   stopWatching = stop;

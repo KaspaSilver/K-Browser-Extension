@@ -64,6 +64,31 @@ export function squareHtml({ id, title, icon: glyph, detail = "", badge = "" }) 
     </button>`;
 }
 
+// --- Wallet's eye (K iOS 217f59ed WalletPrivacy, owner 2026-12-09) ------------------------------
+// It hides what the account holds on the Wallet screen - the top bar's balance, Assets' worth and the
+// Portfolio square's value - never Kaspa's price. Kept on this device, apart from Portfolio's own eye.
+const VALUES_HIDDEN_KEY = "kachat.wallet.valuesHidden"; // iOS kachat_wallet_values_hidden
+export const WALLET_MASKED = "••••••";
+const EYE = (body) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const EYE_OPEN = EYE('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+const EYE_SHUT = EYE('<path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.5-.6 4.9-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>');
+
+export function walletValuesHidden() {
+  try { return localStorage.getItem(VALUES_HIDDEN_KEY) === "1"; } catch { return false; }
+}
+export function setWalletValuesHidden(hidden) {
+  try { localStorage.setItem(VALUES_HIDDEN_KEY, hidden ? "1" : "0"); } catch { /* this time only */ }
+}
+/** `text` as the Wallet shows it: dots while the eye hides amounts; nothing stays nothing. */
+export function walletMasked(text) {
+  return text && text.trim() && walletValuesHidden() ? WALLET_MASKED : text;
+}
+export function walletEyeHtml() {
+  const hidden = walletValuesHidden();
+  const label = hidden ? "Show amounts" : "Hide amounts";
+  return `<button class="icon" id="wallet-eye" aria-label="${label}" title="${label}" aria-pressed="${hidden}">${hidden ? EYE_SHUT : EYE_OPEN}</button>`;
+}
+
 export function transactPillHtml() {
   return `<div class="transact-bar"><button class="transact-pill" id="transact">${HOME_ICONS.transact}<span>Transact</span></button></div>`;
 }

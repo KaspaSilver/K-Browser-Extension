@@ -130,8 +130,10 @@ body.tab #app[data-screen="portfolio-editor"] { height: calc(100vh - 48px); }
 .pf-grid { stroke: rgba(235, 235, 245, .14); stroke-width: .6; }
 .pf-axis { fill: #98989f; font-size: 10px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
 .pf-chart-empty { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 15px; padding: 0 16px; }
-/* the range switch, the cycle button centered under the chart (K audit 2026-12-08-4 L29) */
-.page-cycle-bar.pf-range-cycle { justify-content: center; padding: 4px 0; }
+/* the range switch, a row of buttons (K iOS 74cfd3d8: Portfolio's two charts only) */
+.pf-ranges { display: flex; gap: 8px; }
+.pf-ranges button { flex: 1; min-width: 0; padding: 8px 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.pf-ranges button[aria-checked="true"] { color: var(--kaspa); background: rgba(112, 199, 186, .2); }
 .pf-card { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .pf-card-title { font-size: 17px; font-weight: 600; }
 .pf-body-text { font-size: 15px; margin: 0; line-height: 1.35; }
