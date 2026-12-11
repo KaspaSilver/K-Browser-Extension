@@ -57,6 +57,7 @@ import { openPanel } from "./kachat-ui.js";
 import { askInPanel } from "./action-panel.js";
 import { ext } from "./browser.js";
 import * as wallet from "./wallet.js";
+import { IS_TESTNET } from "./net.js";
 import * as vault from "./vault.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
 import {
@@ -71,7 +72,7 @@ import {
   WALLET_SWAP_TEXT, WALLET_SWAP_STARTS, walletSwapChoices, sideCoinPick, sideCoinQuestion, deleteSwapsTitle, DELETE_SWAPS_MESSAGE,
 } from "./swap-start.js";
 import {
-  SELL_FROM_TEXT, SWAP_GUARD_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
+  SELL_FROM_TEXT, SWAP_GUARD_TEXT, changeNowKaspaAddressesAllowed, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
   saleRefundAddress, sellShortfallText, sellSendSource, lockedSourceMismatch, isOwnRegularAddress, needsMoreToBuyText,
   saleIsShort, saleMostText, saleMaxThatPaysFee, depositHeldText,
   NO_KUSDT_TEXT, lacksKusdtToPay, noKusdtNoteText, kusdtHoldingPick, BUY_KUSDT_HOW_TEXT, buyKusdtFirstStep,
@@ -709,6 +710,11 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       }
       // closed while the address was set up: ChangeNOW isn't asked (K 46bde0ad, audit 2026-12-01-3 W1)
       if (gone()) return;
+      // mainnet only, every Kaspa address it gets a kaspa: one; no exchange is made (K iOS 1c54aa68)
+      if (!changeNowKaspaAddressesAllowed({ mainnet: !IS_TESTNET, payout: address, payoutIsKaspa: to.ticker === "kas", refund: refundAddress, refundIsKaspa: from.ticker === "kas" })) {
+        failSwap(SWAP_GUARD_TEXT.mainnetOnly);
+        return;
+      }
       const response = await (payoutExtra.value ? clientWithPayoutExtraId(payoutExtra.value) : client).create(from, to, amountStr, address, null, refundAddress);
       if (!response?.payinAddress) {
         if (!gone()) failSwap("ChangeNOW didn't return a deposit address");

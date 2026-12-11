@@ -59,7 +59,8 @@
 
 import * as wallet from "./wallet.js";
 import * as vault from "./vault.js";
-import { app, esc, render, unitText } from "./ui.js";
+import { app, esc, render, unitText, ICONS } from "./ui.js";
+import { askInPanel } from "./action-panel.js";
 import { KAS_UNIT } from "./net.js";
 import { sompiFromUserText } from "./amounts.js";
 import { trimmedKas } from "./send-pieces.js";
@@ -509,6 +510,9 @@ export function mountOwnAddressList(list, { selectedAddress = null, onPick, excl
 
 // --- The fee editor (SendFeeEditorScreen) ---------------------------------------------------------
 
+/** 1 KAS: a typed fee past it asks "Use a High Fee?" (K iOS MessageFeeLimit.maxSompi, 1c54aa68). */
+export const HIGH_FEE_SOMPI = 100_000_000n;
+
 export function showFeeEditor({ screen = "send-fee", feeSompi = null, minimumSompi = null, onConfirm, onCancel, direction = "forward" }) {
   const minimum = minimumSompi != null ? BigInt(minimumSompi) : null;
   const reference = feeSompi != null ? BigInt(feeSompi) : null;
@@ -535,7 +539,18 @@ export function showFeeEditor({ screen = "send-fee", feeSompi = null, minimumSom
       const typed = draftSompi();
       if (typed == null) return;
       // never under the network's minimum
-      onConfirm?.(minimum != null && typed < minimum ? minimum : typed);
+      const fee = minimum != null && typed < minimum ? minimum : typed;
+      // past 1 KAS it asks first; Cancel stays here with the fee as typed (K iOS 1c54aa68, audit
+      // 2026-12-10-6 MO4): a slip of the decimal point could otherwise pay a balance to the miners
+      if (fee > HIGH_FEE_SOMPI) {
+        askInPanel({
+          title: "Use a High Fee?",
+          note: "This is much more than the network needs.",
+          choices: [{ title: "Use It", icon: ICONS.checkmark, action: () => onConfirm?.(fee) }],
+        });
+        return;
+      }
+      onConfirm?.(fee);
     },
     direction,
   });

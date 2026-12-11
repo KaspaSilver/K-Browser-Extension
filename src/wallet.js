@@ -34,7 +34,7 @@ import { fetchKasPrice, peekKasPrice } from "../shared/engine/prices.js";
 import { transactionBelongsInHistory } from "../shared/engine/sync.js";
 import { setKnsPendingStorage, listPendingKnsTransfers, resumeKnsTransfer } from "../shared/engine/kns-reveal-recovery.js";
 import { getLocal, setLocal, removeLocal, getSession, setSession, localArea } from "./browser.js";
-import { reencodeAddress } from "../shared/engine/network.js";
+import { reencodeAddress, toActiveNetworkAddress } from "../shared/engine/network.js";
 import { IS_TESTNET, NETWORK as ACTIVE_NETWORK, NETWORK_ID, ADDRESS_PREFIX, KAS_UNIT, netKey, MAINNET_REST, TESTNET_REST, isValidKaspaAddress, networkOfAddress } from "./net.js";
 import { addressShapeOk, lowercasedKaspaAddress } from "./address-rules.js";
 import { activeAccountSecrets, accountSecretsById, ACCOUNT_IDS_KEY } from "./vault.js";
@@ -903,7 +903,7 @@ export async function estimateFee({ address, source = null, destination = null, 
   // nothing left to estimate with because the last send holds it: say so, not "no coins"
   if (!detail && heldCoinCount(address)) throw new Error(HELD_COINS_MESSAGE);
   if (!detail) return null;
-  // `foldedKas`: a quantum-safe source's change too small to stand, paid once as part of the fee
+  // `foldedKas`: a quantum-safe source's change too small to stand (or a send the SDK refused for its storage mass, K-Desktop 6d882f8), paid once as part of the fee
   // whatever the speed (K-Desktop 8b1b75c, audit 2026-12-05 D5)
   return { policyKas: Number(detail.policyFeeKas), sdkBaseKas: Number(detail.sdkFeeKas), coinsLeftBehind: Number(detail.coinsLeftBehind) || 0, foldedKas: Number(detail.foldedChangeKas) || 0 };
 }
@@ -1634,6 +1634,52 @@ export async function balancesFor(addresses) {
     }
   }
   return out;
+}
+
+/**
+ * Delete Account's Total Balance (K iOS 1c54aa68 DeleteAccountSheet.readBalance): what the account's
+ * chatting address and every spending address derived for it hold, on this network, so what's on it
+ * is seen before it goes. No key needed (a signed-out account works too). From a node, else the REST
+ * API, 35 s at most; an empty answer only the REST API gave is null ("Couldn't check"), never 0 KAS.
+ * Resolves to sompi, or null.
+ */
+export async function accountTotalSompi(accountId, mainAddress = null) {
+  const seen = new Set();
+  const addresses = [];
+  const add = (value) => {
+    const address = String(value || "").trim().toLowerCase();
+    if (!address.startsWith(ADDRESS_PREFIX) || seen.has(address)) return;
+    seen.add(address);
+    addresses.push(address);
+  };
+  const cached = await cachedAddresses(accountId).catch(() => null);
+  // this network's: an account saved on the other one is read at its address here (K iOS 1c54aa68 D1)
+  add(mainAddress);
+  if (mainAddress) add(toActiveNetworkAddress(String(mainAddress)));
+  add(cached?.main);
+  for (const address of Object.values(cached?.spending || {})) add(address);
+  if (!addresses.length) return null;
+  const within = (promise, ms) => {
+    let timer;
+    return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), ms); })])
+      .finally(() => clearTimeout(timer));
+  };
+  const fromNode = async () => Object.values(await balancesFor(addresses)).reduce((sum, sompi) => sum + sompi, 0n);
+  const fromRest = async () => {
+    if (addresses.length > 200) throw new Error("too many to read one by one");
+    let total = 0n;
+    for (const address of addresses) {
+      const response = await fetch(`${restBase()}/addresses/${encodeURIComponent(address)}/balance`, { headers: { Accept: "application/json" }, cache: "no-store" });
+      if (!response.ok) throw new Error(`REST ${response.status}`);
+      total += BigInt((await response.json())?.balance ?? 0);
+    }
+    // the REST API alone saying "nothing" says nothing
+    if (total === 0n) throw new Error("No Kaspa node answered");
+    return total;
+  };
+  const started = Date.now();
+  try { return await within(fromNode(), 20_000); } catch { /* the REST API next */ }
+  try { return await within(fromRest(), Math.max(1_000, 35_000 - (Date.now() - started))); } catch { return null; }
 }
 
 async function activeState() {

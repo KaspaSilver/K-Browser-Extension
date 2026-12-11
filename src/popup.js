@@ -524,8 +524,8 @@ function openFundChattingAddress(s) {
   const sheet = showSheet({
     title: "Buy Kaspa",
     rows: [
-      { label: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin.", icon: SHEET_ICON.crypto, onClick: () => { import("./swaps.js").then((m) => m.showSwap({ start: "buy" })); } },
-      // Trestly sells by card on mainnet only
+      // ChangeNOW and Trestly sell on mainnet only (K iOS 1c54aa68, audit 2026-12-10-5 M2)
+      IS_TESTNET ? null : { label: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin.", icon: SHEET_ICON.crypto, onClick: () => { import("./swaps.js").then((m) => m.showSwap({ start: "buy" })); } },
       IS_TESTNET ? null : { label: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it.", icon: SHEET_ICON.card, onClick: () => { import("./buy-kaspa.js").then((m) => m.openDebitCardBuy()); } },
       { label: FUND_RECEIVE_OPTION.title, subtitle: FUND_RECEIVE_OPTION.subtitle, icon: ICONS.qr, onClick: () => { openChattingQr(s, back); } },
     ].filter(Boolean),

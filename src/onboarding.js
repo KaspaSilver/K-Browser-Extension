@@ -219,6 +219,7 @@ async function confirmRemoveAccount(account) {
   showDeleteAccountSheet({
     confirmSubtitle: `Deletes ${account.name}${address ? ` (${shortAddr(address)})` : ""} and its local data from this browser.`,
     notBackedUp: backupStatus.isPending(address),
+    total: address ? wallet.accountTotalSompi(account.id, address) : null,
     onConfirm: () => passwordGate({
       title: "Delete Account",
       message: "Enter your wallet password to delete this account.",

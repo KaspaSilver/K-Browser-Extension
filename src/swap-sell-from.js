@@ -48,6 +48,9 @@ export const SELL_FROM_TEXT = Object.freeze({
 
 /** A swap's own refusals (K e0ecf6ec, K-Desktop 53c3faa / caf31b5), word for word. */
 export const SWAP_GUARD_TEXT = Object.freeze({
+  // ChangeNOW is mainnet only (K iOS 1c54aa68, audit 2026-12-10-5 M2): a kaspatest: payout or refund
+  // would be lost, and real coins could be paid in
+  mainnetOnly: "Swapping with other cryptos is only available on mainnet.",
   // the payout isn't the address the swap previewed (K e0ecf6ec SwapService.executeSwap)
   payoutUnset: "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.",
   // the card buy's address isn't this account's (K e0ecf6ec isOwnRegularAddress)
@@ -299,3 +302,13 @@ export function buyKusdtRowSubtitle(cardOffered = false) {
   return cardOffered ? BUY_KUSDT_HOW_TEXT.sheetSubtitleWithCard : SELL_FROM_TEXT.buyKusdtRowSubtitle;
 }
 
+/** Whether ChangeNOW may be given these Kaspa addresses (K iOS 1c54aa68 changeNowKaspaAddressesAllowed):
+ *  never off mainnet, and a Kaspa payout and a Kaspa refund must each be a mainnet kaspa: address. */
+export function changeNowKaspaAddressesAllowed({ mainnet, payout, payoutIsKaspa, refund = null, refundIsKaspa = false }) {
+  if (!mainnet) return false;
+  // the network part only: each address was checked where it was made
+  const isMainnetKaspa = (address) => String(address || "").trim().toLowerCase().startsWith("kaspa:");
+  if (payoutIsKaspa && !isMainnetKaspa(payout)) return false;
+  if (refund && refundIsKaspa && !isMainnetKaspa(refund)) return false;
+  return true;
+}

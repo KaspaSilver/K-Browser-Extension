@@ -281,6 +281,7 @@ async function confirmDeleteAccount({ onBack, onDelete }) {
   showDeleteAccountSheet({
     confirmSubtitle: "Removes this account and its data from this browser.",
     notBackedUp: backupPending(),
+    total: wallet.accountTotalSompi(account.id, main),
     onBackUp: () => openAccountBackup({ onClose: onBack }),
     onViewSeed: () => gateSeedPhrase(onBack),
     // iOS asks Face ID: "Confirm deleting this account"

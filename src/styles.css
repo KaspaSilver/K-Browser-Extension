@@ -1267,6 +1267,13 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .sheet-title:empty { display: none; }
 .delete-warning { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 8px 4px 6px; }
 .delete-warning-alert { color: #ff453a; font-size: 13px; font-weight: 650; }
+/* Delete Account's Total Balance (K iOS 1c54aa68 totalBalanceCard) */
+.delete-total { align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--w05); border: 1px solid var(--w10); text-align: left; }
+.delete-total-icon { color: var(--kaspa); display: flex; width: 28px; justify-content: center; }
+.delete-total-copy { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.delete-total-copy strong { font-size: 18px; font-weight: 650; min-height: 22px; display: flex; align-items: center; }
+.delete-total.empty strong { color: var(--muted); }
+.delete-total.unknown strong { font-size: 15px; font-weight: 500; color: var(--muted); }
 
 /* KaPlay-style balance card (KaPay iOS 3d126db AddressBalanceCard): an accent gradient, the label,
    the amount big, its worth under it. */

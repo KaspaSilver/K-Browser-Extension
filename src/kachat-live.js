@@ -3040,7 +3040,10 @@ export function liveDomainsTab({ address, repaint, forAddress = false }) {
     ? '<div class="center-text"><span class="spinner"></span></div>'
     : !entry.names.length
       ? (entry.failed
-        ? '<p class="muted small center-text">Couldn\'t load this address\'s names. Try again in a moment.</p>'
+        ? `<div class="kachat-read-failed center-text">
+            <p class="muted small">Couldn't load this address's usernames. Check your connection and try again.</p>
+            <button type="button" class="bar-text accent strong" data-kachat-names-retry>Try Again</button>
+          </div>`
         : forAddress
         ? `<div class="kachat-address-empty">
             <span class="accent kachat-address-at">${SYMBOLS.at}</span>
@@ -3065,6 +3068,9 @@ export function liveDomainsTab({ address, repaint, forAddress = false }) {
     /** Inscribe sits pinned under the list once it has loaded, unless the registry is setting up. */
     showsInscribe: entry.loaded && !upgrading,
     bind(container, nav) {
+      // a failed read's Try Again (K iOS 1c54aa68, audit 2026-12-10-3 L13): read again now
+      const retry = container.querySelector("[data-kachat-names-retry]");
+      if (retry) retry.onclick = () => { entry.revision = -1; entry.loaded = false; entry.failed = false; repaint(); };
       for (const b of container.querySelectorAll("[data-kachat-name]")) {
         b.onclick = () => {
           const info = entry.names.find((n) => n.name === b.dataset.kachatName);
