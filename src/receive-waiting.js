@@ -128,13 +128,19 @@ export function showsFundButton(chattingSompi, flowOpen = false) {
 }
 export const FUND_BUTTON_TEXT = "Tap To Fund Your Chatting Address";
 
-/** Receive's two buttons (K iOS 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01: the QR at once, a fresh
- *  address first, in place of a choice asked first), and how long the fresh address is on screen before
- *  it counts as handed out (copying it counts at once). */
-export const RECEIVE_PAGES = Object.freeze([
-  Object.freeze({ id: "fresh", title: "Fresh Address" }),
-  Object.freeze({ id: "chatting", title: "Chatting Address" }),
+/** Receive's question (K iOS 4ae506da / 95e4fc40 ReceiveSwitcherSheet, owner 2026-12-12: asked first
+ *  again, the Fresh Address / Chatting Address buttons gone), its choices, and how long a fresh address
+ *  is on screen before it counts as handed out (copying it counts at once). */
+export const RECEIVE_CHOICES = Object.freeze([
+  Object.freeze({ id: "kaspa", icon: "kaspa", title: "Kaspa", subtitle: "A fresh quantum-resistant address, for Kaspa only." }),
+  Object.freeze({ id: "kusdt", icon: "kusdt", title: "kUSDT", subtitle: "A fresh regular address, for kUSDT and Kaspa." }),
 ]);
+export const RECEIVE_TEXT = Object.freeze({
+  question: "What do you want to receive?",
+  preparing: "Preparing a fresh address",
+  kaspaFailed: "Couldn't prepare the next address. Try again.",
+  kusdtFailed: "Couldn't work out a fresh address. Try again.",
+});
 export const RECEIVE_REVEAL_MS = 1000;
 
 /** The fund button's Buy half sheet row (K BuyKaspaSheet onReceive). */

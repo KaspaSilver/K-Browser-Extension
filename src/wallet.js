@@ -138,10 +138,13 @@ function stateFromStoredRecord(raw) {
   // Which index the Receive QR is handing out (iOS receiveAddressIndex) - separate from the
   // primary, which is where payments are SENT from.
   const receiveIndex = Number.isInteger(raw.receiveIndex) && raw.receiveIndex >= 0 ? raw.receiveIndex : null;
+  // Receive > Kaspa's quantum-resistant pointer (K iOS 4ae506da quantumReceiveIndex): its own, never the
+  // retired one above
+  const quantumReceiveIndex = Number.isInteger(raw.quantumReceiveIndex) && isQuantumIndex(raw.quantumReceiveIndex) ? raw.quantumReceiveIndex : null;
   // The fresh receive addresses waiting off the list for their first payment, and every one ever
   // handed out to wait (K iOS 09c9e601 / e0ecf6ec receiveWaiting, receiveHandedOut): kept in the
   // account's spending record, so they go with the account. `tidied`: the one-time tidy ran (K 46bde0ad).
-  return { ...spendingStateFromRecord(raw), receiveIndex, receiveWaiting: indexList(raw.receiveWaiting), receiveHandedOut: indexList(raw.receiveHandedOut), autoHidden: indexList(raw.autoHidden), tidied: raw.tidied === true };
+  return { ...spendingStateFromRecord(raw), receiveIndex, quantumReceiveIndex, receiveWaiting: indexList(raw.receiveWaiting), receiveHandedOut: indexList(raw.receiveHandedOut), autoHidden: indexList(raw.autoHidden), tidied: raw.tidied === true };
 }
 
 // The last spending state read or written per account, for the hand-outs that must answer at once
@@ -210,7 +213,7 @@ async function writeSpendingState(accountId, patch, { quantumEndBack = null } = 
   next.maxIndex = Math.max(Number(next.maxIndex) || 0, Number(current.maxIndex) || 0);
   next.qMaxIndex = Math.max(Number(next.qMaxIndex) || 0, Number(current.qMaxIndex) || 0);
   // a revealed index widens its own chain's bound only: a quantum one never the legacy chain
-  for (const index of [next.receiveIndex, next.activeIndex]) {
+  for (const index of [next.receiveIndex, next.quantumReceiveIndex, next.activeIndex]) {
     if (!Number.isInteger(index)) continue;
     if (isQuantumIndex(index)) next.qMaxIndex = Math.max(next.qMaxIndex, chainLocalIndex(index));
     else next.maxIndex = Math.max(next.maxIndex, index);
@@ -218,6 +221,7 @@ async function writeSpendingState(accountId, patch, { quantumEndBack = null } = 
   const record = {
     ...spendingRecordFromState(next, previous),
     receiveIndex: Number.isInteger(next.receiveIndex) ? next.receiveIndex : null,
+    quantumReceiveIndex: Number.isInteger(next.quantumReceiveIndex) && isQuantumIndex(next.quantumReceiveIndex) ? next.quantumReceiveIndex : null,
     receiveWaiting: indexList(next.receiveWaiting),
     // handed out stays handed out: unpaid, it still reads unused on chain (K e0ecf6ec)
     receiveHandedOut: indexList([...current.receiveHandedOut, ...indexList(next.receiveHandedOut)]),
@@ -231,7 +235,7 @@ async function writeSpendingState(accountId, patch, { quantumEndBack = null } = 
   // and never under the primary or Receive.
   if (Number.isInteger(quantumEndBack) && quantumEndBack >= -1 && quantumEndBack === current.qMaxIndex - 1 && record.qMaxIndex === current.qMaxIndex) {
     const slot = QUANTUM_INDEX_BASE + current.qMaxIndex;
-    if (next.activeIndex !== slot && next.receiveIndex !== slot) record.qMaxIndex = quantumEndBack;
+    if (next.activeIndex !== slot && next.receiveIndex !== slot && next.quantumReceiveIndex !== slot) record.qMaxIndex = quantumEndBack;
   }
   await setLocal(spendingStateKey(accountId), record);
   return noteKnownState(accountId, stateFromStoredRecord(record));
@@ -304,7 +308,7 @@ async function releaseUnusedChangeSlot(accountId, fresh) {
   if (local < 0) return false;
   const release = () => withSpendingLock(accountId, async () => {
     const state = await spendingState(accountId);
-    if (state.qMaxIndex !== local || state.activeIndex === fresh.index || state.receiveIndex === fresh.index) return false;
+    if (state.qMaxIndex !== local || state.activeIndex === fresh.index || state.receiveIndex === fresh.index || state.quantumReceiveIndex === fresh.index) return false;
     // the hidden, waiting marks it was claimed with go too
     const after = await writeSpendingState(accountId, showSlotPatch(state, fresh.index), { quantumEndBack: local - 1 });
     if (after.qMaxIndex !== local - 1) return false;
@@ -2310,6 +2314,107 @@ export async function revealReceive(picked) {
   if (revealed === null) return false;
   picked.revealed = true;
   return true;
+}
+
+// --- Receive > Kaspa (K iOS 4ae506da, 95e4fc40; owner 2026-12-12) --------------------------------
+//
+// A fresh quantum-resistant address, for Kaspa only (kUSDT can't be traded from one: Receive > kUSDT is
+// freshReceive's regular address). As the regular one: last time's while it's unused, else a fresh slot
+// past the quantum chain's end, checked on chain. Showing it writes nothing; handOutQuantumReceive hands
+// out exactly the one shown once it has been on screen a moment or was copied.
+
+// the fresh slot worked out ahead (the Wallet tab warms it), by account; in memory
+const quantumReceiveWarm = new Map();
+
+/** Whether `index` may still be offered as Receive > Kaspa's: Receive's own pointer, or a slot past the
+ *  quantum chain's end that nothing has handed out (a send's change claims past the end too). */
+function quantumReceiveFree(state, index) {
+  return index === state.quantumReceiveIndex
+    || (chainLocalIndex(index) > state.qMaxIndex && !state.receiveHandedOut.includes(index));
+}
+/** Known used without asking the network: a balance or history seen, or its key on chain. */
+async function quantumKnownUsed(accountId, state, index, address) {
+  const lowered = String(address || "").toLowerCase();
+  if (state.qSpent.includes(lowered)) return true;
+  if (((await cachedBalances(accountId))?.spending?.[index] ?? 0n) > 0n) return true;
+  return (await knownUsedState(address)) === true;
+}
+
+/**
+ * Receive > Kaspa's address (K iOS freshQuantumReceiveSlot): `{ accountId, index, address, label }`,
+ * or null (none could be worked out, or the account switched). Rule 1 answers at once with nothing
+ * asked of the network (owner, 2026-12-12: a check on every open, and a failed one showed nothing).
+ */
+export async function freshQuantumReceive() {
+  const { account, state } = await activeState();
+  const answer = async (index, address) => {
+    if ((await activeAccountSecrets()).id !== account.id) return null;
+    return { accountId: account.id, index, address, label: labelFor(await spendingState(account.id), index) };
+  };
+  // Rule 1: last time's, while nothing this browser knows says it was used
+  const pointer = state.quantumReceiveIndex;
+  if (pointer != null) {
+    const address = (await spendingAddressRange(pointer, 1, account))[pointer];
+    if (address && !(await quantumKnownUsed(account.id, state, pointer, address))) return answer(pointer, address);
+  }
+  // the one worked out ahead, while nothing has taken it
+  const warm = quantumReceiveWarm.get(account.id);
+  if (warm && quantumReceiveFree(state, warm.index) && warm.index !== state.quantumReceiveIndex) return answer(warm.index, warm.address);
+  // Rule 2: a fresh slot past the chain's end, checked on chain (an unanswered check takes it as is;
+  // the hand-out asks again)
+  const slot = await verifiedFreshQuantumSlot(account);
+  if (!slot?.address) return null;
+  quantumReceiveWarm.set(account.id, slot);
+  return answer(slot.index, slot.address);
+}
+
+/** Works out Receive > Kaspa's next address ahead, so it opens at once (K iOS 95e4fc40 warmReceiveAddress). */
+export async function warmQuantumReceive() {
+  try { await freshQuantumReceive(); } catch { /* worked out when Receive opens */ }
+}
+
+/**
+ * Hands out the address Receive > Kaspa showed (K iOS handOutQuantumReceive): exactly that one -
+ * remembered for next time, watched for payments, off Manage Addresses until one lands, never handed
+ * out again as new. Only if something else took it meanwhile or it turned out used is another handed
+ * out instead (the QR changes to it); an unanswered used-check keeps the one shown.
+ * -> { status: "handedOut", address, index } | { status: "shownLost" } (it must leave the screen) |
+ *    { status: "notNow" } (an account switch: tried again later)
+ */
+export async function handOutQuantumReceive(picked) {
+  if (!picked || !Number.isInteger(picked.index) || !isQuantumIndex(picked.index)) return { status: "notNow" };
+  const accountId = picked.accountId;
+  const active = async () => (await activeAccountSecrets()).id === accountId;
+  if (!(await active())) return { status: "notNow" };
+  const account = await accountSecretsById(accountId);
+  if ((await spendingAddressRange(picked.index, 1, account))[picked.index]?.toLowerCase() !== String(picked.address).toLowerCase()) return { status: "notNow" };
+  let state = await spendingState(accountId);
+  let keep = quantumReceiveFree(state, picked.index) && !(await quantumKnownUsed(accountId, state, picked.index, picked.address));
+  if (keep) keep = (await addressUsedOrFunded(picked.address)) !== true;
+  // decided and written under the lock a send's change claims its slot with, so neither takes the other's
+  const handOut = async () => {
+    if (!(await active())) return { status: "notNow" };
+    state = await spendingState(accountId);
+    let chosen = keep && quantumReceiveFree(state, picked.index) ? { index: picked.index, address: picked.address } : null;
+    if (!chosen) {
+      const next = await verifiedFreshQuantumSlot(account);
+      if (!next?.address) return (await active()) ? { status: "shownLost" } : { status: "notNow" };
+      chosen = next;
+    }
+    await withSpendingLock(accountId, async () => {
+      const now = await spendingState(accountId);
+      return writeSpendingState(accountId, {
+        ...quantumEndPatch(now, chosen.index),
+        quantumReceiveIndex: chosen.index,
+        receiveHandedOut: [...now.receiveHandedOut, chosen.index],
+      });
+    });
+    await cacheSpendingAddress(accountId, chosen.index, chosen.address);
+    quantumReceiveWarm.delete(accountId);
+    return { status: "handedOut", ...chosen };
+  };
+  const locks = globalThis.navigator?.locks;
+  return locks?.request ? locks.request(`kapay-fresh-slot-${accountId}`, handOut) : handOut();
 }
 
 /** freshReceive's address alone. */

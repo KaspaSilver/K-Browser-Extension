@@ -464,13 +464,13 @@ function paintHome() {
   const back = () => dock.returnToTab();
   // Send: Kaspa or kUSDT (K-Desktop openWalletSend, KaPay iOS 3d126db SendAssetChooser)
   const sendKaspa = () => { if (main) showSend({ source: { kind: "main" }, fromAddress: main, navTitle: "Send Kaspa", onClose: back }); };
-  // Transact (K iOS a512e744 actionsMenu). Receive shows the QR at once (K 5d9bb760); Swap is kUSDT on
+  // Transact (K iOS a512e744 actionsMenu). Receive asks Kaspa or kUSDT first (K 4ae506da); Swap is kUSDT on
   // Trestly's pool or another coin through ChangeNOW, either way round; Buy is by debit card.
   bindActionPanel($("#transact"), {
     label: "Transact",
     items: () => [
       { title: "Send", icon: HOME_ICONS.send, disabled: !main, action: () => openWalletSend({ kaspaTotalSompi: homeState?.balances?.total ?? null, onKaspa: sendKaspa, onBack: back }) },
-      { title: "Receive", icon: HOME_ICONS.receive, disabled: !main, action: () => showReceive({ accountId: s.account.id, main, mainBalance: homeState?.balances?.main ?? null, onClose: back }) },
+      { title: "Receive", icon: HOME_ICONS.receive, disabled: !main, action: () => showReceive({ accountId: s.account.id, main, onClose: back }) },
       { title: "Request Payment", icon: HOME_ICONS.request, action: () => showRequestPayment() },
       { title: "Swap", icon: HOME_ICONS.swap, action: () => import("./swaps.js").then((m) => m.showSwapStart({ onClose: back })) },
       { title: "Buy with Debit Card", icon: HOME_ICONS.card, action: () => import("./buy-kaspa.js").then((m) => m.showBuyStart({ onClose: back })) },
@@ -745,6 +745,8 @@ async function refreshHome() {
       wallet.noteBalances(s.account.id, { main: balances.main, spending: balances.spending });
       // The bell: Kaspa that arrived in any of this account's addresses since the last look.
       bellReceipts(s);
+      // Receive > Kaspa's next address, worked out ahead so it opens at once (K iOS 95e4fc40)
+      wallet.warmQuantumReceive();
       // a restored phrase's address discovery, if it never completed (audit EXT-031)
       wallet.runPendingDiscovery(s.account.id);
       // the Wallet tab's scan for balances on addresses not listed yet (K iOS scanAndRefresh)

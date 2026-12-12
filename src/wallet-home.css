@@ -64,6 +64,12 @@ body.tab .receive-screen { height: calc(100vh - 48px); min-height: 620px; }
 .receive-head { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 16px 4px; }
 .receive-head .sel-pills { justify-content: center; }
 .receive-head h2 { font-size: 17px; font-weight: 700; }
+/* Back to "What do you want to receive?" (K iOS 4ae506da) */
+.receive-head { position: relative; }
+.receive-back { position: absolute; left: 10px; top: 8px; padding: 0; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 16px; color: var(--kaspa); background: transparent; }
+.receive-back:hover { background: var(--w08); }
+.receive-back svg { flex: none; width: 20px; height: 20px; }
+.receive-screen .rcv-choice { display: flex; flex-direction: column; gap: 4px; padding: 8px 16px; overflow-y: auto; }
 .receive-screen .rcv { flex: 1 1 0; min-height: 0; gap: 7px; padding: 2px 18px 4px; background: transparent; }
 .receive-screen .rcv-fit .rcv-qr { flex: 1 1 200px; min-height: 176px; max-height: 250px; aspect-ratio: 1; padding: 8px; }
 .receive-screen .rcv-fit .rcv-qr canvas { width: 100% !important; height: 100% !important; }

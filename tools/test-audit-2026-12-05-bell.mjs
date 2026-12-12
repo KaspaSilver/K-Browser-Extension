@@ -275,7 +275,7 @@ const slice = (text, from, to) => {
 // --- C1 call sites -----------------------------------------------------------------------------------
 
 await check("C1: Receive, a payment request and Generate note the address", () => {
-  assert.match(receive, /if \(ok\) \{ noteFreshAddress\(main, picked\.address\); return true; \}/);
+  assert.match(receive, /if \(ok\) \{ noteFreshAddress\(main, picked\.address\); return picked\.address; \}/);
   assert.match(request, /state\.fresh = reserved;\n[\s\S]{0,200}noteFreshAddress\(signer\?\.address \|\| null, reserved\.address\);/);
   const generate = slice(manage, "async function generate({ quantum })", "\n  }\n");
   assert.match(generate, /await load\(\);[\s\S]*noteFreshAddress\(state\.chatting\?\.address \|\| null, made\.address\)/);

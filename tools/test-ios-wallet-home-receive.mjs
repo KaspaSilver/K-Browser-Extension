@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, revealReceivePatch, releaseFundedWaiting,
-  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_PAGES, RECEIVE_REVEAL_MS, FUND_RECEIVE_OPTION, knownWalletTotal,
+  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_CHOICES, RECEIVE_REVEAL_MS, FUND_RECEIVE_OPTION, knownWalletTotal,
 } from "../src/receive-waiting.js";
 import { firstVerifiedFreshIndex, freshRegularIndex } from "../shared/ui/kusdt-wallet.js";
 
@@ -87,13 +87,13 @@ await check("the fund button: a chatting balance known to be 0, or its sheet sti
   assert.equal(FUND_RECEIVE_OPTION.title, "Receive Kaspa");
 });
 
-await check("Receive has two buttons, Fresh Address first; a second on screen hands it out (K 5d9bb760)", () => {
-  assert.deepEqual(RECEIVE_PAGES.map((p) => [p.id, p.title]), [["fresh", "Fresh Address"], ["chatting", "Chatting Address"]]);
+await check("Receive asks Kaspa or kUSDT first; a second on screen hands its address out (K 4ae506da, 95e4fc40)", () => {
+  assert.deepEqual(RECEIVE_CHOICES.map((p) => [p.id, p.title]), [["kaspa", "Kaspa"], ["kusdt", "kUSDT"]]);
   assert.equal(RECEIVE_REVEAL_MS, 1000);
-  assert.match(receive, /page: "fresh"/);
-  assert.match(receive, /fresh = await wallet\.freshReceive\(\{ reveal: false \}\)/, "found without being handed out");
-  assert.match(receive, /if \(state\.page === "fresh" && !\(await handOut\(\)\)\) return;\n\s+copyText\(address\);/, "copied: handed out first");
-  assert.match(receive, /wallet\.identityFor\(accountId\)/, "the chatting address from the recovery phrase");
+  assert.match(receive, /page: null/, "the choice first");
+  assert.match(receive, /fresh = await wallet\.freshReceive\(\{ reveal: false \}\)/, "kUSDT's found without being handed out");
+  assert.match(receive, /fresh = await wallet\.freshQuantumReceive\(\)/, "Kaspa's quantum-resistant one");
+  assert.match(receive, /const handed = await handOut\(\);\n\s+if \(!handed\) return;\n\s+copyText\(handed\);/, "copied: handed out first");
   assert.match(wallet, /if \(!reveal\) \{ holdFreshSlot\(purpose, index, account\.id\); return answer\(index, address\); \}/);
 });
 
