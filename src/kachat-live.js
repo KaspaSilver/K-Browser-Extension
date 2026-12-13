@@ -2000,7 +2000,7 @@ function openClaimSheet(target) {
     };
     const priceChanged = "The price changed. Check it and tap again.";
     // the price shown is the most the registration will ever pay (iOS 4f5d95e, IOS-054), at the
-    // speed it was quoted at
+    // speed it was quoted at; the commit never goes out above the rate its fee was shown at (audit K4)
     const q = state.quote;
     const tier = state.quoteTier;
     if (!q?.affordable) { fail(q ? "Not enough KAS on your chatting address for this name." : priceChanged); return; }
@@ -2023,7 +2023,7 @@ function openClaimSheet(target) {
       if (!answersAreCurrent(rt.registry)) throw new Error("The registry can't be checked right now. Try again in a moment.");
       // the refresh can take seconds: the account is checked again just before the commit is signed
       await runtimeFor(payer);
-      commitTxId = await rt.actions.startRegistration({ name: target.name, years: BigInt(q.years), maxPrice: q.price, feeTier: tier, wallet: payer });
+      commitTxId = await rt.actions.startRegistration({ name: target.name, years: BigInt(q.years), maxPrice: q.price, feeTier: tier, maxFeerate: q.feerate, wallet: payer });
     } catch (error) {
       fail(errorText(error));
       return;

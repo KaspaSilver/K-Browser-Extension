@@ -20,11 +20,6 @@ const { isTrestlySiteForNetwork, TRESTLY_ANY_NETWORK_METHODS } = await import(".
 const dock = await import("../src/dock.js");
 const { render } = await import("../src/ui.js");
 
-// the claims merge is a pure function in kachat-names.js; run from its source (that file loads the engine)
-const namesSrc = read("src/kachat-names.js");
-const mergeSrc = namesSrc.slice(namesSrc.indexOf("export function mergeClaimsText"), namesSrc.indexOf("const claimIds"));
-const mergeClaimsText = new Function(`${mergeSrc.replace("export ", "")}; return mergeClaimsText;`)();
-
 await check("H1: Back from a Notifications row draws Notifications, and the Wallet tab isn't left on that screen", () => {
   const drawn = [];
   dock.showsDock("manage-chat");
@@ -97,20 +92,24 @@ await check("S1, S3: a Trestly trade's Chatting Address key is checked against i
   assert.match(read("src/approve.js"), /ctx\.fail\(\{ code: 4001, message: SIGNER_CHANGED_MESSAGE \}, \{ keepOpen: true \}\);/);
 });
 
-await check("K1: a window's write keeps the claims another window added after it read the list", () => {
-  const mine = { kaspa1: [{ id: "Y", name: "y", salt: "y" }] };
-  const stored = { kaspa1: [{ id: "Y", name: "y", salt: "y" }, { id: "X", name: "x", salt: "x" }] };
-  // this window knew only Y: X (another window's claim, with its salt) stays
-  const merged = JSON.parse(mergeClaimsText(JSON.stringify(mine), JSON.stringify(stored), new Set(["Y"])));
-  assert.deepEqual(merged.kaspa1.map((r) => r.id), ["Y", "X"]);
-  assert.equal(merged.kaspa1[1].salt, "x");
-  // a claim this window knew and finished goes
-  const done = JSON.parse(mergeClaimsText(JSON.stringify({}), JSON.stringify({ kaspa1: [{ id: "Y", name: "y" }] }), new Set(["Y"])));
-  assert.deepEqual(done, {});
-  // another wallet's claims are kept too
-  const other = JSON.parse(mergeClaimsText(JSON.stringify({ a: [] }), JSON.stringify({ b: [{ id: "Z", name: "z" }] }), new Set()));
-  assert.deepEqual(other.b.map((r) => r.id), ["Z"]);
-  assert.match(namesSrc, /storage: claimsStorageAdapter, wallet: walletHooks/);
+await check("K1, K4, W1 (engine, K-Desktop 1c3fac8): claims merge by id, removed ones stay gone; the commit is capped at the quoted rate; a kUSDT trade is held before it's sent", async () => {
+  const { mergeRegistrations } = await import("../shared/engine/kachat-names/actions.js");
+  const stored = [{ id: "Y", name: "y", salt: "y", createdAt: 1, updatedAt: 1 }, { id: "X", name: "x", salt: "x", createdAt: 2, updatedAt: 2 }];
+  // this window holds only Y: X (another window's claim, with its salt) stays
+  const merged = mergeRegistrations(stored, [{ id: "Y", name: "y", salt: "y", createdAt: 1, updatedAt: 3, commitTxId: "t" }]);
+  assert.deepEqual(merged.map((r) => r.id), ["Y", "X"]);
+  assert.equal(merged[0].commitTxId, "t");
+  assert.equal(merged[1].salt, "x");
+  // one another window removed never comes back from this window's copy
+  assert.deepEqual(mergeRegistrations([], stored, { X: Date.now() }).map((r) => r.id), ["Y"]);
+  // the extension uses the engine's merge and its "storage" reload (localStorage is shared by the popup and the tab)
+  const names = read("src/kachat-names.js");
+  assert.match(names, /storage: localStorageAdapter, wallet: walletHooks/);
+  assert.doesNotMatch(names, /claimsStorageAdapter|mergeClaimsText/);
+  assert.match(read("shared/engine/kachat-names/actions.js"), /globalThis\.addEventListener\?\.\("storage"/);
+  assert.match(read("src/kachat-live.js"), /maxPrice: q\.price, feeTier: tier, maxFeerate: q\.feerate, wallet: payer \}\)/);
+  const trade = read("shared/engine/kusdt-trade.js");
+  assert.ok(trade.indexOf("hold(address, coinsBefore);") < trade.indexOf('await call("execute", request)'));
 });
 
 await check("K3, K5: Set as Primary never saves over a profile it couldn't read; a left account's names go", () => {
