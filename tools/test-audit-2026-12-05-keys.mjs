@@ -127,8 +127,7 @@ check("K9: Delete Account removes the portfolio's txid notes on both networks", 
   const { local } = accountDataKeys({ accountId: "A1" });
   assert.ok(local.includes("kachat.portfolioTxidNotes.A1"));
   assert.ok(local.includes("kachat.portfolioTxidNotes.A1.testnet"));
-  // the key portfolio-core.js writes (netKey adds ".testnet")
-  assert.match(read("src/portfolio-core.js"), /const txidNotesKey = \(accountId\) => netKey\(`kachat\.portfolioTxidNotes\.\$\{accountId\}`\);/);
+  // the key Portfolio wrote (netKey added ".testnet"); still cleaned up though Portfolio left (2026-12-13)
 });
 
 if (failures.length) {

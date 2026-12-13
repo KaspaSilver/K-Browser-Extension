@@ -100,7 +100,7 @@ await check("no Cold Storage tab, square, screens or KasSigner addresses", () =>
     assert.ok(!existsSync(new URL(`src/${file}`, root)), file);
   }
   const dock = read("src/dock.js");
-  assert.match(dock, /const TABS = \[\["portfolio", "Portfolio"\], \["profile", "Wallet"\], \["kachat", "Usernames"\], \["settings", "Settings"\]\];/);
+  assert.match(dock, /const TABS = \[\["notifications", "Notifications"\], \["profile", "Wallet"\], \["kachat", "Usernames"\], \["settings", "Settings"\]\];/);
   assert.doesNotMatch(dock, /cold/);
   const popup = read("src/popup.js");
   assert.doesNotMatch(popup, /\.\/cold\.js|registerTab\("cold"|selectTab\("cold"\)|id: "cold"|coldWatchAddresses/);

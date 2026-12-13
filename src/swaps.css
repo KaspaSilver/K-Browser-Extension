@@ -86,7 +86,7 @@
 /* The exchange is being made: what it was asked with can't be changed under it (K 46bde0ad L8). */
 .swap-step.busy .sel-pills, .swap-step.busy .ss-address-list { opacity: .55; pointer-events: none; }
 
-/* Buy/Sell History's Select, and Add to Portfolio first in a finished order's details. */
+/* Buy/Sell History's Select. */
 .swap-history-row { width: 100%; }
 .swap-history-row.picked { outline: 1.5px solid var(--kaspa); outline-offset: -1.5px; }
 .swap-history-row.picked .ss-source-check { background: var(--kaspa); border-color: var(--kaspa); }
@@ -95,8 +95,6 @@
 .swap-history-copy > .strong { overflow-wrap: anywhere; }
 .swap-select-bar { flex-direction: row; align-items: center; justify-content: space-between; }
 .swap-select-delete { display: inline-flex; align-items: center; gap: 6px; color: #ff453a; }
-.panel-body .swap-details button.swap-portfolio, .panel-body .swap-finish button.swap-portfolio { position: static; box-shadow: none; width: 100%; }
-button.big.swap-portfolio svg { width: 20px; height: 20px; flex: none; }
 
 /* A sale's From, on the order under the Kaspa being paid (K iOS bbb15042 saleSourceRow, K-Desktop 909f153). */
 .swap-sale-from { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; margin-top: 10px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }

@@ -1,6 +1,5 @@
-// Small UI pieces the Portfolio screens share: SF Symbol look-alikes, an iOS sheet with its own
-// navigation bar (the portfolio actions, New Portfolio, Add Kaspa Address, Add to Portfolio),
-// the iOS Toast capsule (success / error, 1.6 s), and pull to refresh.
+// Small UI pieces the Kaspa price chart shares: SF Symbol look-alikes, pull to refresh and text that
+// shrinks to fit. Portfolio's sheets and toast went with Portfolio (owner, 2026-12-13).
 
 import { esc } from "./ui.js";
 
@@ -52,89 +51,6 @@ export const SF = {
   back: (size = 18) => svg('<path d="M15 18l-6-6 6-6"/>', { size }),
 };
 
-/** "Up" means >= 0: the arrow, the colour and the absolute value carry the sign. */
-export function changeBadge(percent, positive, { cls = "" } = {}) {
-  return `<span class="pf-change ${positive ? "up" : "down"} ${cls}">${positive ? SF.arrowUp() : SF.arrowDown()}<span>${Math.abs(percent).toFixed(2)}%</span></span>`;
-}
-
-// --- iOS sheet with its own navigation bar ------------------------------------------------------
-
-/**
- * Opens a sheet over the current screen.
- *   leading / trailing: { label, strong, disabled, danger, onClick } or null
- *   size: "medium" (half, growing to fit), "large" or a pixel height
- *   locked(): true while the sheet must not be swiped / clicked away (an import running)
- */
-export function openPanel({ title, leading = null, trailing = null, body = "", size = "medium", className = "", onMount = null, onClose = null, locked = null }) {
-  document.querySelector(".pf-panel-backdrop")?.remove();
-  const backdrop = document.createElement("div");
-  backdrop.className = "panel-backdrop pf-panel-backdrop";
-  let bar = { title, leading, trailing };
-  const button = (item, side) => item
-    ? `<button class="bar-text ${item.strong ? "strong" : ""} ${item.danger ? "danger-text" : ""}" data-bar="${side}" ${item.disabled ? "disabled" : ""}>${esc(item.label)}</button>`
-    : "<span></span>";
-  const barHtml = () => `${button(bar.leading, "leading")}<div class="nav-title">${esc(bar.title)}</div>${button(bar.trailing, "trailing")}`;
-  const style = typeof size === "number" ? `height:${size}px` : size === "large" ? "height:92%" : "";
-  backdrop.innerHTML = `
-    <div class="panel pf-panel ${size === "medium" ? "pf-medium" : ""} ${className}" role="dialog" aria-modal="true" aria-label="${esc(title)}" style="${style}">
-      <div class="sheet-grabber"></div>
-      <header class="panel-bar pf-panel-bar">${barHtml()}</header>
-      <div class="panel-body form pf-panel-body">${body}</div>
-    </div>`;
-  const panel = backdrop.querySelector(".panel");
-  const barEl = backdrop.querySelector(".pf-panel-bar");
-  const bodyEl = backdrop.querySelector(".pf-panel-body");
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    backdrop.remove();
-    document.removeEventListener("keydown", onKey);
-    onClose?.();
-  };
-  const onKey = (event) => { if (event.key === "Escape" && !locked?.()) close(); };
-  document.addEventListener("keydown", onKey);
-  backdrop.addEventListener("click", (event) => {
-    if (event.target === backdrop) { if (!locked?.()) close(); return; }
-    const barButton = event.target.closest("[data-bar]");
-    if (barButton && !barButton.disabled) {
-      const item = bar[barButton.dataset.bar];
-      item?.onClick?.();
-    }
-  });
-  document.body.appendChild(backdrop);
-  const handle = {
-    el: panel,
-    body: bodyEl,
-    close,
-    isOpen: () => !closed,
-    setBar(next) { bar = { ...bar, ...next }; barEl.innerHTML = barHtml(); },
-    setBody(html) { bodyEl.innerHTML = html; },
-  };
-  onMount?.(handle);
-  return handle;
-}
-
-// --- toast capsule --------------------------------------------------------------------------
-
-let toastTimer = null;
-/** iOS Toast: a capsule at the bottom with a green check or a red octagon; gone after 1.6 s. */
-export function pfToast(message, { error = false, duration = 1600 } = {}) {
-  document.querySelector(".pf-toast")?.remove();
-  clearTimeout(toastTimer);
-  const el = document.createElement("div");
-  el.className = `pf-toast ${error ? "error" : ""}`;
-  el.innerHTML = `<span class="pf-toast-icon">${error ? SF.xOctagonFill(17) : SF.checkCircleFill(17)}</span><span>${esc(message)}</span>`;
-  document.body.appendChild(el);
-  toastTimer = setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 200); }, duration);
-}
-
-// --- pull to refresh ----------------------------------------------------------------------------
-
-/**
- * iOS .refreshable on a scroller: pulling down past the top (a touch drag, or the mouse wheel /
- * trackpad scrolling up while already at the top) shows a spinner and runs `onRefresh`.
- */
 export function bindPullToRefresh(scroller, indicator, onRefresh) {
   if (!scroller || !indicator) return;
   let pull = 0;

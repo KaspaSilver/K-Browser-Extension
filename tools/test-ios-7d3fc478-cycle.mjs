@@ -1,6 +1,6 @@
 // K iOS 7d3fc478 / 7612c310 (audits 2026-12-08-4 L29, -5 L32, -6 L38): time frames are the cycle
-// button, never a row of pills - Make an Offer's "Refundable after". Portfolio's two charts are the
-// exception, a row of buttons again (K iOS 74cfd3d8, owner 2026-12-09).
+// button, never a row of pills - Make an Offer's "Refundable after". The price chart is the exception,
+// a row of buttons again (K iOS 74cfd3d8, owner 2026-12-09; Portfolio's Value chart went with Portfolio).
 // The range is keyed by its position (YTD can equal 7, 30 or 90 days), the pick kept only while it's
 // the range shown, and a range whose chart didn't load is asked for again whenever its screen shows.
 // Renew's Years stays as it is.
@@ -12,7 +12,7 @@ import { installPage, stubModules } from "./mini-dom.mjs";
 const root = new URL("..", import.meta.url);
 installPage();
 stubModules(root, {});
-const { rangePosition } = await import("../src/portfolio-screens.js");
+const { rangePosition } = await import("../src/price-screen.js");
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 let passed = 0;
 const failures = [];
@@ -38,18 +38,18 @@ await check("the pick holds only while it's the range shown; else the last with 
   assert.equal(rangePosition(RANGES, 12345, null), 6);
 });
 
-await check("Portfolio's range switch is a row of buttons again, keyed by position (K iOS 74cfd3d8)", async () => {
-  const src = read("src/portfolio-screens.js");
+await check("the price chart's range switch is a row of buttons again, keyed by position (K iOS 74cfd3d8)", async () => {
+  const src = read("src/price-screen.js");
   assert.match(src, /data-range-pos="\$\{i\}" aria-checked="\$\{i === shown\}"/);
   assert.match(src, /pickedRangePos = pos;\s*onChange\(\);\s*core\.setRangeDays\(range\[1\]\);/);
   assert.doesNotMatch(src, /pageCycleHtml/);
-  assert.match(read("src/portfolio.css"), /\.pf-ranges \{ display: flex; gap: 8px; \}/);
+  assert.match(read("src/price.css"), /\.pf-ranges \{ display: flex; gap: 8px; \}/);
 });
 
-await check("both chart screens ask for their range's history again each time they show (-6 L38)", () => {
-  const src = read("src/portfolio-screens.js");
+await check("the price chart asks for its range's history again each time it shows (-6 L38)", () => {
+  const src = read("src/price-screen.js");
   const asks = src.match(/core\.ensureHistory\(market\.rangeDays\);/g) || [];
-  assert.equal(asks.length, 2);
+  assert.equal(asks.length, 1);
 });
 
 await check("Make an Offer's Refundable after is the cycle button over 1, 3 and 7 days", () => {

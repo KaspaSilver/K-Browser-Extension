@@ -10,8 +10,8 @@
 //   addresses, with Max after the network fee, or Another Wallet) and Swap makes the exchange there,
 //   its Send Kaspa Review opening by itself (K iOS bbb15042, K-Desktop 909f153). Done at the top right.
 // - The Wallet's Buy is the card purchases only (src/buy-kaspa.js showBuyStart).
-// - Buy/Sell History has Select (Select All, Delete) and Done; a finished swap's details start with a
-//   big Add to Portfolio, the same two steps as a transaction's (src/portfolio.js).
+// - Buy/Sell History has Select (Select All, Delete) and Done. (A finished swap's Add to Portfolio went
+//   with Portfolio, owner 2026-12-13.)
 //
 // The starts from before stay for the screens that open them (the Chatting Address' fund button,
 // Send kUSDT's Swap for kUSDT), step by step as K's SwapView goes since 2026-11-26 (owner):
@@ -30,7 +30,7 @@
 // - The order: You Pay / You Get, either typed (kUSDT: You Pay only), no flip, no coin picker, and
 //   its Buy Kaspa / Sell Kaspa button. A ChangeNOW order goes on to its deposit screen (the QR, the
 //   address, the amount, the tag if needed, Send KAS from K when Kaspa goes in, the transaction ID),
-//   checked every 10 s while it shows, then Purchase / Sale Complete with Add to Portfolio. A kUSDT
+//   checked every 10 s while it shows, then Purchase / Sale Complete. A kUSDT
 //   order ends on Order Sent.
 // - ChangeNOW: nothing is sent automatically. Whichever coin is given up, the person pays it into
 //   the ChangeNOW deposit address themselves (a QR). Buying KAS pays out to the next never-used
@@ -66,8 +66,6 @@ import {
   displayTicker, kusdtSwapHistoryEntry, changeNowFromAmountText, recordDepositSend, swapAmountText,
 } from "../shared/ui/swap-quote.js";
 import { readSwapHistory, updateSwapHistory, onSwapHistoryChange, noteChangeNowStatus } from "./swap-history.js";
-import { swapHeldUnderKeys } from "./portfolio-swap-keys.js";
-import { SWAP_PORTFOLIO_TEXT } from "./swap-portfolio.js";
 import {
   WALLET_SWAP_TEXT, WALLET_SWAP_STARTS, walletSwapChoices, sideCoinPick, sideCoinQuestion, deleteSwapsTitle, DELETE_SWAPS_MESSAGE,
 } from "./swap-start.js";
@@ -134,7 +132,6 @@ const SWAP = '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke
 const CHEVRON_DOWN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M18.5 6.5V19a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6.5M8.5 6.5V4.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v2"/></svg>';
 const FLIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20V4M4 8l4-4 4 4"/><path d="M16 4v16M12 16l4 4 4-4"/></svg>';
-const CHART_PIE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.18 15.9A10 10 0 1 1 8.1 2.82"/><path d="M22 12A10 10 0 0 0 12 2v10Z"/></svg>';
 const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 const CARD = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>';
 
@@ -337,7 +334,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     saleFromAnotherWallet: false,
     saleMax: null,            // { address, sompi }: what one transaction can send from there after its fee
     history: readSwapHistory(main),
-    heldKeys: null,           // what the portfolios hold now (their rows' sourceTxIds), once read
   };
   // the Buy sheet's Buy kUSDT: the choice where the card is offered, else the address step (K 7dcef32f)
   if (state.flowStart === "buyKusdtHow") state.flowStart = buyKusdtFirstStep(cardBuyOffered());
@@ -743,7 +739,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         fromAmount, toAmount: response.toAmount != null ? String(response.toAmount) : "",
         payinAddress: String(response.payinAddress), payoutAddress: address,
         payinExtraId, payinExtraIdName, payoutExtraId: payoutExtra.value, payoutExtraIdName: extraIdName(to) || "",
-        status: response.status || "new", createdAt: Date.now(), addedToPortfolio: false,
+        status: response.status || "new", createdAt: Date.now(),
         // the address a sale was picked on: Send KAS from K sends from it, locked (K 09c9e601
         // sellSourceBySwapId). Kept on the order: Buy/Sell closes under Send Kaspa and opens again after.
         ...(soldFrom?.address ? { soldFrom: { label: soldFrom.label, address: soldFrom.address, spendingIndex: soldFrom.spendingIndex ?? null } } : {}),
@@ -1444,21 +1440,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     const held = heldDeposits.get(swap.id);
     return `${held ? `<p class="swap-max-note swap-shortfall" role="note">${esc(held)}</p>` : ""}<button class="big" data-swap-send-kas="${esc(swap.id)}">Send KAS from K</button>`;
   };
-  /** Whether a portfolio holds the swap now, under its swap key or one of its Kaspa transactions (K
-   *  5d9bb760 swapKeysInPortfolios, 46bde0ad isInPortfolio): an entry deleted in Portfolio can be added
-   *  again. Until that's read, what was noted when it was added. */
-  const swapHeld = (swap) => (state.heldKeys ? swapHeldUnderKeys(swap, state.heldKeys) : swap?.addedToPortfolio === true);
-  const readHeldKeys = async () => {
-    try {
-      const core = await import("./portfolio-core.js");
-      await core.loadStore();
-      state.heldKeys = core.allSourceTxIds();
-    } catch { /* what was noted stands */ }
-  };
-  const portfolioButtonHtml = (swap) => {
-    const held = swapHeld(swap);
-    return `<button class="big swap-portfolio${held ? " added" : ""}" data-swap-add-portfolio="${esc(swap.id)}" ${held ? "disabled" : ""}>${held ? ICONS.checkmark : CHART_PIE}<span>${esc(held ? SWAP_PORTFOLIO_TEXT.added : SWAP_PORTFOLIO_TEXT.title)}</span></button>`;
-  };
   const completeHtml = (id) => {
     const swap = state.history.find((x) => x.id === id);
     const from = swap ? coinOf(swap.fromTicker, swap.fromNetwork) : null;
@@ -1468,7 +1449,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         <span class="swap-finish-mark">${ICONS.checkBig}</span>
         <div class="strong">${esc(swap?.toTicker === "kas" ? "Purchase Complete" : "Sale Complete")}</div>
         ${swap ? `<p class="muted small center-text">${esc(`You paid ${groupedFigure(swap.fromAmount)} ${from.displayName}`)}${swap.toAmount ? `<br>${esc(`You got about ${swapAmountText(swap.toAmount)} ${to.displayName}`)}` : ""}</p>` : ""}
-        ${swap ? portfolioButtonHtml(swap) : ""}
         <button class="ghost" data-swap-done>Done</button>
       </div>`;
   };
@@ -1810,9 +1790,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     const statusHtml = (swap) => `<div class="sk-label">Status</div>
         <div class="sk-card"><span class="strong ${statusClass(swap.status)}">${esc(capitalize(swap.status))}</span></div>`;
     const refreshHtml = (refreshing) => `<button class="bar-text accent strong" data-swap-refresh-detail ${refreshing ? "disabled" : ""}>${refreshing ? '<span class="spinner small-spin"></span>' : "Refresh Status"}</button>`;
-    // A finished swap's Add to Portfolio, big and first under the swap (K 5d9bb760, owner 2026-12-01:
-    // easy to see); "Added to Portfolio" (off) while a portfolio holds it
-    const portfolioHtml = (swap) => (String(swap.status || "").toLowerCase() === "finished" ? portfolioButtonHtml(swap) : "");
     // A kUSDT swap through Trestly's pool on Kaspa (K b49a021d): the address it traded from, its
     // status and its Kaspa transaction. No deposit address or exchange ID: nothing went to a third party.
     const trestlyHtml = (swap, refreshing) => `
@@ -1820,7 +1797,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
           <span class="strong small">${historyLine(swap)}</span>
           <span class="muted tiny">${esc(dateText(swap.createdAt))}</span>
         </div>
-        ${portfolioHtml(swap)}
         <div class="sk-label">Swapped Through</div>
         <div class="sk-card"><span class="small">Trestly's kUSDT pool on Kaspa</span></div>
         <div class="sk-label">Address</div>
@@ -1843,7 +1819,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
           <span class="muted tiny">${esc(dateText(swap.createdAt))}</span>
           <canvas class="swap-qr" data-swap-qr="${esc(swap.payinAddress)}" width="180" height="180"></canvas>
         </div>
-        ${portfolioHtml(swap)}
         <div class="sk-label">Deposit Address</div>
         <div class="sk-card"><button class="mono tiny swap-mono" data-swap-copy="${esc(swap.payinAddress)}">${esc(swap.payinAddress)}</button></div>
         ${swap.payinExtraId ? `<div class="sk-label">Deposit ${esc(swap.payinExtraIdName || "Extra ID")}</div>
@@ -1868,27 +1843,8 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         draw(false);
         paint();
       };
-      const add = host.querySelector("[data-swap-add-portfolio]");
-      if (add) add.onclick = () => addToPortfolio(id, () => draw());
     };
     draw();
-    // what the portfolios hold now: an entry deleted since turns the button back on
-    readHeldKeys().then(() => draw());
-  };
-
-  /** Add to Portfolio, from the completion screen or an order's details (K 5d9bb760): the same two
-   *  steps as a transaction's. `redraw()`: the screen that asked, once a portfolio holds it. */
-  const addToPortfolio = async (id, redraw) => {
-    const swap = state.history.find((s) => s.id === id);
-    if (!swap || swapHeld(swap)) return;
-    const { showAddSwapToPortfolio } = await import("./portfolio.js");
-    showAddSwapToPortfolio(swap, {
-      onAdded: async () => {
-        changeHistory((list) => { const now = list.find((s) => s.id === id); if (!now) return false; now.addedToPortfolio = true; });
-        await readHeldKeys();
-        redraw?.();
-      },
-    });
   };
 
   function bindCopies(root) {
@@ -2200,11 +2156,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     if (copyTxid) { try { await navigator.clipboard.writeText(copyTxid.dataset.swapCopyTxid); toast("Transaction ID copied"); } catch { /* refused */ } return; }
     const sendKas = t.closest("[data-swap-send-kas]");
     if (sendKas) { sendKasFromK(sendKas.dataset.swapSendKas); return; }
-    const addPortfolio = t.closest("[data-swap-add-portfolio]");
-    if (addPortfolio) {
-      addToPortfolio(addPortfolio.dataset.swapAddPortfolio, () => { if (currentStep().kind === "complete") paint(); });
-      return;
-    }
     // history
     const open = t.closest("[data-swap-open]");
     if (open) { openDetails(open.dataset.swapOpen); return; }
@@ -2302,7 +2253,6 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
   if (state.flowStart === WALLET_SWAP_STARTS.kusdt || state.flowStart === WALLET_SWAP_STARTS.other) beginWalletSwap(state.flowStart);
   paint();
   refreshKusdtBalances();
-  readHeldKeys().then(() => { if (currentStep().kind === "complete") paint(); });
   if (currentStep().kind === "destination" && isKusdt()) loadKusdtDestinations();
   loadNextPayout().then(() => {
     if (currentStep().kind === "destination") paint(); else paintForm();

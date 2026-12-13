@@ -33,17 +33,13 @@ await check("the eye: dots for every amount while it hides them, nothing stays n
   assert.equal(home.walletValuesHidden(), false);
 });
 
-await check("the Wallet masks its balance, Assets' worth and the Portfolio square, never the price card", () => {
+await check("the Wallet masks its balance and Assets' worth, never the price card (the Portfolio square went, 2026-12-13)", () => {
   const popup = read("src/popup.js");
   assert.match(popup, /\$\{walletValuesHidden\(\) \? WALLET_MASKED : `/);
   assert.match(popup, /const assetsWorth = \(s\) => walletMasked\(assetsWorthText\(/);
-  assert.match(popup, /detail: walletMasked\(portfoliosWorthText\(s\.account\.id\)\)/);
-  assert.match(popup, /worthText: walletMasked \}\);/);
-  assert.match(popup, /\$\{walletEyeHtml\(\)\}\s*\$\{bell\.bellButtonHtml\(\)\}/);
+  assert.match(popup, /\$\{walletEyeHtml\(\)\}\n\s+\$\{isTab \? "" :/, "the eye, then expand (the bell is the Notifications tab now)");
   assert.match(popup, /\$\("#wallet-eye"\)\.onclick = \(\) => \{ setWalletValuesHidden\(!walletValuesHidden\(\)\); paintHome\(\); \};/);
-  const card = read("src/portfolio-price-card.js");
-  assert.match(card, /worthEl\.textContent = worthText\(portfoliosWorthText\(\)\)/);
-  assert.doesNotMatch(card, /walletMasked|WALLET_MASKED/);
+  assert.doesNotMatch(read("src/wallet-price-card.js"), /walletMasked|WALLET_MASKED/);
 });
 
 await check("Usernames' search key is Done: it searches as you type, Enter only closes the keyboard", () => {

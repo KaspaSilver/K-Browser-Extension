@@ -1,8 +1,7 @@
 // K iOS 5cea3c5d, 3ec67648, e15d1503, 1e8a5e22 and bf7867f7 (the 2026-12-06 and 2026-12-07 audits), the
 // wallet's part the extension has: Used / Unused only on an empty address; Choose an Address asks the
 // chain whether a quantum address has spent; Assets says where it leads; Trestly's card permit is
-// capped only by the order the page is on; one 24-hour figure for the portfolio cards and the Value card; the KAS
-// price against another pair falls back to its series' newest point. Gifts, gift requests, chats,
+// capped only by the order the page is on; the KAS price against another pair falls back to its series' newest point. Gifts, gift requests, chats,
 // Posts and rooms stay out.
 // Run: node tools/test-ios-bf7867f7-wallet.mjs
 import assert from "node:assert/strict";
@@ -11,10 +10,9 @@ import { installPage, stubModules } from "./mini-dom.mjs";
 import { ownAddressSpendingRows } from "../src/own-address-rows.js";
 
 const root = new URL("..", import.meta.url);
-// portfolio-core and manage load the popup's screen modules: a page, and CSS as nothing
+// manage loads the popup's screen modules: a page, and CSS as nothing
 installPage();
 stubModules(root, {});
-const { todayChangeOf } = await import("../src/portfolio-core.js");
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 let passed = 0;
 const failures = [];
@@ -22,27 +20,8 @@ async function check(name, fn) {
   try { await fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { failures.push(`${name}: ${error?.stack || error}`); }
 }
 
-const HOUR = 3_600_000;
-
-await check("one 24-hour figure: the value shown now against the point at least 24 hours ago", () => {
-  const now = 1_000 * HOUR;
-  const points = [[now - 30 * HOUR, 80], [now - 24.5 * HOUR, 100], [now - 2 * HOUR, 150]];
-  // the series' last point when there's no live value
-  assert.deepEqual(todayChangeOf(points, { now }), { amount: 50, percent: 50 });
-  // the live value when there is one: the cards and the Value card agree with the number shown
-  assert.deepEqual(todayChangeOf(points, { now, currentValue: 120 }), { amount: 20, percent: 20 });
-  // nothing 24 hours back, or nothing near it (an old saved copy): no figure
-  assert.equal(todayChangeOf([[now - 3 * HOUR, 100], [now, 120]], { now }), null);
-  assert.equal(todayChangeOf([[now - 40 * HOUR, 100], [now - 30 * HOUR, 120]], { now }), null);
-  // from nothing there is no percentage
-  assert.equal(todayChangeOf([[now - 25 * HOUR, 0], [now, 5]], { now }), null);
-});
-
-await check("the Value card at 1D shows the cards' figure; the chart's pair price falls back to its series", () => {
-  const portfolio = read("src/portfolio.js");
-  assert.match(portfolio, /changePercent: \(market\.rangeDays === 1 \? core\.todayChangeFor\(core\.activeId\(\)\)\?\.percent : null\) \?\? core\.rangeChange\(points\)\?\.percent \?\? null,/);
-  const core = read("src/portfolio-core.js");
-  assert.match(core, /const currentValue = market\.price\?\.price != null \? summaryFor\(portfolioId\)\.currentValue : null;/);
+await check("the chart's pair price falls back to its series (Portfolio's cards and Value card went, 2026-12-13)", () => {
+  const core = read("src/price-core.js");
   const fn = core.slice(core.indexOf("export function chartCurrentPrice"), core.indexOf("export function flipChart"));
   assert.match(fn, /if \(market\.altPrice != null\) return market\.altPrice;/);
   assert.match(fn, /return series\?\.length \? series\[series\.length - 1\]\[1\] : null;/);

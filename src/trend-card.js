@@ -1,7 +1,7 @@
 // A chart's card (K iOS a512e744 TrendCard, owner 2026-12-02; K-Desktop 032e31d ui/trend-card.js): what
 // it is and its figure, the move over the range its chart is on, and the line itself, the whole width;
-// a click opens the full chart. The Wallet tab's Kaspa price and Portfolio's Value. Pure markup, so
-// tools/test-ios-46bde0ad-portfolio.mjs runs it in node. Styles: portfolio.css.
+// a click opens the full chart: the Wallet tab's Kaspa price. Pure markup, so node tests run it.
+// Styles: price.css.
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 

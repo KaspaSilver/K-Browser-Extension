@@ -77,7 +77,6 @@ import { followAccount } from "./approve.js";
 import { carryAccountData } from "./account-data.js";
 import { shownAccount, shownActiveAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import { sompiFromUserText } from "./amounts.js";
-import { showAddToPortfolio } from "./portfolio.js";
 import { openActionPanel, askInPanel } from "./action-panel.js";
 import { loadOwnAddresses, ownAddressLabel } from "./own-addresses.js";
 import { ownHistoryAmount } from "../shared/engine/history-amounts.js";
@@ -210,7 +209,6 @@ const SF = {
   arrowUpFill: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 17V7.5M7.8 11.5L12 7.3l4.2 4.2" fill="none" stroke="var(--bg)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   // arrow.up.circle.fill on an accent capsule: a black disc with the arrow cut out in the accent.
   sendFill: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 17V7.5M7.8 11.5L12 7.3l4.2 4.2" fill="none" stroke="var(--kaspa)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  chartPieFill: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3.1A9 9 0 1 0 20.9 13H11z" fill="currentColor"/><path d="M13 2.6V11h8.4A8.6 8.6 0 0 0 13 2.6z" fill="currentColor"/></svg>',
   arrowDownFill: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v9.5M7.8 12.5l4.2 4.2 4.2-4.2" fill="none" stroke="var(--bg)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   upRightSquare: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9.5 14.5l6-6M10 8.5h5.5V14"/></svg>',
   cube: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7z" fill="currentColor"/><path d="M3 7l9 5 9-5M12 12v10" fill="none" stroke="var(--bg)" stroke-width="1.4"/></svg>',
@@ -265,8 +263,8 @@ function feeText(sompi) {
   return `Fee ${kas >= 0.001 ? kas.toFixed(4) : kas.toFixed(8)} KAS`;
 }
 
-/** iOS PortfolioFormat.kas: grouped, 0-4 decimals. */
-function portfolioKas(sompi) {
+/** "1,234.5678 KAS": grouped, 0-4 decimals (iOS PortfolioFormat.kas). */
+function kasAmountText(sompi) {
   return `${(Number(sompi) / 1e8).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 4 })} KAS`;
 }
 
@@ -362,14 +360,14 @@ function outgoingBreakdown(tx, address) {
 /** What a transaction's panel says over its choices (K iOS 4b37172c TransactionActionsPanel.note):
  *  "Sent 5 KAS on <date>" and its ID, or its ID alone. */
 export function transactionPanelNote(tx) {
-  const summary = tx.direction ? `${tx.direction === "out" ? "Sent" : "Received"} ${portfolioKas(tx.amountSompi)}${tx.time ? ` on ${txDate(tx.time)}` : ""}` : "";
+  const summary = tx.direction ? `${tx.direction === "out" ? "Sent" : "Received"} ${kasAmountText(tx.amountSompi)}${tx.time ? ` on ${txDate(tx.time)}` : ""}` : "";
   return summary ? `${summary}\n${tx.txid}` : String(tx.txid);
 }
 
 // iOS transactionActionsPanel (K 4b37172c; the half sheet TransactionActionsSheet before): Open in
-// Explorer, and Add to Portfolio when the transaction has a direction (a buy or a sell of KAS for this
-// address) - not Moved, which is neither - in the panel in the middle, Cancel last.
-function showTransactionSheet(tx, sourceAddress, onDone) {
+// Explorer, in the panel in the middle, Cancel last. Add to Portfolio went with Portfolio (owner,
+// 2026-12-13).
+function showTransactionSheet(tx) {
   askInPanel({
     title: "Transaction",
     note: transactionPanelNote(tx),
@@ -378,12 +376,7 @@ function showTransactionSheet(tx, sourceAddress, onDone) {
       hint: "Opens this transaction on the block explorer.",
       icon: SF.safari,
       action: () => window.open(wallet.explorerTxUrl(tx.txid), "_blank", "noopener"),
-    }, ...(tx.direction && !tx.moved ? [{
-      title: "Add to Portfolio",
-      hint: "Records it as a buy or a sell in a portfolio of your choosing.",
-      icon: SF.chartPieFill,
-      action: () => showAddToPortfolio({ txid: tx.txid, direction: tx.direction, amountSompi: tx.amountSompi, time: tx.time, sourceAddress, onDone }),
-    }] : [])],
+    }],
   });
 }
 
@@ -422,10 +415,9 @@ function utxosHtml(state, compoundFooter) {
 function bindTabsContent(state, { address, repaint, reloadHistory, reloadCoins, onCompound }) {
   for (const row of app.querySelectorAll("[data-tx]")) row.onclick = () => {
     const tx = state.history.txs[Number(row.dataset.tx)];
-    // the sheet's summary and Add to Portfolio use the row's own figure
-    // Moved (all of it to your own addresses) isn't a buy or a sell (K iOS 7d1617b9, audit 2026-12-04 M16)
-    const { direction, amountSompi, moved } = historyRow(tx, address);
-    showTransactionSheet({ ...tx, direction, amountSompi, moved }, address, repaint);
+    // the panel's summary uses the row's own figure
+    const { direction, amountSompi } = historyRow(tx, address);
+    showTransactionSheet({ ...tx, direction, amountSompi });
   };
   const historyRetry = $("#history-retry");
   if (historyRetry) historyRetry.onclick = reloadHistory;

@@ -1,4 +1,4 @@
-// PortfolioAreaChart and PortfolioSparkline, drawn as SVG at the container's real pixel size (so
+// The price charts (iOS PortfolioAreaChart and PortfolioSparkline), drawn as SVG at the container's real pixel size (so
 // text is never stretched): a catmull-rom area with the accent gradient, the line, about four
 // grid lines each way with hour or month-day labels along the bottom and values down the leading
 // side, and the iOS touch model - one finger (or the mouse) scrubs to the nearest point, two

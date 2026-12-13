@@ -804,8 +804,8 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 .dock-item[aria-selected="true"] { color: var(--kaspa); }
 .dock-item:hover { background: transparent; }
 /* Tab roots carry the iOS large title under the toolbar (dot, balance). */
-.tab-toolbar { flex: none; display: grid; grid-template-columns: 70px 1fr 70px; align-items: center; padding: 8px 10px 2px; }
-.tab-toolbar .toolbar-right { justify-self: end; display: flex; gap: 2px; }
+.tab-toolbar { flex: none; display: grid; grid-template-columns: minmax(70px, 1fr) auto minmax(70px, 1fr); align-items: center; padding: 8px 10px 2px; }
+.tab-toolbar .toolbar-right { justify-self: end; display: flex; gap: 2px; white-space: nowrap; }
 .large-tab-title { font-size: 34px; font-weight: 800; letter-spacing: -.5px; margin: 0; padding: 2px 16px 8px; }
 
 /* --- Camera scanner (iOS QRScannerView / MultiFrameQRScannerView) ---------------------------- */
@@ -993,9 +993,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .length-choice { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; background: transparent; color: var(--kaspa); border: 1.5px solid var(--kaspa); font-weight: 600; }
 .length-choice.chosen { background: var(--kaspa); color: #fff; }
 
-/* The Profile bell (iOS GlobalNotificationListView): a red dot while anything is unread. */
-.bell-button { position: relative; }
-.bell-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; }
+/* Notifications, the dock tab (iOS GlobalNotificationListView). */
 .bell-actions { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
 .bell-list { display: flex; flex-direction: column; background: var(--panel); border-radius: 14px; overflow: hidden; }
 .bell-row { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; background: transparent; color: var(--text); text-align: left; font-weight: 400; border-radius: 0; border-bottom: .5px solid var(--line); }
@@ -1196,7 +1194,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 
 /* --- KaPay iOS shell (64b5f53 ... 5bab351) ---------------------------------------------------- */
 /* The floating glass button, bottom right over the dock: the Wallet tab's up/down arrow (Send and
-   Receive, iOS 6d4bf75 / 5bab351), the Portfolio's + (59593af), Contacts' + (06b5e8a). 56 pt,
+   Receive, iOS 6d4bf75 / 5bab351), Contacts' + (06b5e8a). 56 pt,
    regularMaterial with a hairline edge and a soft shadow; the page leaves room under its last
    row (.fab-room) so nothing stays under it. */
 #shell { position: relative; }
@@ -1219,7 +1217,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 /* Send and Receive: the tiles two by two (Swap is the fourth). */
 .wallet-plus-sheet .wallet-tiles { grid-template-columns: repeat(2, 1fr); }
 .wallet-plus-sheet .wallet-tile { aspect-ratio: auto; height: 92px; }
-/* A section title inside a half sheet (the Portfolio +'s Add / Import & Export). */
+/* A section title inside a half sheet. */
 .sheet-section-title { font-size: 13px; font-weight: 600; color: var(--muted); padding: 8px 4px 0; }
 /* Connection > Domains: where .kachat names are read from. */
 .settings-source { display: inline-flex; flex-direction: column; align-items: flex-end; text-align: right; }

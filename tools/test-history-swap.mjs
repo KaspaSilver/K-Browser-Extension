@@ -96,7 +96,7 @@ check("history rows carry who paid in, and Manage's rows use the wallet's figure
   assert.match(manage, /ownHistoryAmount\(tx\.flows, address/);
   assert.match(manage, /historyRow\(tx, state\.address\)/);
   // the sheet's summary and Add to Portfolio use the row's figure too
-  assert.match(manage, /showTransactionSheet\(\{ \.\.\.tx, direction, amountSompi, moved \}/);
+  assert.match(manage, /showTransactionSheet\(\{ \.\.\.tx, direction, amountSompi \}\);/);
 });
 
 check("after a swap the kUSDT store follows the trade until its coin shows", () => {
@@ -116,8 +116,8 @@ check("a received kUSDT's bell entry is dated when the coin came", () => {
   assert.match(src, /timestamp: bellTimestamp\(happenedAtMs, stamp\)/);
 });
 
-check("Portfolio no longer has the Network Hashrate card (moved to K's Explorer)", () => {
-  for (const file of ["src/portfolio.js", "src/portfolio-screens.js", "src/portfolio-core.js"]) {
+check("the price chart has no Network Hashrate card (moved to K's Explorer)", () => {
+  for (const file of ["src/price-screen.js", "src/price-core.js"]) {
     assert.doesNotMatch(read(file), /network-stats|showHashrateScreen|refreshHashrateIfNeeded/, file);
   }
 });

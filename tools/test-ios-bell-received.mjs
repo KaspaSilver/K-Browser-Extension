@@ -97,10 +97,9 @@ check("removed rows stay gone: record refuses them, Delete and Clear All remembe
   assert.match(bell, /write\(`\$\{removedName\}:\$\{toKey\}`/, "carried with Change Chatting Address");
 });
 
-check("the sheet: Clear All top left (asks first), Done top right, Delete on a swipe and a right-click", () => {
-  const show = between(bell, "export function showBell(", "\n}\n");
-  assert.match(show, /title: "Notifications", trailing: "Done", full: true,/);
-  assert.match(show, /firstElementChild\.outerHTML = '<button class="bar-text" id="bell-clear">Clear All<\/button>'/);
+check("Notifications, the dock tab: Clear All top right (asks first), Delete on a swipe and a right-click", () => {
+  const show = between(bell, "export async function showBellPage(", "\n}\n");
+  assert.match(show, /tabTopHtml\("Notifications", \{ rightHtml: '<button class="bar-text" id="bell-clear">Clear All<\/button>' \}\)/);
   assert.match(show, /confirmClearAll\(\(\) => clearShown\(drawnIds\)\)/);
   assert.match(show, /drawnIds = entries\.map\(\(e\) => e\.id\);/, "the rows drawn");
   assert.match(show, /bindSwipeToHide\(wrap, \{ onHide: \(\) => removeEntry\(id\) \}\)/);

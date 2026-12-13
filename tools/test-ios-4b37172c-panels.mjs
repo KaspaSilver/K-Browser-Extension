@@ -1,8 +1,7 @@
 // K iOS 4b37172c (owner, 2026-12-05): no menu, choice or confirmation is a half sheet. One that grows
 // from a button is the panel beside it (openActionPanel); one with nothing to grow from - a
 // confirmation, a transaction row - is the panel in the middle (askInPanel, iOS panelQuestion), Cancel
-// last. The wallet's part: a transaction's actions (Manage Addresses), Portfolio's gear
-// and Move to Portfolio, Buy/Sell History's Delete, Log Out, the sign-in screen's account pencil,
+// last. The wallet's part: a transaction's actions (Manage Addresses), Buy/Sell History's Delete, Log Out, the sign-in screen's account pencil,
 // Manage Name, the bell's Clear All and Delete, a contact's Delete, and kUSDT's address menus. Kept as
 // sheets, as iOS keeps them: Delete Account's warning, the Buy flow's sheet, Send's "What are you
 // sending?" and the Discover sheets' progress (content, not a choice).
@@ -66,7 +65,7 @@ await check("askInPanel: Cancel, a click outside and Escape answer nothing", asy
 
 await check("askInPanel: a choice that can't be used says why and does nothing; cancel: false leaves the choices alone", async () => {
   let ran = 0;
-  askInPanel({ title: "Move to Portfolio", choices: [{ title: "Savings", hint: "Already has this transaction.", icon: ICON, disabled: true, action: () => { ran += 1; } }, { title: "Trading", icon: ICON, action: () => { ran += 10; } }] });
+  askInPanel({ title: "Pick One", choices: [{ title: "Savings", hint: "Already has this transaction.", icon: ICON, disabled: true, action: () => { ran += 1; } }, { title: "Trading", icon: ICON, action: () => { ran += 10; } }] });
   assert.deepEqual(rows().map(clean), ["SavingsAlready has this transaction.", "Trading", "Cancel"]);
   assert.equal(rows()[0].disabled, true);
   rows()[0].click();
@@ -74,7 +73,7 @@ await check("askInPanel: a choice that can't be used says why and does nothing; 
   assert.equal(ran, 0);
   layer().remove();
   await settle();
-  askInPanel({ title: "Move to Portfolio", note: "Create another portfolio first.", cancel: false, choices: [{ title: "OK", icon: ICON }] });
+  askInPanel({ title: "Pick One", note: "Make another one first.", cancel: false, choices: [{ title: "OK", icon: ICON }] });
   assert.deepEqual(rows().map(clean), ["OK"]);
 });
 
@@ -106,20 +105,6 @@ await check("a transaction's actions (Manage Addresses): the middle panel, its s
     assert.match(source, /askInPanel\(\{\n\s+title: "Transaction",\n\s+note: transactionPanelNote\(tx\),/, file);
     assert.match(source, /title: "Open in Explorer",?\s+hint: "Opens this transaction on the block explorer\."/, file);
   }
-});
-
-await check("Portfolio: the gear's Rename, Reorder and Delete beside it, Delete asking; Move to Portfolio in the middle", () => {
-  const portfolio = read("src/portfolio.js");
-  assert.match(portfolio, /showPortfolioActions\(gear\.dataset\.gear, gear\)/);
-  assert.match(portfolio, /const opened = openActionPanel\(gear, \{\n\s+label: portfolio\.name, below: "auto",\n\s+onClose: \(\) => lift\(false\),/);
-  assert.match(portfolio, /\{ title: `Delete '\$\{portfolio\.name\}'`, icon: SF\.trash\(18\), tint: "danger", action: \(\) => askInPanel\(\{\n\s+title: `Delete '\$\{portfolio\.name\}'\?`,/);
-  assert.match(portfolio, /function showPortfolioEditor\(portfolioId, page\) \{/);
-  assert.match(portfolio, /if \(page === "reorder"\) toReorder\(\); else toRename\(\);/);
-  assert.doesNotMatch(portfolio, /pf-confirm-delete|id="pf-delete"/);
-  const move = portfolio.slice(portfolio.indexOf("function showMoveSheet(id) {"), portfolio.indexOf("// Transaction editor"));
-  assert.match(move, /title: "Move to Portfolio",\n\s+note: "Create another portfolio first, then you can move transactions into it\.",\n\s+cancel: false,/);
-  assert.match(move, /hint: holding\.has\(p\.id\) \? "Already has this transaction\." : "Move this transaction here\.",/);
-  assert.doesNotMatch(move, /showSheet/);
 });
 
 await check("Buy/Sell History's Delete, Log Out, the bell, a contact's Delete: asked in the middle", () => {

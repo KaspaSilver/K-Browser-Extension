@@ -402,7 +402,7 @@ export async function changePassword(currentPassword, nextPassword) {
  */
 /** Removes everything KaPay keeps in this browser (audit EXT-002): the vault and every
  *  kachat.* record on both networks - connections, address caches, spending state,
- *  portfolios, settings - and the pages' own storage. */
+ *  settings - and the pages' own storage. */
 export async function resetWallet() {
   await clearSession();
   const all = (await localArea?.get?.(null)) || {};

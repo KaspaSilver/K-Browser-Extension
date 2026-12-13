@@ -52,7 +52,8 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
   const both = (address) => [...new Set([address, ...(variants(address) || [])].filter(Boolean))];
   const local = [];
   if (accountId) {
-    // portfolioTxidNotes: portfolio-core.js's txid-notes flag (audit 2026-12-05 K9)
+    // portfolios, portfolioFees, portfolioTxidNotes: what Portfolio kept, until it left the extension
+    // (owner, 2026-12-13); a deleted account's copies still go with it
     for (const base of ["spending", "addresses", "balances", "portfolios", "portfolioFees", "portfolioTxidNotes", "pendingDiscovery"]) {
       local.push(`kachat.${base}.${accountId}`, `kachat.${base}.${accountId}.testnet`);
     }
@@ -66,7 +67,8 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
     for (const each of both(address)) local.push(`kachat.utxoLabels.${each}`, `kachat.utxoLabels.${lower(each)}`);
   }
   const page = [];
-  // starter-tips.js: the username tip's Don't Show Again and last showing, per account (K iOS 63daa3ed)
+  // what the username tip of 5.5.1 (186-188) kept, per account: the tip is gone (owner, 2026-12-13: no
+  // iOS-style pop-ups in the extension), its keys still go with the account
   if (accountId) {
     const id = String(accountId).toLowerCase();
     page.push(`kachat_tip_never_username_${id}`, `kachat_tip_shown_username_${id}`);

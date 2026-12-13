@@ -1,6 +1,6 @@
 // The Wallet tab's pieces (K iOS a512e744 WalletView, K-Desktop 032e31d, owner 2026-12-02): one Assets row
-// with what everything is worth, opening a row per asset; Portfolio, Your Usernames and
-// Buy/Sell History as squares, two across; and Transact, the pill at the bottom whose panel has Send,
+// with what everything is worth, opening a row per asset; Contacts and Your Usernames as squares,
+// two across (Contacts in Portfolio's place since Portfolio left, owner 2026-12-13); and Transact, the pill at the bottom whose panel has Send,
 // Receive, Request Payment, Swap and Buy with Debit Card. Markup only: popup.js keeps the state.
 
 import { esc, ICONS } from "./ui.js";
@@ -20,7 +20,6 @@ export const HOME_ICONS = {
   swap: icon('<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>'),
   card: icon('<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 14.5h4"/>'),
   transact: icon('<path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/>', 18),
-  portfolio: icon('<path d="M11 3.1A9 9 0 1 0 20.9 13H11z"/><path d="M14 2.6V10h7.4A8.6 8.6 0 0 0 14 2.6z"/>'),
   history: icon('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V8H7"/><path d="M12 7.5V12l3 2"/>'),
 };
 
@@ -65,8 +64,8 @@ export function squareHtml({ id, title, icon: glyph, detail = "", badge = "" }) 
 }
 
 // --- Wallet's eye (K iOS 217f59ed WalletPrivacy, owner 2026-12-09) ------------------------------
-// It hides what the account holds on the Wallet screen - the top bar's balance, Assets' worth and the
-// Portfolio square's value - never Kaspa's price. Kept on this device, apart from Portfolio's own eye.
+// It hides what the account holds on the Wallet screen - the top bar's balance and Assets' worth -
+// never Kaspa's price (the Portfolio square's value went with Portfolio). Kept on this device.
 const VALUES_HIDDEN_KEY = "kachat.wallet.valuesHidden"; // iOS kachat_wallet_values_hidden
 export const WALLET_MASKED = "••••••";
 const EYE = (body) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;

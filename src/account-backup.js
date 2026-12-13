@@ -26,6 +26,7 @@ import {
   randomWordPositions, wrongWordPositions, normalizedWord, passphraseMatches, HYGIENE_WORDS_TO_CHECK,
 } from "../shared/ui/account-backup-status.js";
 import { isBip39Word, bip39Matches } from "../shared/ui/bip39-english.js";
+import { askInPanel } from "./action-panel.js";
 import "./account-backup.css";
 
 // The pages' own storage: popup and full tab share it, and Reset Wallet clears it with the rest.
@@ -88,6 +89,31 @@ export function backupBannerHtml() {
 export function bindBackupBanner(onClose) {
   const banner = app.querySelector("#backup-banner");
   if (banner) banner.onclick = () => openAccountBackup({ onClose });
+}
+
+/** The reminder (owner, 2026-12-13): while the backup is owed, a panel when the Wallet opens says so.
+ *  It can only be put off - Back Up Now, or Not Now - never turned off: it goes once the steps are
+ *  finished. The one pop-up the extension shows by itself. -> whether it showed. */
+export const BACKUP_REMINDER = Object.freeze({
+  title: "Back Up Your Account",
+  note: "If you lose this device, your 12 or 24 words are the only way back to this account and its funds.",
+  fundedNote: "You now have funds that aren't backed up. If you lose this device, your 12 or 24 words are the only way back to them.",
+  backUp: "Back Up Now",
+  later: "Not Now",
+});
+const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+export function remindBackup({ onClose }) {
+  if (!backupPending()) return false;
+  askInPanel({
+    title: BACKUP_REMINDER.title,
+    note: context.hasFunds ? BACKUP_REMINDER.fundedNote : BACKUP_REMINDER.note,
+    cancel: false,
+    choices: [
+      { title: BACKUP_REMINDER.backUp, icon: ICON.shieldAlert, action: () => openAccountBackup({ onClose }) },
+      { title: BACKUP_REMINDER.later, icon: CLOSE_ICON, startsGroup: true, action: () => {} },
+    ],
+  });
+  return true;
 }
 
 /** iOS BackupHygieneCard: the Wallet tab, under Send, Receive and Request, once it's due. */

@@ -11,7 +11,7 @@
 //     blocks, full coin names;
 //   - audit fixes: the deposit recorded on send (pending on an unknown outcome), ChangeNOW's
 //     fromAmount, Swap kUSDT instead through the address step, the previewed payout exactly, the
-//     card buy's own-address check, the QR drawn once; Add to Portfolio carries its currency.
+//     card buy's own-address check, the QR drawn once.
 // Run: node tools/test-ios-swaps-sell-buy.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -166,16 +166,6 @@ await check("the engine's deposit helpers: ChangeNOW's fromAmount, the send reco
   assert.equal(swap.kasSendTxId, "ab");
   assert.equal(swap.kasSendUnconfirmed, undefined);
   assert.equal(SQ.recordDepositSend(swap, { txid: "ab", unconfirmed: true }), false, "known sent stays sent");
-});
-
-await check("Add to Portfolio: a dollar coin's amount in dollars, another coin unpriced (K e0ecf6ec)", () => {
-  const usdc = SQ.portfolioPrefill({ id: "1", fromTicker: "usdc", toTicker: "kas", fromAmount: "10", toAmount: "100", createdAt: 1 });
-  assert.equal(usdc.fiatCurrency, "usd");
-  assert.equal(usdc.fiatValue, 10);
-  const btc = SQ.portfolioPrefill({ id: "2", fromTicker: "kas", toTicker: "btc", fromAmount: "100", toAmount: "0.0001", createdAt: 1 });
-  assert.equal(btc.fiatCurrency, null);
-  // the same two steps as a transaction's since K iOS 5d9bb760 (tools/test-ios-46bde0ad-portfolio.mjs)
-  assert.match(swaps, /showAddSwapToPortfolio\(swap, \{/);
 });
 
 // --- The wiring ----------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 // The dock - KaPay iOS MainTabView's tab bar (AppTab.dock, iOS 64b5f53 / 723a1ee / 109721c /
-// 040f91a): Portfolio | Wallet | .kachat | Settings, Wallet the tab the wallet opens on after
-// unlocking (iOS 59593af). Cold Storage is in the K app since 2026-12-07 (Help & About links it). There is no "+" any more: the Wallet tab's
+// 040f91a): Notifications | Wallet | Usernames | Settings, Wallet the tab the wallet opens on after
+// unlocking (iOS 59593af). Notifications took Portfolio's place when Portfolio left the extension
+// (owner, 2026-12-13); it was the bell on the Wallet's toolbar before. Cold Storage is in the K app since 2026-12-07 (Help & About links it). There is no "+" any more: the Wallet tab's
 // floating up/down arrow opens Send and Receive (iOS 6d4bf75 / 5bab351).
 // Selected items take the accent, the rest the system grey; labels are 10 pt under 26 pt
 // glyphs. Each tab keeps its own place: switching back returns to the screen you left there
@@ -8,7 +9,7 @@
 //
 // Screens say whether they sit in a tab (the dock shows) or are a sheet / full-screen flow
 // (it hides) by name: showsDock() lists the Wallet tab's screens; any screen named
-// "portfolio:..." or "kachat:..." belongs to those tabs, "settings" to Settings; the Contacts
+// "notifications" or "kachat:..." belongs to those tabs, "settings" to Settings; the Contacts
 // screens ("book:...") are the Wallet tab's (a card there). The tab ids stay as they were
 // ("profile" is the Wallet tab).
 
@@ -16,8 +17,8 @@ import { esc, toast, onRender } from "./ui.js";
 import { backupBannerHtml, bindBackupBanner } from "./account-backup.js";
 
 const ICON = {
-  // chart.pie
-  portfolio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M11 3.1A9 9 0 1 0 20.9 13H11z"/><path d="M14 2.6V10h7.4A8.6 8.6 0 0 0 14 2.6z"/></svg>',
+  // bell, as the Wallet's toolbar drew it before Notifications had a tab
+  notifications: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
   // iOS KachatTabIcon.domainsImage (574f3c5): a name tag - its point on the left, the hole it
   // hangs by - with an "@" on it
   kachat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M1.3 12L7.3 4.2H19.6a3 3 0 0 1 3 3v9.6a3 3 0 0 1-3 3H7.3z"/><circle cx="6.2" cy="12" r="1.3"/><text x="15.1" y="12.4" fill="currentColor" stroke="none" font-size="11.5" font-weight="800" font-family="ui-rounded, \'SF Pro Rounded\', system-ui, sans-serif" text-anchor="middle" dominant-baseline="central">@</text></svg>',
@@ -28,10 +29,10 @@ const ICON = {
 };
 
 // iOS AppTab.dock: Wallet in the middle (owner's call, 2026-10-24), Settings last (2026-10-27).
-const TABS = [["portfolio", "Portfolio"], ["profile", "Wallet"], ["kachat", "Usernames"], ["settings", "Settings"]];
+const TABS = [["notifications", "Notifications"], ["profile", "Wallet"], ["kachat", "Usernames"], ["settings", "Settings"]];
 
 const roots = {};
-// Tabs showing a red dot (iOS 28d9d68: Wallet, whenever the bell has something unread).
+// Tabs showing a red dot (iOS 28d9d68): Notifications while something is unread, Wallet while a name expired.
 const badges = new Set();
 const last = {};
 let current = "profile";
@@ -67,7 +68,7 @@ export function selectTab(id) {
 }
 
 function belongsToTab(screen) {
-  if (/^portfolio:/.test(screen)) return "portfolio";
+  if (screen === "notifications") return "notifications";
   if (/^book:/.test(screen)) return "profile";
   if (/^kachat:/.test(screen)) return "kachat";
   if (screen === "settings") return "settings";

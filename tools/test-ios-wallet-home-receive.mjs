@@ -126,7 +126,9 @@ await check("Wallet tab: one Assets row opening a row per asset, two squares (no
   assert.match(assets, /\$\{kusdtCardHtml\(\)\}/);
   assert.match(assets, /const fiat = total != null && !IS_TESTNET \? wallet\.formatFiat\(total, s\.price\) : "";/);
   assert.match(assets, /\$\{total != null \? `\$\{esc\(wallet\.formatKas\(total, 8\)\)\} KAS` : "--"\}/);
-  for (const title of ["Portfolio", "Your Usernames"]) assert.ok(popup.includes(`title: "${title}", icon: `), title);
+  // Contacts in Portfolio's square since Portfolio left (owner, 2026-12-13)
+  for (const title of ["Contacts", "Your Usernames"]) assert.ok(popup.includes(`title: "${title}", icon: `), title);
+  assert.ok(!popup.includes('title: "Portfolio"'));
   assert.ok(!popup.includes('title: "Buy/Sell History", icon: '));
   assert.ok(!popup.includes('title: "Cold Storage"'));
   const transact = popup.slice(popup.indexOf('bindActionPanel($("#transact")'), popup.indexOf("bindWalletPriceCard("));

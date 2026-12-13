@@ -41,7 +41,7 @@ stubModules(root, {
     noteKusdtSwap: (n) => calls.notes.push(n), noteMaybeSentSwap: (n) => calls.bell.push(n),
   },
   "src/manage.js": {}, "src/send.js": { showSend: (opts) => calls.sends.push(opts) }, "src/dock.js": {}, "src/send-pieces.js": {},
-  "src/account-backup.js": {}, "src/portfolio.js": { showAddSwapToPortfolio: (swap, opts) => calls.sends.push({ portfolio: swap.id, opts }) },
+  "src/account-backup.js": {},
   "shared/engine/qr.js": { drawKaspaQr: async () => {} },
 });
 // ChangeNOW through the relay
@@ -66,7 +66,6 @@ const swaps = await import("../src/swaps.js");
 const START = await import("../src/swap-start.js");
 const SF = await import("../src/swap-sell-from.js");
 const HISTORY = await import("../src/swap-history.js");
-const { swapPortfolioCandidate } = await import("../src/swap-portfolio.js");
 const { showBuyStart } = await import("../src/buy-kaspa.js");
 
 let passed = 0;
@@ -117,21 +116,13 @@ await check("a sale's From says when it can't send what's typed, from its Max af
   assert.equal(SF.saleMostText("Address #1", 2n * KAS), "The most Address #1 can send is 2 KAS, after the network fee.");
   assert.equal(SF.SELL_FROM_TEXT.anotherWallet, "Another Wallet");
 });
-await check("a finished order keeps the amounts that really moved (W5); a swap's Add to Portfolio candidate", () => {
+await check("a finished order keeps the amounts that really moved (W5)", () => {
   const order = { id: "z", status: "sending", fromAmount: "25", toAmount: "400.5" };
   assert.equal(HISTORY.noteChangeNowStatus(order, { status: "exchanging", amountFrom: 1, amountTo: 2 }), true);
   assert.equal(order.toAmount, "400.5", "not before it's finished");
   assert.equal(HISTORY.noteChangeNowStatus(order, { status: "finished", amountFrom: "25.0", amountTo: 398.12345678 }), true);
   assert.deepEqual([order.fromAmount, order.toAmount], ["25", "398.12345678"]);
   assert.equal(HISTORY.noteChangeNowStatus(order, { status: "finished", amountTo: "junk" }), false, "nothing moved, nothing odd kept");
-  const dollar = { id: "e1", fromTicker: "usdt", toTicker: "kas", fromAmount: "20", toAmount: "400", payoutAddress: OWN[7], createdAt: 5 };
-  const c = swapPortfolioCandidate(dollar, { currency: "usd" });
-  assert.deepEqual([c.type, c.amountKas, c.pricePerKas, c.sourceTxId, c.sourceAddress, c.shownId], ["buy", 400, 0.05, "changenow:e1", OWN[7], "e1"]);
-  assert.equal(swapPortfolioCandidate(dollar, { currency: "eur" }).pricePerKas, null, "the day's price is looked up");
-  const sale = swapPortfolioCandidate({ id: "e2", fromTicker: "kas", toTicker: "btc", fromAmount: "100", toAmount: "0.001", payinAddress: "kaspa:theirs", kasSendTxId: TXID, createdAt: 5 });
-  assert.deepEqual([sale.type, sale.pricePerKas, sale.sourceAddress], ["sell", null, null], "ChangeNOW's pay-in address isn't yours");
-  assert.deepEqual(sale.keys, ["changenow:e2", TXID]);
-  assert.equal(swapPortfolioCandidate({ id: "e3", fromTicker: "kas", toTicker: "btc", fromAmount: "", toAmount: "1" }), null);
 });
 
 // --- the screens ------------------------------------------------------------------------------------
@@ -423,7 +414,7 @@ await check("a kUSDT amount is capped at 6 decimals as it's typed (L8)", async (
   assert.equal($('[data-swap-field="send"]').value, "1.123456");
 });
 
-await check("Buy/Sell History: Select, Select All, Delete after a question; a finished order's Add to Portfolio", async () => {
+await check("Buy/Sell History: Select, Select All, Delete after a question; a finished order's details, no Add to Portfolio", async () => {
   clear();
   const order = (id, status, at) => ({ id, fromTicker: "usdt", fromNetwork: "trx", toTicker: "kas", toNetwork: "kas", fromAmount: "25.50000000", toAmount: "1250.50000000", payinAddress: "p", payoutAddress: OWN[7], status, createdAt: at });
   HISTORY.updateSwapHistory(MAIN, () => [order("a", "finished", 3), order("b", "waiting", 2), order("c", "waiting", 1)]);
@@ -452,24 +443,11 @@ await check("Buy/Sell History: Select, Select All, Delete after a question; a fi
   await settle();
   assert.deepEqual(history().map((h) => h.id), ["a"]);
   assert.equal(bar()[0], "Select", "done selecting");
-  // its details: Add to Portfolio, off while a portfolio holds it, back on once it's deleted there
-  const core = await import("../src/portfolio-core.js");
+  // its details: no Add to Portfolio since Portfolio left the extension (owner, 2026-12-13)
   await click('[data-swap-open="a"]');
   await settle(5);
   assert.equal(title(), "Swap Details");
-  assert.equal($("[data-swap-add-portfolio]").textContent, "Add to Portfolio");
-  await click("[data-swap-add-portfolio]");
-  assert.equal(calls.sends.at(-1).portfolio, "a");
-  const row = await core.addTransaction({ type: "buy", amountKas: 1250.5, fiatValue: 25.5, timestamp: 3, sourceTxId: "changenow:a" });
-  await calls.sends.at(-1).opts.onAdded();
-  await settle(5);
-  assert.equal($("[data-swap-add-portfolio]").textContent, "Added to Portfolio");
-  assert.equal($("[data-swap-add-portfolio]").disabled, true);
-  await click("[data-close]");
-  await core.deleteTransactions([row.id]);
-  await click('[data-swap-open="a"]');
-  await settle(5);
-  assert.equal($("[data-swap-add-portfolio]").textContent, "Add to Portfolio");
+  assert.equal($("[data-swap-add-portfolio]"), null);
 });
 
 await check("the deposit screen: a finished order becomes Complete with the real amounts", async () => {
@@ -483,7 +461,6 @@ await check("the deposit screen: a finished order becomes Complete with the real
   await settle(5);
   assert.equal(history()[0].toAmount, "395.25");
   assert.match(text(), /→ 395\.25 KAS/);
-  assert.equal($("[data-swap-add-portfolio]").textContent, "Add to Portfolio");
 });
 
 await check("the saved history: newest first, kept in memory while storage is full", () => {

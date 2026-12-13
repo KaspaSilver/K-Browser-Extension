@@ -120,7 +120,7 @@ export const cancelChoice = (hint = "") => ({ title: "Cancel", hint, icon: CANCE
 
 /** A question in the middle of the screen, in the panel (see the top). `choices`: rows as above
  *  (`action` runs once the panel has closed); `cancel`: false when the choices end the question
- *  themselves (Move to Portfolio's lone OK). Returns { close, isOpen }. */
+ *  themselves). Returns { close, isOpen }. */
 export function askInPanel({ title = "", note = "", choices, cancel = true }) {
   closeActionPanel();
   const items = cancel ? [...choices, cancelChoice()] : choices;

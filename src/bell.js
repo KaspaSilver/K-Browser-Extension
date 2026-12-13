@@ -27,9 +27,9 @@
 // where it stands, so importing a wallet never fills the bell with old payments - except an address
 // just handed out or made (noteFreshAddress, audit 2026-12-05 C1), which starts from 0.
 
-import { esc } from "./ui.js";
+import { esc, render, app } from "./ui.js";
 import { askInPanel } from "./action-panel.js";
-import { SYMBOLS, openPanel } from "./kachat-ui.js";
+import { SYMBOLS } from "./kachat-ui.js";
 import { NETWORK, KAS_UNIT, reencodeAddress } from "./net.js";
 import * as wallet from "./wallet.js";
 import { mergeBellEntries } from "./account-scope.js";
@@ -279,15 +279,11 @@ export function noteFreshAddress(main, address) {
   write(name, { ...baseline, [clean]: { sompi: "0", at: Date.now(), fresh: true } });
 }
 
-// --- The bell button and its sheet ---------------------------------------------------------
+// --- The Notifications tab ---------------------------------------------------------
 
 const BELL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 const RECEIVED = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v10M7.5 12.5L12 17l4.5-4.5"/></svg>';
 
-/** The toolbar's bell: a plain red dot (no count) while anything is unread, as on iOS. */
-export function bellButtonHtml() {
-  return `<button class="icon bell-button" id="bell" aria-label="Notifications" title="Notifications">${BELL}${unreadCount() > 0 ? '<span class="bell-dot"></span>' : ""}</button>`;
-}
 
 /** "5 minutes ago" (iOS .relative(presentation: .named)). */
 function relative(ms) {
@@ -315,17 +311,22 @@ function confirmClearAll(onConfirm) {
 }
 
 /**
- * The bell's sheet: newest first, each row tagged with its source. Clear All at the top left (asks
- * first) and Done at the top right (K iOS a0271930); a row swipes left to a red Delete, and a mouse
- * right-clicks it for the same Delete (K-Desktop 0642315). Opening it marks everything seen. A
- * tapped row opens its subject: a receipt the history of the address it reached (iOS 95e2cba), a
- * .kachat row the name.
+ * Notifications, the dock's first tab since Portfolio left (owner, 2026-12-13; the Wallet's bell sheet
+ * before, K iOS a0271930): newest first, each row tagged with its source, Clear All at the top right
+ * (asks first). A row swipes left to a red Delete, and a mouse right-clicks it for the same Delete
+ * (K-Desktop 0642315). Everything is marked seen while it shows. A tapped row opens its subject: a
+ * receipt the history of the address it reached (iOS 95e2cba), a .kachat row the name.
  *   openWallet(address|null), openName(name)
  */
-export function showBell({ openWallet, openName }) {
-  let handle = null;
-  // the rows the bell last drew: Clear All takes only these (K-Desktop caf31b5)
+export async function showBellPage({ openWallet, openName }) {
+  // the dock's header (loaded with the popup already; here so bell.js loads in node tests on its own)
+  const { tabTopHtml, bindTabTop } = await import("./dock.js");
+  // the rows last drawn: Clear All takes only these (K-Desktop caf31b5)
   let drawnIds = [];
+  render(`
+    ${tabTopHtml("Notifications", { rightHtml: '<button class="bar-text" id="bell-clear">Clear All</button>' })}
+    <section class="screen bell-page"><div data-bell></div></section>`, BELL_SCREEN);
+  const host = app.querySelector("[data-bell]");
   const rowHtml = (e) => `
     <div class="swipe-wrap bell-swipe" data-bell-swipe="${esc(e.id)}">
       <button class="swipe-hide bell-delete" tabindex="-1" aria-label="Delete">${TRASH}<span>Delete</span></button>
@@ -348,11 +349,12 @@ export function showBell({ openWallet, openName }) {
         <p class="muted small">Kaspa arriving in your wallets and news about your .kachat names show up here.</p>
       </div>`);
   const paint = () => {
-    if (!handle?.isOpen()) return;
-    const host = handle.panel.querySelector("[data-bell]");
+    if (!host.isConnected) { off(); return; }
+    // seen while it shows: the tab's dot goes (marking says it changed, and this paints once more)
+    if (unreadCount() > 0) markAllSeen();
     host.innerHTML = bodyHtml();
     drawnIds = entries.map((e) => e.id);
-    const clear = handle.panel.querySelector("#bell-clear");
+    const clear = app.querySelector("#bell-clear");
     if (clear) clear.disabled = !entries.length;
     for (const wrap of host.querySelectorAll("[data-bell-swipe]")) {
       const id = wrap.dataset.bellSwipe;
@@ -363,9 +365,8 @@ export function showBell({ openWallet, openName }) {
         if (swipe.wasSwiped()) return;
         const entry = entries.find((e) => e.id === id);
         if (!entry) return;
-        handle.close();
         if (entry.source === "kachat" && entry.targetId) openName(entry.targetId);
-        // a receipt opens the history of the address it reached; rows saved before that, Portfolio
+        // a receipt opens the history of the address it reached; rows saved before that, the Wallet
         else if (entry.source === "wallet") openWallet(entry.targetId || null);
       };
       // A right-click: Delete, what a finger's left swipe shows (K-Desktop 0642315). A mouse has no
@@ -382,21 +383,16 @@ export function showBell({ openWallet, openName }) {
       });
     }
   };
-  handle = openPanel({
-    title: "Notifications", trailing: "Done", full: true,
-    body: '<div data-bell></div>',
-    onClose: () => off(),
-  });
-  // Clear All at the top left (K iOS a0271930 .cancellationAction), Done at the top right
-  handle.panel.querySelector(".panel-bar").firstElementChild.outerHTML = '<button class="bar-text" id="bell-clear">Clear All</button>';
-  handle.panel.querySelector("#bell-clear").onclick = (event) => {
+  bindTabTop();
+  app.querySelector("#bell-clear").onclick = (event) => {
     if (event.currentTarget.disabled || !entries.length) return;
     confirmClearAll(() => clearShown(drawnIds));
   };
-  const off = onBellChange(paint);
-  markAllSeen();
+  const off = onBellChange(() => { if (app.dataset.screen === BELL_SCREEN) paint(); else off(); });
   paint();
 }
+/** The Notifications tab's screen name (dock.js files it under that tab). */
+export const BELL_SCREEN = "notifications";
 
 // --- Received Kaspa (iOS AddressActivityNotifier) -------------------------------------------
 

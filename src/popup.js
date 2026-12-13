@@ -16,8 +16,7 @@ import { showSend } from "./send.js";
 import { showRequestPayment } from "./request-payment.js";
 import { loadOwnAddresses } from "./own-addresses.js";
 import { showManageAddress, showManageAddresses, openSpendingAddress } from "./manage.js";
-import { showWelcome, showUnlock, enterApp, setHandlers, setLoggedOut, deleteAccount, clearImportDraft, isLoggedOut, LOGGED_OUT_KEY, accountMadeThisLaunch } from "./onboarding.js";
-import { runStarterTips } from "./starter-tips.js";
+import { showWelcome, showUnlock, enterApp, setHandlers, setLoggedOut, deleteAccount, clearImportDraft, isLoggedOut, LOGGED_OUT_KEY } from "./onboarding.js";
 import { showDomains } from "./domains.js";
 import { showKachatMarket } from "./market.js";
 import { watchRegistrations, scheduleLapse, showLiveNameDetail } from "./kachat-live.js";
@@ -33,7 +32,7 @@ import { kachatLive, kachatNames, kachatRegistry, forgetKachatSigner } from "./k
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
 import { faucetCardHtml, startFaucetClaim, noteFaucetBalance, faucetPending } from "./faucet.js";
 import { showSettings, K_DONATION_ADDRESS } from "./settings.js";
-import { setBackupContext, hygieneCardHtml, bindHygieneCard, clearBackupFlow } from "./account-backup.js";
+import { setBackupContext, hygieneCardHtml, bindHygieneCard, clearBackupFlow, remindBackup } from "./account-backup.js";
 import { showApproval, followOwedConnections } from "./approve.js";
 import { confirmSpend, cancelSpendPrompt } from "./spend-auth.js";
 import { setShownAccount, shownAccount, followsSwitch } from "./account-scope.js";
@@ -43,7 +42,6 @@ wallet.setSpendAuthorizer(confirmSpend);
 import * as dock from "./dock.js";
 import { NETWORK, NETWORK_MIRROR_KEY, IS_TESTNET, syncNetworkMirror } from "./net.js";
 
-import { showPortfolio } from "./portfolio.js";
 import { showCameraPermissionPage } from "./camera.js";
 import { startKusdt, kusdtCardHtml, watchKusdtCard, openWalletSend, openManageKusdt } from "./kusdt-screens.js";
 import { kusdt, kusdtListedIndices } from "./kusdt.js";
@@ -56,7 +54,7 @@ import {
 import { showReceive } from "./receive-screen.js";
 import { bindActionPanel, askInPanel, actionPanelIsOpen, onActionPanelClosed } from "./action-panel.js";
 import { HOME_ICONS, assetsWorthText, assetsRowHtml, squareHtml, transactPillHtml, walletEyeHtml, walletMasked, walletValuesHidden, setWalletValuesHidden, WALLET_MASKED } from "./wallet-home.js";
-import { walletPriceCardHtml, bindWalletPriceCard, portfoliosWorthText } from "./portfolio-price-card.js";
+import { walletPriceCardHtml, bindWalletPriceCard } from "./wallet-price-card.js";
 
 const params = new URLSearchParams(location.search);
 const isApproval = params.get("view") === "approve";
@@ -88,7 +86,14 @@ async function boot() {
 dock.showsDock("home", "assets", "manage-chat", "manage-list", "manage-spending", "domains", "domain-detail",
   "licenses", "kachat-name", "identity-picker", "identity-detail", "kusdt-manage", "kusdt-address");
 dock.registerTab("profile", () => showHome());
-dock.registerTab("portfolio", () => showPortfolio());
+// the Contacts square's count follows the book as it loads and changes (Portfolio's square before,
+// owner 2026-12-13)
+addressBook.onAddressBookChange(() => {
+  const detail = document.querySelector("#address-book .wallet-square-detail");
+  if (detail) detail.textContent = String(addressBook.addressBookEntries().length);
+});
+// Notifications took Portfolio's place in the dock (owner, 2026-12-13); the Wallet's bell before
+dock.registerTab("notifications", () => openBell());
 // the .kachat marketplace, its own tab right of Wallet
 dock.registerTab("kachat", () => showKachatMarket());
 // Settings as a dock tab (iOS 040f91a SettingsView(isDockTab: true)): no Back, Log Out last.
@@ -209,50 +214,30 @@ async function followAccountSwitch() {
 // To Fund Your Chatting Address while the chatting balance is 0 - the eye, the bell, then expand and
 // lock; the connection's dot and the backup banner are on Settings only, owner 2026-12-10) and the
 // pinned "Wallet" title; then Kaspa's price, the Assets row (opening a row
-// for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Portfolio and Your Usernames as squares
+// for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Contacts and Your Usernames as squares
 // (Buy/Sell History is the clock at the top left since K iOS 63daa3ed; its square was Covenants' there). Send, Receive, Request Payment, Swap and Buy with Debit Card rise out
-// of Transact, the pill at the bottom (wallet-home.js). Portfolio keeps its dock item here, as on
-// K-Desktop's computer layout. Cold Storage is in the K app since 2026-12-07 (Help & About links it). Contacts, which K opens from Chats, is a row
-// under the squares: there are no chats here.
+// of Transact, the pill at the bottom (wallet-home.js). Portfolio left the extension (owner,
+// 2026-12-13): Contacts, which K opens from Chats (there are no chats here), took its square, and
+// Notifications its dock item. Cold Storage is in the K app since 2026-12-07 (Help & About links it).
 //
 // Your Usernames counts the account's .kachat names (K iOS 518fdc8c: the only name service).
 
 let homeState = null;
 
 
-// --- Starter tip (K iOS 63daa3ed StarterTipsPresenter; starter-tips.js) ----------------------------
-// Once a popup, 3 s after the Wallet shows: Get a Username, where usernames are live and a complete read
-// says this wallet owns none. Never in the popup the account was made in, never over a panel or sheet.
-// Each Wallet drawn takes the wait over: one drawn before an auto-lock's Unlock, then again after it,
-// counts from the second, which is what shows.
-let starterTipsDone = false;
-let starterTipsFor = null;
-function scheduleStarterTips() {
-  if (starterTipsDone || isApproval) return;
+// --- The backup reminder (owner, 2026-12-13; account-backup.js remindBackup) ----------------------
+// Once a popup (once a full tab) per account, a moment after the Wallet shows, while the backup is
+// owed: Back Up Now or Not Now, never Don't Show Again. Never over a panel, sheet or another screen.
+const backupReminded = new Set();
+function scheduleBackupReminder() {
   const mine = homeState;
-  starterTipsFor = mine;
-  const current = () => starterTipsFor === mine && homeState === mine;
-  void runStarterTips({
-    account: () => (current() && app.dataset.screen === "home" ? mine.account.id : ""),
-    held: accountMadeThisLaunch,
-    screenIsFree: () => current() && app.dataset.screen === "home"
-      && !document.querySelector(".action-panel, .sheet-backdrop, .panel-backdrop, .alert-backdrop, .kl-progress-backdrop"),
-    lacksUsername: async () => {
-      if (!kachatLive) return false;
-      // only a complete read for this Wallet counts; none in 30 s asks nothing
-      for (let tries = 0; tries < 30 && current(); tries += 1) {
-        if (Number.isInteger(mine.ownedNameCount)) return mine.ownedNameCount === 0 && !(mine.kachatCount > 0);
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-      return false;
-    },
-    ask: (tip) => new Promise((resolve) => askInPanel({
-      title: tip.title, note: tip.note, cancel: false,
-      choices: tip.choices.map((choice) => ({ title: choice.title, icon: choice.icon, action: () => resolve(choice.id) })),
-    })),
-    claimUsername: () => dock.selectTab("kachat"),
-  }).then(() => { if (current()) starterTipsDone = true; })
-    .catch(() => { /* a tip is never worth an error */ });
+  const id = mine?.account?.id;
+  if (!id || isApproval || backupReminded.has(id)) return;
+  setTimeout(() => {
+    if (homeState !== mine || app.dataset.screen !== "home" || backupReminded.has(id)) return;
+    if (document.querySelector(".action-panel, .sheet-backdrop, .panel-backdrop, .alert-backdrop, .kl-progress-backdrop")) return;
+    if (remindBackup({ onClose: showHome })) backupReminded.add(id);
+  }, 900);
 }
 
 async function showHome() {
@@ -298,7 +283,7 @@ async function showHome() {
   if (homeState.balances?.total != null) dock.setStatus({ balanceText: wallet.formatKas(homeState.balances.total, 8) });
   paintHome();
   refreshHome();
-  scheduleStarterTips();
+  scheduleBackupReminder();
   const s = homeState;
   followOwedConnections().catch(() => {});
   // kUSDT for this account: its addresses, then a look at its balances (K-Desktop initKusdt)
@@ -425,7 +410,6 @@ function paintHome() {
         </button>`}
         <div class="toolbar-right">
           ${walletEyeHtml()}
-          ${bell.bellButtonHtml()}
           ${isTab ? "" : `<button class="icon" id="expand" aria-label="Open in a tab" title="Open in a tab">${ICONS.expand}</button>`}
           <button class="icon" id="lock" aria-label="Lock" title="Lock">${ICONS.lock}</button>
         </div>
@@ -439,12 +423,9 @@ function paintHome() {
         ${hygieneCardHtml()}
         ${IS_TESTNET && main ? faucetCardHtml(main) : ""}
         <div class="wallet-squares">
-          ${squareHtml({ id: "portfolio", title: "Portfolio", icon: HOME_ICONS.portfolio, detail: walletMasked(portfoliosWorthText(s.account.id)) })}
+          ${squareHtml({ id: "address-book", title: "Contacts", icon: addressBook.CONTACTS_ICON, detail: String(addressBook.addressBookEntries().length) })}
           ${squareHtml({ id: "domains", title: "Your Usernames", icon: ICONS.at, detail: String(domainCount), badge: expiredCount ? `<span class="nav-row-expired">${ICONS.warning}${esc(`${expiredCount} Expired`)}</span>` : "" })}
         </div>
-        <button class="glass nav-row" id="address-book">
-          <span class="nav-row-label">${addressBook.CONTACTS_ICON}<span>Contacts</span></span>${ICONS.chevron}
-        </button>
       </section>
       ${transactPillHtml()}
     </div>`, "home");
@@ -455,7 +436,6 @@ function paintHome() {
   const fundButton = $("#fund");
   if (fundButton) fundButton.onclick = () => openFundChattingAddress(s);
   $("#lock").onclick = lockWallet;
-  $("#bell").onclick = openBell;
   bindGraceBanner(s);
   bindHygieneCard(showHome);
   const expand = $("#expand");
@@ -476,12 +456,10 @@ function paintHome() {
       { title: "Buy with Debit Card", icon: HOME_ICONS.card, action: () => import("./buy-kaspa.js").then((m) => m.showBuyStart({ onClose: back })) },
     ],
   });
-  // the card also keeps the Portfolio square's figure: what every portfolio is worth
-  bindWalletPriceCard({ onBack: showHome, worthEl: $("#portfolio .wallet-square-detail"), worthText: walletMasked });
+  bindWalletPriceCard({ onBack: showHome });
   // the eye hides every amount here but Kaspa's price (K iOS 217f59ed); the screen is drawn again
   $("#wallet-eye").onclick = () => { setWalletValuesHidden(!walletValuesHidden()); paintHome(); };
   $("#assets").onclick = showAssets;
-  $("#portfolio").onclick = () => dock.selectTab("portfolio");
   $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
   $("#address-book").onclick = () => addressBook.showAddressBook({ onBack: showHome });
   $("#domains").onclick = () => { if (main) showDomains({ address: main, onBack: showHome }); };
@@ -607,36 +585,31 @@ function noteExpiredNames(main, count) {
   expiredNames.count = count;
   syncWalletDot();
 }
-/** The Wallet tab's red dot, from any tab: the bell has something unread (iOS 28d9d68) or a name of
- *  yours expired (K b49a021d). */
+/** The dock's red dots, from any tab: Notifications while something is unread (iOS 28d9d68, the
+ *  Wallet's before Notifications had a tab), the Wallet while a name of yours expired (K b49a021d). */
 function syncWalletDot() {
-  dock.setBadge("profile", bell.unreadCount() > 0 || expiredNames.count > 0);
+  dock.setBadge("notifications", bell.unreadCount() > 0);
+  dock.setBadge("profile", expiredNames.count > 0);
 }
+bell.onBellChange(syncWalletDot);
 
-/** Repaints just the bell's dot when the feed changes. */
-bell.onBellChange(() => {
-  syncWalletDot();
-  const button = app.querySelector("#bell");
-  if (!button) return;
-  button.outerHTML = bell.bellButtonHtml();
-  app.querySelector("#bell").onclick = openBell;
-});
-
+/** The Notifications tab. What a row opens comes back to it. */
 function openBell() {
-  bell.showBell({
+  const back = () => dock.returnToTab();
+  bell.showBellPage({
     // a receipt opens the history of the address it reached (iOS 95e2cba): the chatting address or
-    // a spending address; an older row without one, Portfolio. A row from a Cold Storage account
+    // a spending address; an older row without one, the Wallet. A row from a Cold Storage account
     // (before it moved to the K app) opens the Wallet.
     openWallet: (address) => {
       const s = homeState;
       const main = s?.addresses?.main;
       // "Received X kUSDT" opens Manage kUSDT (K-Desktop)
-      if (address === "kusdt") { openKusdtManage(); return; }
-      if (!address) { dock.selectTab("portfolio"); return; }
+      if (address === "kusdt") { openManageKusdt({ onBack: back }); return; }
+      if (!address) { dock.selectTab("profile"); return; }
       if (main && address === main.toLowerCase()) {
-        showManageAddress({ address: main, onBack: showHome, onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null });
+        showManageAddress({ address: main, onBack: back, onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null });
       } else if (Object.values(s?.addresses?.spending || {}).some((a) => a.toLowerCase() === address)) {
-        openSpendingAddress(address, showHome);
+        openSpendingAddress(address, back);
       } else {
         dock.selectTab("profile");
       }
@@ -646,7 +619,7 @@ function openBell() {
       try {
         const rt = await kachatNames();
         const found = rt ? await rt.registry.lookup(name) : null;
-        if (found?.kind === "registered") return showLiveNameDetail({ info: found.info, onBack: showHome });
+        if (found?.kind === "registered") return showLiveNameDetail({ info: found.info, onBack: back });
       } catch { /* the marketplace then */ }
       dock.selectTab("kachat");
     },
@@ -724,8 +697,6 @@ async function refreshHome() {
               noteExpiredNames(main, grace.length);
               if (s.graceKey !== graceKey) { s.graceKey = graceKey; s.graceNames = grace; paintHomeIfShowing(s); }
               if (s.kachatCount !== held.length) { s.kachatCount = held.length; paintHomeIfShowing(s); }
-              // a complete read of what this wallet owns, for the starter tip (K iOS 63daa3ed)
-              s.ownedNameCount = every.length;
               // a name that lapses while the wallet is open comes off the count right then
               scheduleLapse("count", held, countHeld);
             };
@@ -801,7 +772,7 @@ function noteBackupContext(s) {
   setBackupContext({ accountId: s.account.id, address, hasFunds: Boolean(s.balances && s.balances.total > 0n) });
 }
 
-// A panel over the Wallet (Transact, the starter tip) stays up: a repaint would close it, so the
+// A panel over the Wallet (Transact) stays up: a repaint would close it, so the
 // Wallet catches up once it goes.
 let homeRepaintOwed = null;
 onActionPanelClosed(() => {

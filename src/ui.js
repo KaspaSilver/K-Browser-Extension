@@ -28,7 +28,7 @@ export function onRender(hook) { renderHooks.push(hook); }
 
 // iOS KaspaUnit: on testnet every amount reads TKAS - the whole word KAS only, so "Kaspa" is
 // untouched. Market data (the KAS price and its converter) stays KAS.
-const KEEPS_KAS = new Set(["portfolio:price"]);
+const KEEPS_KAS = new Set(["wallet-price"]);
 export function unitText(html, screen = "") {
   return IS_TESTNET && !KEEPS_KAS.has(screen) ? kasLabel(html) : html;
 }
@@ -120,7 +120,7 @@ export async function copySecret(text, message, failMessage = "Couldn't copy - s
  * An iOS half-sheet (ConfirmActionSheet / the account pencil sheet): a title, optional
  * subtitle, rows with a subtitle each, and Cancel. Tapping outside or Escape cancels.
  *   rows: [{ label, subtitle, icon, danger, onClick }], or { header } for a section title over
- *   the rows after it (the Portfolio +'s Add / Import & Export, iOS 59593af)
+ *   the rows after it
  */
 export function showSheet({ title, subtitle = "", headerHtml = "", rows = [], cancel = true, cancelSubtitle = "Leave everything as it is.", footerHtml = "" }) {
   document.querySelector(".sheet-backdrop")?.remove();

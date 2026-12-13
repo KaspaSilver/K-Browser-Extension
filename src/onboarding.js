@@ -242,7 +242,7 @@ const bothNetworks = (address) => [reencodeAddress(address, "kaspa"), reencodeAd
 
 /**
  * Removes an account and everything kept for it in this browser (iOS removeSavedAccount), on both
- * networks: address caches, spending state and portfolios, an owed address discovery,
+ * networks: address caches, spending state, an owed address discovery,
  * when it was last used, its UTXO labels, swaps, .kachat caches and news, its website connections,
  * its contacts and the bell's notifications (KaPay iOS 99ab88a), and what it owed a backup
  * (account-scope.js lists the keys). The last account takes the vault with it. Any key held for
@@ -302,11 +302,6 @@ async function discoverAfterRestore(account, accountId) {
  *  A created account whose owed backup can't be noted isn't saved at all: no address to note it
  *  under, or storage that doesn't keep it (full or blocked) - it would otherwise owe nothing, with
  *  no banner ever asking for the words nobody has seen. */
-/** An account was created or imported in this popup: no starter tip over it (K iOS 63daa3ed
- *  StarterTips.heldThisLaunch). */
-let accountMadeHere = false;
-export const accountMadeThisLaunch = () => accountMadeHere;
-
 async function savingAccount(account, save) {
   const address = await wallet.previewMainAddress(account.mnemonic, account.passphrase, account.family, account.identityIndex || 0);
   if (!account.imported) {
@@ -323,7 +318,6 @@ async function savingAccount(account, save) {
     if (address && !account.imported) backupStatus.forget(address);
     throw error;
   }
-  accountMadeHere = true;
   if (address && account.imported) backupStatus.markConfirmed(address);
   return view;
 }

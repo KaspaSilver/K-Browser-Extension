@@ -60,7 +60,7 @@ check("the order: You Pay / You Get, no flip and no coin picker, Buy Kaspa / Sel
   // no Swap From row: the address is picked first (K 09c9e601)
   assert.doesNotMatch(swaps, /Swap From \(kUSDT Lands Here\)|data-swap-kusdt-from|openKusdtFromPicker/);
   // both amounts group thousands as you type
-  assert.match(read("src/grouped-amount.js"), /#pf-atp-amount, \.swap-amount";/);
+  assert.match(read("src/grouped-amount.js"), /#kl-price, \.swap-amount";/);
 });
 
 check("a ChangeNOW order goes on to its deposit screen, checked every 10 s, then Complete; kUSDT ends on Order Sent", () => {
@@ -70,7 +70,7 @@ check("a ChangeNOW order goes on to its deposit screen, checked every 10 s, then
   assert.match(swaps, /if \(String\(status \|\| ""\)\.toLowerCase\(\) === "finished"\) state\.flowPath\[state\.flowPath\.length - 1\] = \{ kind: "complete", id \};/);
   assert.match(swaps, /const wanted = step\.kind === "deposit" && state\.agreed && handle\?\.isOpen\(\) && !document\.hidden;/, "only while it shows");
   assert.match(swaps, /swap\?\.toTicker === "kas" \? "Purchase Complete" : "Sale Complete"/);
-  assert.match(swaps, /esc\(held \? SWAP_PORTFOLIO_TEXT\.added : SWAP_PORTFOLIO_TEXT\.title\)/);
+  assert.doesNotMatch(swaps, /data-swap-add-portfolio/, "no Add to Portfolio since Portfolio left (2026-12-13)");
   // Send KAS from K: Send Kaspa filled in, then back on this order's deposit screen
   assert.match(swaps, /recipient: swap\.payinAddress, amountSompi,/);
   assert.match(swaps, /onClose: \(\) => \{ dock\.returnToTab\(\); showSwap\(\{ deposit: id, onClose \}\); \},/);

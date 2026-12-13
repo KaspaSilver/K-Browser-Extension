@@ -11,7 +11,7 @@
 .assets-worth { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assets-row .chev { flex: none; color: var(--muted); }
 
-/* Portfolio, Your Usernames and Buy/Sell History, two across in K's green (K iOS 52d9b709, 7d3fc478
+/* Contacts and Your Usernames, two across in K's green (K iOS 52d9b709, 7d3fc478
    WalletSquare; owner 2026-12-07: "looks nicer and pops more"): a green wash and edge, the icon in a
    glowing circle with the name beside it in bold (owner 2026-12-08), the figure big under them, the icon
    again big and faint in the corner, sinking when pressed. The last one alone takes the row. */

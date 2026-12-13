@@ -1,6 +1,5 @@
 // Buy/Sell History as saved, per chatting address: read and written without the Buy/Sell screens, so
-// the Wallet can show its count (K iOS 5d9bb760 SwapService.savedHistoryCount) and Portfolio can tell
-// a swap it already holds (src/portfolio-swap-keys.js).
+// the Wallet can show its count (K iOS 5d9bb760 SwapService.savedHistoryCount).
 //
 // Every change reads the saved list again first. A swap still being made when Swap is closed files
 // itself from a screen that is gone (K 46bde0ad, audit 2026-12-01-3 W1), and the popup and a tab can
@@ -58,7 +57,7 @@ export function onSwapHistoryChange(fn) {
 }
 
 /** ChangeNOW's status answer noted on its order: the status, and once finished the amounts that really
- *  moved in place of the quote's, which Add to Portfolio records (K 46bde0ad SwapService, audit
+ *  moved in place of the quote's (K 46bde0ad SwapService, audit
  *  2026-12-01-3 W5). True when something changed; else the list needn't be saved. */
 export function noteChangeNowStatus(order, response) {
   const status = response?.status || null;

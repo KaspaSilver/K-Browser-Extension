@@ -1,10 +1,10 @@
 // K iOS 63daa3ed (K-Desktop 43b153e): Light is back beside Dark (Settings > Appearance > Theme: System,
 // Light or Dark); Buy/Sell History is the clock at the Wallet's top left; Received notices name the
-// address; the Get a Username starter tip. Kaspa Hub, Covenants, bots, chats and the Welcome Guide
+// address. Its Get a Username starter tip came out again (owner, 2026-12-13). Kaspa Hub, Covenants, bots, chats and the Welcome Guide
 // aren't in the extension.
 // Run: node tools/test-ios-63daa3ed.mjs
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { installPage, stubModules } from "./mini-dom.mjs";
 
 const root = new URL("..", import.meta.url);
@@ -22,7 +22,6 @@ let prefersLight = false;
 const listeners = [];
 globalThis.matchMedia = () => ({ get matches() { return prefersLight; }, addEventListener: (_, fn) => listeners.push(fn) });
 const theme = await import("../src/theme.js");
-const tips = await import("../src/starter-tips.js");
 
 await check("Theme: System follows the computer, Light and Dark hold; kept on this device", () => {
   localStorage.setItem("kachat.theme", "nonsense");
@@ -53,7 +52,7 @@ await check("Light's palette: K's light accent, white cards, the sign-in page's 
   assert.match(css, /:root\[data-theme="light"\] \.wallet-square \{[^}]*#ffffff;/);
   assert.match(css, /:root\[data-theme="light"\] #app\[data-screen="qr"\] \.navbar \{ background: #ffffff; \}/);
   // every faint white line in the stylesheets is a variable Light turns to faint black
-  for (const file of ["styles.css", "send-steps.css", "kachat-steps.css", "portfolio.css"]) {
+  for (const file of ["styles.css", "send-steps.css", "kachat-steps.css", "price.css"]) {
     assert.doesNotMatch(read(`src/${file}`).replace(/--w\d\d: rgba\(255, 255, 255, \.\d+\);/g, ""), /rgba\(255, ?255, ?255, ?\.(05|06|08|1|12|14|15|18|2)\)/, file);
   }
   for (const name of ["w05", "w06", "w08", "w10", "w12", "w14", "w15", "w18", "w20"]) assert.match(css, new RegExp(`--${name}: rgba\\(0, 0, 0, \\.\\d+\\)`), name);
@@ -81,49 +80,14 @@ await check("Received notices: the address in the title, nothing under it", () =
   assert.doesNotMatch(bell, /Your address/);
 });
 
-const memory = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
-const deps = (over = {}) => ({
-  account: () => "Acc1", held: () => false, screenIsFree: () => true,
-  lacksUsername: async () => true, ask: async () => "later", claimUsername: () => {}, ...over,
-});
-
-await check("the username tip: once in 20 hours, Don't Show Again per account, Claim goes to Usernames", async () => {
-  const storage = memory();
-  let now = 1_000_000_000_000;
-  const opts = { settleMs: 0, storage, now: () => now };
-  const asked = [];
-  assert.deepEqual(await tips.runStarterTips(deps({ ask: async (tip) => { asked.push(tip.title); return "later"; } }), opts), ["username"]);
-  assert.deepEqual(asked, ["Get a Username"]);
-  assert.deepEqual(await tips.runStarterTips(deps(), opts), [], "not again within 20 hours");
-  now += 20 * 60 * 60 * 1000 + 1;
-  assert.deepEqual(await tips.runStarterTips(deps({ ask: async () => "never" }), opts), ["username"]);
-  now += 48 * 60 * 60 * 1000;
-  assert.deepEqual(await tips.runStarterTips(deps(), opts), [], "Don't Show Again holds");
-  assert.deepEqual(await tips.runStarterTips(deps({ account: () => "Acc2" }), opts), ["username"], "another account still gets it");
-  now += 48 * 60 * 60 * 1000;
-  let claimed = false;
-  await tips.runStarterTips(deps({ account: () => "Acc3", ask: async () => "claim", claimUsername: () => { claimed = true; } }), opts);
-  assert.equal(claimed, true);
-  assert.deepEqual(tips.USERNAME_TIP.choices.map((c) => c.title), ["Claim a Username", "Don't Show Again", "Not Now"]);
-});
-
-await check("the username tip asks nothing when held, unknown, owned, busy, or the account changed", async () => {
-  const opts = () => ({ settleMs: 0, storage: memory(), now: () => 1 });
-  assert.deepEqual(await tips.runStarterTips(deps({ held: () => true }), opts()), [], "the popup the account was made in");
-  assert.deepEqual(await tips.runStarterTips(deps({ lacksUsername: async () => false }), opts()), [], "owns one, or not known");
-  assert.deepEqual(await tips.runStarterTips(deps({ screenIsFree: () => false }), opts()), [], "a panel or sheet is up");
-  assert.deepEqual(await tips.runStarterTips(deps({ account: () => "" }), opts()), [], "locked");
-  let n = 0;
-  assert.deepEqual(await tips.runStarterTips(deps({ account: () => (n++ ? "Other" : "Acc1") }), opts()), [], "switched while reading");
-});
-
-await check("the popup: one tip per popup, only from the Wallet showing, a complete names read; repaints wait for a panel", () => {
+await check("no starter tip (owner, 2026-12-13: no iOS-style pop-ups in the extension); repaints still wait for a panel", () => {
   const popup = read("src/popup.js");
-  assert.match(popup, /held: accountMadeThisLaunch,/);
-  assert.match(popup, /if \(Number\.isInteger\(mine\.ownedNameCount\)\) return mine\.ownedNameCount === 0 && !\(mine\.kachatCount > 0\);/);
-  assert.match(popup, /s\.ownedNameCount = every\.length;/);
+  assert.ok(!existsSync(new URL("src/starter-tips.js", root)), "starter-tips.js is gone");
+  assert.doesNotMatch(popup, /starter-tips|runStarterTips|scheduleStarterTips|ownedNameCount|Get a Username/);
+  assert.doesNotMatch(read("src/onboarding.js"), /accountMadeHere|accountMadeThisLaunch/);
+  // what the tip kept still goes with a deleted account
+  assert.match(read("src/account-scope.js"), /kachat_tip_never_username_\$\{id\}/);
   assert.match(popup, /if \(actionPanelIsOpen\(\)\) \{ homeRepaintOwed = state; return; \}/);
-  assert.match(read("src/onboarding.js"), /accountMadeHere = true;/);
   assert.match(read("src/action-panel.js"), /for \(const hook of closedHooks\) \{ try \{ hook\(\); \}/);
 });
 

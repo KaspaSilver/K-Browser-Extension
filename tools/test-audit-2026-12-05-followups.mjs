@@ -44,10 +44,6 @@ check("D5: a quantum-safe send's folded change is paid once, whatever the speed 
   assert.equal(total(0.0002, 0, 5).toFixed(8), "0.00100000", "nothing folded: the speed as before");
 });
 
-check("P3: a day past the keyless price history isn't even tried by the backfill", () => {
-  assert.match(read("src/portfolio-core.js"), /return givenUpDays\.has\(`\$\{cur\}:\$\{day\}`\) \|\| \(isBeyondPriceHistory\(day\) && peekDailyPrices\(\[day\], cur\)\[day\] === undefined\);/);
-});
-
 if (failures.length) {
   console.error(`\n${failures.length} failed:\n${failures.join("\n\n")}`);
   process.exit(1);

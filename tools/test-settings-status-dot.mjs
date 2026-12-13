@@ -55,7 +55,7 @@ await check("the Wallet and Usernames show neither the dot nor the backup banner
   const popup = read("src/popup.js");
   assert.doesNotMatch(popup, /connectionDot|backupBannerHtml|id="dot"/);
   assert.doesNotMatch(read("src/market.js"), /backupBannerHtml/);
-  assert.doesNotMatch(read("src/portfolio.js"), /statusDot|backupBanner/);
+  assert.doesNotMatch(read("src/bell.js"), /statusDot|backupBanner/, "nor Notifications");
 });
 
 if (failures.length) {

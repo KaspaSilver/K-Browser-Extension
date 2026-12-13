@@ -34,7 +34,7 @@ globalThis.fetch = async (url) => {
   return tx ? { ok: true, json: async () => tx } : { ok: false, json: async () => null };
 };
 const stubs = {
-  "./ui.js": "export const esc = String; export const showSheet = () => {};",
+  "./ui.js": "export const esc = String; export const showSheet = () => {}; export const render = () => {}; export const app = null;",
   "./kachat-ui.js": "export const SYMBOLS = {}; export const openPanel = () => {};",
   "./action-panel.js": "export const askInPanel = () => {};",
   "./net.js": 'export const NETWORK = "mainnet"; export const KAS_UNIT = "KAS"; export const reencodeAddress = (a) => a;',

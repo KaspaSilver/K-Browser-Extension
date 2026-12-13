@@ -17,10 +17,9 @@ export function groupedAmountText(plain) { return groupWith(plain, { commaDecima
 function ungroupedAmountText(edited, previous) { return ungroupWith(edited, previous, { commaDecimal }); }
 
 // The send screens' amount (Send Kaspa, a spending address's Send), the .kachat
-// offer and list price, Add to Portfolio / a portfolio transaction's quantity, and Buy/Sell's You
-// Pay / You Get (K iOS 824a30bb: both amounts group thousands as you type). The portfolio converter
-// keeps its own formatting, as on iOS. (From KaChat-Desktop ui/grouped-amount.js.)
-const SELECTOR = ".sk-amount-input, #kl-offer-amount, #kl-price, #pf-ed-qty, #pf-atp-amount, .swap-amount";
+// offer and list price, and Buy/Sell's You Pay / You Get (K iOS 824a30bb: both amounts group
+// thousands as you type). The price chart's converter keeps its own formatting, as on iOS. (From KaChat-Desktop ui/grouped-amount.js.)
+const SELECTOR = ".sk-amount-input, #kl-offer-amount, #kl-price, .swap-amount";
 
 const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 const wrapped = new WeakSet();

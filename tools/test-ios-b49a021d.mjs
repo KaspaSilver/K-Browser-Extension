@@ -124,7 +124,8 @@ await check("Rename in place: saved once as it ends, Escape keeps the old name, 
 });
 
 await check("expired usernames: Wallet's red dot, Your Usernames' \"1 Expired\", on every address of the wallet", () => {
-  assert.match(popup, /dock\.setBadge\("profile", bell\.unreadCount\(\) > 0 \|\| expiredNames\.count > 0\);/);
+  // the Wallet's dot is the expired names'; unread notifications have their own tab's (2026-12-13)
+  assert.match(popup, /dock\.setBadge\("profile", expiredNames\.count > 0\);/);
   assert.match(popup, /every = \(await rt\.actions\.ownNamesAndOffers\(\{ heldOnly: true \}\)\.catch\(\(\) => null\)\)\?\.names \|\| held;/);
   assert.match(popup, /noteExpiredNames\(main, grace\.length\);/);
   assert.match(popup, /<span class="nav-row-expired">\$\{ICONS\.warning\}\$\{esc\(`\$\{expiredCount\} Expired`\)\}<\/span>/);
