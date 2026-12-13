@@ -140,6 +140,7 @@ export const RECEIVE_TEXT = Object.freeze({
   preparing: "Preparing a fresh address",
   kaspaFailed: "Couldn't prepare the next address. Try again.",
   kusdtFailed: "Couldn't work out a fresh address. Try again.",
+  changed: "This address was taken meanwhile. The new one is shown: copy it again.",
 });
 export const RECEIVE_REVEAL_MS = 1000;
 

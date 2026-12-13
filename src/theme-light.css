@@ -49,7 +49,7 @@
 :root[data-theme="light"] .glass,
 :root[data-theme="light"] .wallet-balance-list,
 :root[data-theme="light"] .get-domain { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .08); }
-:root[data-theme="light"] .circle-action { background: rgba(255, 255, 255, .9); border-color: rgba(0, 0, 0, .08); }
+
 :root[data-theme="light"] .fab { background: rgba(255, 255, 255, .86); border-color: rgba(0, 0, 0, .08); box-shadow: 0 5px 14px rgba(0, 0, 0, .14); }
 :root[data-theme="light"] .fab:hover { background: rgba(242, 242, 247, .95); }
 :root[data-theme="light"] .segmented button[aria-checked="true"] { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
@@ -59,10 +59,9 @@
 :root[data-theme="light"] .panel { background: var(--bg); }
 :root[data-theme="light"] #dock { background: rgba(249, 249, 249, .94); }
 :root[data-theme="light"] .menu-picker select option { color: #000; background: #fff; }
-:root[data-theme="light"] .pf-toast { background: rgba(255, 255, 255, .95); border-color: rgba(0, 0, 0, .08); box-shadow: 0 6px 20px rgba(0, 0, 0, .14); }
+
 :root[data-theme="light"] .pf-grid { stroke: rgba(60, 60, 67, .14); }
 :root[data-theme="light"] .pf-axis { fill: #6c6c70; }
-:root[data-theme="light"] .pf-field-row input.pf-date::-webkit-calendar-picker-indicator { filter: none; }
 
 /* The dark-green QR pages are Dark only (K iOS 709ab132 qrScreenBackground): white in Light */
 :root[data-theme="light"] .receive-screen,

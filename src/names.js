@@ -100,16 +100,6 @@ export function ownsAnyName(address) {
   return ownsKachatName(address);
 }
 
-/** The addresses among `addresses` that hold a .kachat name (iOS ownersOfNames); failures count
- *  as none. */
-export async function kachatOwnersOf(addresses) {
-  try {
-    return new Set((await kachatRegistry()?.ownersOfNames(addresses)) || []);
-  } catch {
-    return new Set();
-  }
-}
-
 /** A .kachat name the address still holds - active or expired in
  *  grace, never lapsed (iOS 25cc2c9, aa36d2a). */
 async function ownsKachatName(address) {

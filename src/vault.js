@@ -404,10 +404,12 @@ export async function changePassword(currentPassword, nextPassword) {
  *  kachat.* record on both networks - connections, address caches, spending state,
  *  settings - and the pages' own storage. */
 export async function resetWallet() {
+  // the vault first: other windows follow the unlock key going and ask hasVault(), which must
+  // already say no, not land them on Unlock for a wallet that's gone (audit 2026-12-13 L5)
+  await removeVault();
   await clearSession();
   const all = (await localArea?.get?.(null)) || {};
   const keys = Object.keys(all).filter((k) => k === VAULT_KEY || k.startsWith("kachat"));
-  await removeVault();
   await removeLocal([VAULT_KEY, ...keys]);
   try { localStorage.clear(); } catch { /* nothing kept there */ }
 }

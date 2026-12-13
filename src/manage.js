@@ -449,12 +449,6 @@ export function unreadableBalanceHtml(className = "") {
 // slider.horizontal.3: the floating Address Actions button (K iOS ManageAddressesView)
 const SLIDERS = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h9M16 6h5M3 12h3M10 12h11M3 18h11M18 18h3"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>';
 
-/** The floating glass button behind "Address Actions" (K iOS addressActionsButton), bottom right:
- *  Manage Addresses. A spinner while it generates or discovers. */
-export function addressActionsFabHtml(busy) {
-  return `<button class="fab" id="address-actions" aria-label="Address Actions" title="Address Actions" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : SLIDERS}</button>`;
-}
-
 /** The newest 25 of a history read, shown while the rest comes, unless a list is showing by now. */
 export function showFirstHistory(state, first, repaintIfHere) {
   if (state.history?.txs?.length) return;

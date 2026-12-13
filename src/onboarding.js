@@ -240,6 +240,9 @@ async function confirmRemoveAccount(account) {
 
 const bothNetworks = (address) => [reencodeAddress(address, "kaspa"), reencodeAddress(address, "kaspatest")];
 
+/** Delete for an account another window removed meanwhile. */
+export const ACCOUNT_GONE = "That account is no longer in this wallet.";
+
 /**
  * Removes an account and everything kept for it in this browser (iOS removeSavedAccount), on both
  * networks: address caches, spending state, an owed address discovery,
@@ -250,8 +253,11 @@ const bothNetworks = (address) => [reencodeAddress(address, "kaspa"), reencodeAd
  * from the vault before the account leaves it.
  */
 export async function deleteAccount(accountId, mainAddress) {
-  forgetKachatSigner();
   const view = await vault.readAccounts();
+  // another window may have deleted it already: never reset the wallet over an account that's gone,
+  // which took the one left with it (audit 2026-12-13 H2)
+  if (!view.accounts.some((a) => a.id === accountId)) throw new Error(ACCOUNT_GONE);
+  forgetKachatSigner();
   if (view.accounts.length <= 1) {
     // nothing is left to seal, so the vault goes too, with every kachat.* record and the pages' storage
     await vault.resetWallet();
@@ -274,8 +280,11 @@ export async function deleteAccount(accountId, mainAddress) {
       await forgetAddressBook(chatting);
       forgetBell(chatting);
       backupStatus.forget(chatting);
-      // its kUSDT records: balances seen, history, the lists (K-Desktop clears them on delete)
-      try { forgetKusdtStorage(localStorage, chatting); } catch { /* nothing kept */ }
+      // its kUSDT records: balances seen, history, the lists (K-Desktop clears them on delete) - on both
+      // networks' spellings of the address (audit 2026-12-13 L8)
+      for (const each of new Set([reencodeAddress(chatting, "kaspa"), reencodeAddress(chatting, "kaspatest")])) {
+        try { forgetKusdtStorage(localStorage, each); } catch { /* nothing kept */ }
+      }
     }
   }
   await removeConnectionsFor(accountId);

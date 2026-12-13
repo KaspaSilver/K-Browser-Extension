@@ -26,6 +26,15 @@ export function isTrestlySiteOrigin(origin) {
   return Object.values(TRESTLY_SITE_ORIGINS).includes(String(origin || ""));
 }
 
+/** Whether `origin` is Trestly's site for the network K is on: the other network's site may ask
+ *  which network K is on (and to switch), never for accounts, balances or trades - on mainnet a
+ *  testnet page traded real KAS (audit 2026-12-13 W4). */
+export function isTrestlySiteForNetwork(origin, testnet) {
+  return String(origin || "") === TRESTLY_SITE_ORIGINS[testnet ? "testnet-10" : "mainnet"];
+}
+/** What the other network's Trestly site is still answered. */
+export const TRESTLY_ANY_NETWORK_METHODS = Object.freeze(["kaspa_getNetwork", "kaspa_switchNetwork", "kusdt_capabilities"]);
+
 /** What K answers, as `methods` and `kusdt_capabilities` say (K iOS TrestlyProvider.methods). */
 export const TRESTLY_SITE_METHODS = Object.freeze([
   "kaspa_requestAccounts", "kaspa_getNetwork", "kaspa_switchNetwork", "kusdt_getBalances",
@@ -44,6 +53,7 @@ export const TRESTLY_MAX_PARAMS = 4096;
 export const TRESTLY_TEXT = Object.freeze({
   connectFirst: "Connect K to this site first.",
   networkOnlyInSettings: "K changes networks only in its own Settings.",
+  otherNetwork: "K is on the other network. Switch networks in K's Settings to use this site.",
   expectedNetwork: "Expected { network }.",
   expectedParams: "Expected { method, params }.",
   paramsTooLong: `Params must be JSON of at most ${TRESTLY_MAX_PARAMS} characters.`,

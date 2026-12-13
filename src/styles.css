@@ -25,7 +25,6 @@
   color-scheme: dark;
 }
 
-
 * { box-sizing: border-box; }
 
 html, body {
@@ -311,7 +310,7 @@ button.plain:hover { background: transparent; }
 .banner { height: 140px; overflow: hidden; }
 .banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .banner.gradient { background: linear-gradient(135deg, rgba(112, 199, 186, .55), rgba(112, 199, 186, .15)); }
-.hero-row { display: flex; align-items: flex-end; justify-content: space-between; padding: 0 16px; margin-top: -38px; }
+
 .avatar {
   width: 76px; height: 76px; border-radius: 50%; overflow: hidden; flex: none;
   border: 3px solid var(--bg); background: var(--kaspa-dim);
@@ -320,14 +319,6 @@ button.plain:hover { background: transparent; }
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 button.link { background: transparent; color: var(--kaspa); padding: 0 0 4px; font-size: 14px; font-weight: 650; }
-.hero-text { padding: 8px 16px 14px; display: flex; flex-direction: column; gap: 6px; }
-.hero-name { font-size: 20px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hero-bio { color: var(--muted); font-size: 14px; white-space: pre-line; }
-
-.qr-buttons { display: flex; justify-content: space-evenly; }
-.qr-button { background: transparent; color: var(--text); display: flex; flex-direction: column; align-items: center; gap: 8px; font-weight: 500; font-size: 14px; padding: 0; }
-.qr-circle { width: 80px; height: 80px; border-radius: 50%; background: var(--kaspa); color: #000; display: flex; align-items: center; justify-content: center; }
-.qr-button:disabled { background: transparent; opacity: .5; }
 
 .address-action { display: flex; align-items: center; justify-content: center; gap: 24px; padding: 14px 16px; }
 .address-copy {
@@ -339,18 +330,9 @@ button.link { background: transparent; color: var(--kaspa); padding: 0 0 4px; fo
 .address-balance { color: var(--kaspa); font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiny { font-size: 11px; }
 .small-spin { width: 12px; height: 12px; }
-.circle-action {
-  width: 54px; height: 54px; padding: 0; border-radius: 50%; flex: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(58, 58, 60, .85); border: .8px solid var(--w18); color: var(--kaspa);
-}
 
-.nav-row { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--text); font-weight: 400; font-size: 15px; text-align: left; }
-.nav-row-label { flex: 1; display: flex; align-items: center; gap: 12px; }
-.nav-row-label svg { color: var(--kaspa); }
-.nav-row-value { color: var(--muted); }
 /* Your Usernames while a name of yours is in grace (K b49a021d): "1 Expired" in red beside the count. */
-.nav-row-value:has(.nav-row-expired) { display: inline-flex; align-items: center; gap: 8px; }
+
 .nav-row-expired { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: #ff3b30; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .nav-row-expired svg { width: 12px; height: 12px; }
 .nav-row-expired svg path:last-child { stroke: #ff3b30; }
@@ -366,8 +348,6 @@ button.link { background: transparent; color: var(--kaspa); padding: 0 0 4px; fo
 }
 .list-row + .list-row { border-top: .5px solid var(--line); margin-left: 16px; padding-left: 0; }
 .list-row .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
-
-.qr-balance { font-size: 22px; font-weight: 750; color: var(--kaspa); }
 
 /* --- iOS grouped forms: Send, Coin Control ------------------------------------------------------ */
 .form-bar { justify-content: space-between; }
@@ -427,7 +407,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .chip { font-size: 11px; font-weight: 650; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
 .chip.accent { background: var(--kaspa-dim); color: var(--kaspa); }
 .manage-actions { display: flex; justify-content: space-evenly; }
-.manage-action { background: transparent; color: var(--text); display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; padding: 0; }
+
 .tx { gap: 10px; }
 .tx-icon { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--panel-2); color: var(--muted); }
 .tx-icon.in { color: #30d158; }
@@ -711,10 +691,7 @@ body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], bod
 .ios-utxo .tx-meta { gap: 2px; }
 .accent-row { color: var(--kaspa); gap: 8px; justify-content: flex-start; }
 .accent-row span { color: var(--text); }
-.address-card { display: flex; align-items: center; gap: 12px; padding: 16px; cursor: pointer; }
-.address-card:focus-visible { outline: 2px solid var(--kaspa); }
-.address-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.address-card-main .accent svg { vertical-align: -1px; }
+
 .medium { font-weight: 550; }
 .address-status { display: flex; align-items: center; gap: 8px; }
 .used-badge { font-size: 12px; font-weight: 650; color: var(--muted); }
@@ -747,9 +724,7 @@ body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], bod
 .dark-spinner { border-color: rgba(0,0,0,.2); border-top-color: #000; }
 /* iOS ChattingAddressQRView: a white page whatever the theme. */
 #app[data-screen="qr"] { background: #fff; color: #000; }
-.qr-address { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #000; word-break: break-all; }
-.qr-note { font-size: 14px; color: rgba(0,0,0,.6); margin: 0; }
-.qr-hint { font-size: 12px; color: rgba(0,0,0,.4); margin: 0; }
+
 /* Every receive screen (KaPay iOS e188209 AddressReceiveView). */
 .rcv { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 8px 20px 24px; cursor: copy; text-align: center; }
 .rcv > * { flex-shrink: 0; }
@@ -788,7 +763,7 @@ body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], bod
 .alert-buttons.two .alert-button + .alert-button { border-left: .5px solid var(--line); }
 .alert-button.strong { font-weight: 650; }
 /* The generic list rule clips grey text at 60%; these rows lay out their own columns. */
-.ios-tx .muted, .ios-utxo .muted, .address-card .muted, .vis-row .muted { max-width: none; overflow: visible; white-space: nowrap; text-overflow: clip; }
+.ios-tx .muted, .ios-utxo .muted, .vis-row .muted { max-width: none; overflow: visible; white-space: nowrap; text-overflow: clip; }
 .ios-tx .tx-meta { min-width: 0; overflow: hidden; }
 .ios-tx .tx-meta .tiny { font-size: 10.5px; }
 .ios-tx-right .tiny { font-size: 10px; }
@@ -879,12 +854,7 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 .kl-step { align-items: flex-start; gap: 12px; }
 .kl-step-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: rgba(112,199,186,.15); color: var(--kaspa); font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
 .kl-auth .error { min-height: 0; margin-top: 6px; }
-.hero-edit { background: transparent; color: var(--kaspa); font-weight: 650; font-size: 14px; padding: 0 0 4px; }
-.kp-coming { align-items: flex-start; gap: 12px; }
-.kp-coming svg { width: 22px; height: 22px; flex: none; }
-.hero-bio { line-height: 1.35; }
-.hero-link { display: inline-flex; align-items: center; gap: 6px; color: var(--kaspa); font-weight: 650; font-size: 13px; text-decoration: none; }
-.hero-link svg { width: 14px; height: 14px; }
+
 .kl-done-backdrop { z-index: 55; }
 .kl-done { align-items: center; gap: 12px; padding: 6px 24px 20px; }
 .kl-done p { margin: 0; }
@@ -893,14 +863,7 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 .kl-txid { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 8px 12px; font-weight: 400; }
 .kl-txid .kl-copy-icon { display: inline-flex; flex: none; }
 .kl-explorer { display: block; text-align: center; text-decoration: none; box-sizing: border-box; }
-.kp-select { background: transparent; color: var(--kaspa); border: 0; font-size: 15px; text-align: right; max-width: 60%; }
-.kp-handle-row { gap: 0; }
-.kp-handle-row input { flex: 1; min-width: 0; padding-left: 0; }
-.kp-preview { gap: 10px; }
-.kp-found { flex-direction: column; align-items: flex-start; gap: 6px; }
-.kp-grow { flex: 1; }
-.kp-avatar { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: var(--panel-2); }
-.kp-banner { border-radius: 8px; overflow: hidden; }
+
 .kl-paid { display: inline-flex; align-items: center; gap: 6px; }
 .kl-paid svg { flex: none; }
 .kl-badges { display: inline-flex; gap: 6px; align-items: center; }
@@ -968,7 +931,6 @@ button.sk-pill:disabled { opacity: 1; background: var(--panel) !important; color
 .passphrase-note { display: flex; gap: 8px; align-items: flex-start; color: #ff9f0a; font-size: 14px; margin: 0; }
 .passphrase-note svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 
-
 /* .kachat marketplace (iOS 0765ce0 / 27a4f39 / c488d1d): a compact hero, then tiles in two columns. */
 .km-hero.compact { padding-top: 12px; }
 .kl-tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 16px; }
@@ -994,7 +956,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .length-choice.chosen { background: var(--kaspa); color: #fff; }
 
 /* Notifications, the dock tab (iOS GlobalNotificationListView). */
-.bell-actions { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+
 .bell-list { display: flex; flex-direction: column; background: var(--panel); border-radius: 14px; overflow: hidden; }
 .bell-row { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; background: transparent; color: var(--text); text-align: left; font-weight: 400; border-radius: 0; border-bottom: .5px solid var(--line); }
 .bell-row:last-child { border-bottom: 0; }
@@ -1121,7 +1083,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .kl-fund-address { background: transparent; color: var(--muted); overflow-wrap: anywhere; text-align: center; font-weight: 400; }
 .kl-fund-button { display: flex; width: fit-content; align-items: center; gap: 6px; margin-top: 8px; padding: 0; font-size: 14px; }
 .q-shield { display: inline-flex; vertical-align: -1px; margin-left: 5px; } .q-shield.q-safe { color: #30d158; } .q-shield.q-funded { color: #ff9f0a; } .q-shield.q-empty { color: #8e8e93; }
-.kp-clear { color: #8e8e93; padding: 0 2px; flex: 0 0 auto; }
+
 /* ChangeNOW Swap (KaChat-Desktop Build 217) */
 .swap-root { display: flex; flex-direction: column; gap: 12px; }
 .swap-page { display: flex; flex-direction: column; gap: 10px; }
@@ -1210,7 +1172,11 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 .fab-room { height: 64px; flex: none; }
 /* Contacts and the Settings tab's pages fill the popup and scroll inside, so the dock and the +
    stay put. */
-#app[data-screen="book:home"], body.dock-on #app[data-screen="settings"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; flex: none; }
+#app[data-screen="book:home"], body.dock-on #app[data-screen="settings"], body.dock-on #app[data-screen="notifications"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; flex: none; }
+/* Notifications: the header and title stay, the list scrolls under them (audit 2026-12-13 M4). */
+body.dock-on #app[data-screen="notifications"] { display: flex; flex-direction: column; }
+body.dock-on #app[data-screen="notifications"] > .bell-page { flex: 1; min-height: 0; overflow-y: auto; }
+body.tab.dock-on #app[data-screen="notifications"] { height: calc(100vh - 48px - var(--dock-h, 0px)); }
 body.dock-on #app[data-screen="settings"] > .screen, body.dock-on #app[data-screen="settings"] > .form { min-height: 0; }
 body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .settings-tab { padding-top: 4px; }
@@ -1218,7 +1184,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .wallet-plus-sheet .wallet-tiles { grid-template-columns: repeat(2, 1fr); }
 .wallet-plus-sheet .wallet-tile { aspect-ratio: auto; height: 92px; }
 /* A section title inside a half sheet. */
-.sheet-section-title { font-size: 13px; font-weight: 600; color: var(--muted); padding: 8px 4px 0; }
+
 /* Connection > Domains: where .kachat names are read from. */
 .settings-source { display: inline-flex; flex-direction: column; align-items: flex-end; text-align: right; }
 .dock-item span { white-space: nowrap; }

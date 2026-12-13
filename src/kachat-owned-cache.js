@@ -80,9 +80,6 @@ export function cachedOwnedCount(address) {
   return saved ? withoutLapsed(saved.names).length : null;
 }
 
-/** The list's entry for `address` (`{ names, loaded, ... }`), or undefined before it is asked for. */
-export function ownedDomainsEntry(address) { return liveDomainsTab.cache?.get(domainsCacheKey(address)); }
-
 /** The names and offers one load started with, per address: a load that answers replaces the
  *  array (kachat-live.js), a failed one leaves it - so a new array is an answer to save. */
 const seen = new Map();

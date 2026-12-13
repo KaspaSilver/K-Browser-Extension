@@ -14,11 +14,9 @@
 import { getEndpoint } from "../shared/engine/endpoints.js";
 import { KachatNamesService } from "../shared/engine/kachat-names/service.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
-import { KachatNamesActions } from "../shared/engine/kachat-names/actions.js";
+import { KachatNamesActions, registrationsStorageKey } from "../shared/engine/kachat-names/actions.js";
 import { unhex32 } from "../shared/engine/kachat-names/codec.js";
-import { KachatSocialImageResolver } from "../shared/engine/kachat-names/social-image-resolver.js";
 import { chattingSigner, namesNodeMethods, cachedAddresses, privateKeyHex, knownUsedAddresses, addressUsed } from "./wallet.js";
-import { ext } from "./browser.js";
 import { readAccounts } from "./vault.js";
 import { logInfo } from "./log.js";
 import { labelResolvingTo } from "./kachat-resolve.js";
@@ -29,14 +27,55 @@ const localStorageAdapter = {
   remove(key) { try { localStorage.removeItem(key); } catch { /* nothing to drop */ } },
 };
 
-/** The .kachat UI and identity: every network (iOS KachatNamesService.isEnabled). */
-export const kachatUi = true;
+// The claims list (commit and register, with each claim's salt) is one localStorage key that every K
+// window writes whole from what it holds in memory: a window that loaded it before another window
+// started a claim wrote that claim, and its salt, away - the commit's ~0.2 KAS then stuck (audit
+// 2026-12-13 K1). Writes through here keep the claims this window never knew of: the ones another
+// window added after this one first read the list. Claims this window knew and finished still go.
+export function mergeClaimsText(incomingText, storedText, known) {
+  let incoming;
+  let stored;
+  try { incoming = JSON.parse(incomingText) || {}; } catch { return incomingText; }
+  try { stored = JSON.parse(storedText || "{}") || {}; } catch { stored = {}; }
+  if (typeof incoming !== "object" || Array.isArray(incoming) || typeof stored !== "object" || Array.isArray(stored)) return incomingText;
+  for (const [wallet, list] of Object.entries(stored)) {
+    if (!Array.isArray(list)) continue;
+    const mine = Array.isArray(incoming[wallet]) ? incoming[wallet] : [];
+    const ids = new Set(mine.map((r) => r?.id));
+    const theirs = list.filter((r) => r && typeof r.id === "string" && !ids.has(r.id) && !known.has(r.id));
+    if (theirs.length) incoming[wallet] = [...mine, ...theirs];
+  }
+  return JSON.stringify(incoming);
+}
+const claimIds = (text) => {
+  try {
+    const all = JSON.parse(text || "{}") || {};
+    return Object.values(all).flatMap((list) => (Array.isArray(list) ? list.map((r) => r?.id).filter((id) => typeof id === "string") : []));
+  } catch { return []; }
+};
+const knownClaims = new Set();
+let claimsLoaded = false;
+const claimsStorageAdapter = {
+  get(key) {
+    const text = localStorageAdapter.get(key);
+    // what this window knows: the list as it first read it
+    if (key === registrationsStorageKey && !claimsLoaded) { claimsLoaded = true; for (const id of claimIds(text)) knownClaims.add(id); }
+    return text;
+  },
+  set(key, value) {
+    if (key !== registrationsStorageKey) { localStorageAdapter.set(key, value); return; }
+    const merged = mergeClaimsText(value, localStorageAdapter.get(key), knownClaims);
+    for (const id of claimIds(value)) knownClaims.add(id);
+    localStorageAdapter.set(key, merged);
+  },
+  remove(key) { localStorageAdapter.remove(key); },
+};
+
 /** Whether this network has a live registry the wallet reads and transacts with (iOS isLaunched):
  *  both networks since mainnet v1 (registry 348bd2c8, iOS ef6b21e). */
 export const kachatLaunched = KachatNamesService.isLaunched;
 /** The registry is live here - the same as `kachatLaunched`. */
 export const kachatLive = kachatLaunched;
-
 
 // The engine object the service and actions hold: the node methods, plus the signer once bound.
 // Made on first use (names.js -> here -> wallet.js -> names.js is an import cycle).
@@ -138,7 +177,7 @@ function base() {
     // for a popup that closes part way and would start over. The names indexer gives the totals; a
     // figure only such a copy could tell stays "–". New copies keep their day totals as they go.
     registry._rebuildFeeDaysIfNeeded = () => {};
-    actions = new KachatNamesActions({ engine, service, registry, storage: localStorageAdapter, wallet: walletHooks });
+    actions = new KachatNamesActions({ engine, service, registry, storage: claimsStorageAdapter, wallet: walletHooks });
   }
   return { service, registry, actions, engine };
 }
@@ -234,81 +273,3 @@ export async function kachatLabelOf(address) {
   }
 }
 
-// --- Social profiles (iOS KachatSocialImageResolver) ---------------------------------------
-//
-// A KaChat profile's avatar, banner and bio come from social profile links, looked up on this
-// device (shared/engine/kachat-names/social-image-resolver.js). Those reads use their own optional
-// host permissions, asked once when you allow profile pictures (audit EXT-004) - never the
-// website-connect content scripts' access. Until you allow them nothing is fetched from those
-// sites. An extension can't pick a User-Agent, so the resolver's "crawler" hint is not honored:
-// pages answer as they do to a browser (Facebook's profile pictures may not show).
-
-/** Every site a profile lookup reads (pictures themselves load as plain images). */
-export const SOCIAL_ORIGINS = [
-  "https://x.com/*", "https://api.fxtwitter.com/*", "https://www.youtube.com/*", "https://discord.com/*",
-  "https://api.github.com/*", "https://t.me/*", "https://www.twitch.tv/*",
-  "https://www.instagram.com/*", "https://www.tiktok.com/*", "https://www.facebook.com/*", "https://www.linkedin.com/*",
-];
-
-/** Whether you allowed profile lookups on the social sites. */
-export async function socialLookupsAllowed() {
-  try { return await ext.permissions.contains({ origins: SOCIAL_ORIGINS }); } catch { return false; }
-}
-
-/** Asks the browser for the social sites (call from a click). Resolves whether they were granted. */
-export async function allowSocialLookups() {
-  try { return await ext.permissions.request({ origins: SOCIAL_ORIGINS }); } catch { return false; }
-}
-
-async function fetchText(url, { accept, timeoutMs = 8000, maxBytes = 3_000_000, signal } = {}) {
-  // Only with the permission you granted for profile lookups (audit EXT-004).
-  if (!(await socialLookupsAllowed())) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const onAbort = () => controller.abort();
-  signal?.addEventListener?.("abort", onAbort);
-  try {
-    const response = await fetch(url, {
-      headers: accept ? { Accept: accept } : {},
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    let text = await response.text();
-    if (text.length > maxBytes) text = text.slice(0, maxBytes);
-    return { status: response.status, contentType: response.headers.get("content-type") || "", text };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener?.("abort", onAbort);
-  }
-}
-
-let socialResolver = null;
-
-/** The one resolver of the wallet (its 24 h answers are kept in localStorage). */
-export function kachatSocial() {
-  if (!socialResolver) {
-    socialResolver = new KachatSocialImageResolver({ fetchText, storage: localStorageAdapter });
-  }
-  return socialResolver;
-}
-
-/** This wallet's own profile record (the one it last wrote, else the registry's), or null. */
-export async function ownKachatProfile(address) {
-  const reg = base().registry;
-  if (!address) return null;
-  // This wallet's own profile follows the chain (iOS 5d4ce87): a profile saved on another device
-  // (KaChat for iOS, Android, Desktop) is adopted when it's newer, so an imported wallet shows it
-  // and the editor starts from it instead of overwriting it.
-  try { await reg.syncOwnProfile?.(address, { maxAgeMs: 5 * 60_000 }); } catch { /* the device copy stays */ }
-  try {
-    const own = (await reg.ownProfile(address))?.profile;
-    if (own) return own;
-    return (await reg.identity(address))?.profile ?? null;
-  } catch {
-    return null;
-  }
-}

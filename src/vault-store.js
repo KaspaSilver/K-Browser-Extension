@@ -4,8 +4,8 @@
 // belongs to the extension's origin, which a web page's process is never given.
 //
 // A vault kept in storage.local by an earlier version moves here the first time it is read: it is
-// written here, read back and compared, and only then removed from storage.local. Where IndexedDB
-// can't be opened at all, storage.local keeps being used, as before.
+// written here, read back and compared, and only then removed from storage.local. Where there is no
+// IndexedDB at all, storage.local keeps being used, as before; one that fails to open is an error.
 
 import { getLocal, setLocal, removeLocal } from "./browser.js";
 
@@ -51,11 +51,12 @@ const idbGet = () => run("readonly", (store) => store.get(RECORD));
 const idbPut = (value) => run("readwrite", (store) => store.put(value, RECORD));
 const idbDelete = () => run("readwrite", (store) => store.delete(RECORD));
 
-/** Can IndexedDB be used here? Asked once per page. */
-let usable = null;
+/** Is there IndexedDB at all here? Only a browser without it keeps the vault in storage.local. An
+ *  open or read that fails is an error, never "no vault": a failure taken for "unusable" once read
+ *  the empty storage.local copy, showed Create / Import, and an account made then was lost when the
+ *  real vault came back (audit 2026-12-13 M1). */
 async function idbUsable() {
-  if (usable == null) usable = await database().then(() => true, () => false);
-  return usable;
+  return typeof indexedDB !== "undefined";
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

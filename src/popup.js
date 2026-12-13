@@ -19,7 +19,7 @@ import { showManageAddress, showManageAddresses, openSpendingAddress } from "./m
 import { showWelcome, showUnlock, enterApp, setHandlers, setLoggedOut, deleteAccount, clearImportDraft, isLoggedOut, LOGGED_OUT_KEY } from "./onboarding.js";
 import { showDomains } from "./domains.js";
 import { showKachatMarket } from "./market.js";
-import { watchRegistrations, scheduleLapse, showLiveNameDetail } from "./kachat-live.js";
+import { watchRegistrations, scheduleLapse, showLiveNameDetail, hub as liveHub } from "./kachat-live.js";
 import * as bell from "./bell.js";
 import * as addressBook from "./address-book.js";
 import { installGroupedAmountInputs } from "./grouped-amount.js";
@@ -37,7 +37,7 @@ import { showApproval, followOwedConnections } from "./approve.js";
 import { confirmSpend, cancelSpendPrompt } from "./spend-auth.js";
 import { setShownAccount, shownAccount, followsSwitch } from "./account-scope.js";
 
-// The password before every KAS you send (KaChat-Desktop Build 228): the prompt every send asks.
+// The password prompt for the sends that ask for it (a website's, a .kas transfer; wallet.js says which).
 wallet.setSpendAuthorizer(confirmSpend);
 import * as dock from "./dock.js";
 import { NETWORK, NETWORK_MIRROR_KEY, IS_TESTNET, syncNetworkMirror } from "./net.js";
@@ -132,12 +132,14 @@ setHandlers({
 // out: the popup and the full tab never show different accounts, and nothing done in one acts on
 // an account the other has left (vault.js publishes the active account's id for this).
 ext?.storage?.onChanged?.addListener((changes, area) => {
+  // An approval window answers for what it was opened for: never reloaded under a send in flight; a
+  // network switched meanwhile leaves its request expired at its claim (audit 2026-12-13 S2)
+  if (isApproval) return;
   // The network was switched in another KaPay window: this one follows (net.js).
   if (area === "local" && changes[NETWORK_MIRROR_KEY] && changes[NETWORK_MIRROR_KEY].newValue !== NETWORK) {
     location.reload();
     return;
   }
-  if (isApproval) return;
   if (area === "session" && changes["kachat.unlockKey"] && !changes["kachat.unlockKey"].newValue) {
     leaveAccount().then(async () => {
       wallet.disconnect();
@@ -189,6 +191,9 @@ async function leaveAccount() {
   dock.enableDock(false);
   dock.resetStatus();
   noteExpiredNames(null, 0);
+  // the left account's lapse timer never counts names for the next one (L7), nor its names show (K5)
+  scheduleLapse("count", []);
+  liveHub.forgetAccount();
   bell.useAccount(null);
   addressBook.useWallet(null);
   forgetKachatSigner();
@@ -211,7 +216,7 @@ async function followAccountSwitch() {
 //
 // Section for section as WalletView lays it out since K iOS a512e744 (K-Desktop 032e31d, owner
 // 2026-12-02): the toolbar (Buy/Sell History's clock, the whole hot wallet's balance in the middle - Tap
-// To Fund Your Chatting Address while the chatting balance is 0 - the eye, the bell, then expand and
+// To Fund Your Chatting Address while the chatting balance is 0 - the eye, then expand and
 // lock; the connection's dot and the backup banner are on Settings only, owner 2026-12-10) and the
 // pinned "Wallet" title; then Kaspa's price, the Assets row (opening a row
 // for Kaspa and one for kUSDT), Backup Hygiene when it's due, and Contacts and Your Usernames as squares
@@ -236,6 +241,8 @@ function scheduleBackupReminder() {
   setTimeout(() => {
     if (homeState !== mine || app.dataset.screen !== "home" || backupReminded.has(id)) return;
     if (document.querySelector(".action-panel, .sheet-backdrop, .panel-backdrop, .alert-backdrop, .kl-progress-backdrop")) return;
+    // what it says follows the balances known now, read since the Wallet opened (audit 2026-12-13 L4)
+    noteBackupContext(mine);
     if (remindBackup({ onClose: showHome })) backupReminded.add(id);
   }, 900);
 }
@@ -305,7 +312,6 @@ function paintKusdtCard() {
   if (fresh) fresh.onclick = () => openManageKusdt({ onBack: showAssets });
 }
 watchKusdtCard(paintKusdtCard);
-function openKusdtManage() { openManageKusdt({ onBack: showHome }); }
 // dots while Wallet's eye hides amounts (K iOS 217f59ed)
 const assetsWorth = (s) => walletMasked(assetsWorthText({ kaspaSompi: s.balances?.total ?? null, units: kusdt().balance(), price: s.price }));
 
@@ -534,6 +540,9 @@ function confirmLogOut() {
 async function deleteCurrentAccount(accountId, main) {
   await leaveAccount();
   try {
+    // signed out before the account goes, so other windows go to the sign-in screen rather than
+    // open the account the vault makes active (audit 2026-12-13 L6)
+    if ((await vault.readAccounts()).accounts.length > 1) await setLoggedOut(true);
     await deleteAccount(accountId, main);
     toast("Account deleted.");
   } catch (error) {
@@ -593,9 +602,11 @@ function syncWalletDot() {
 }
 bell.onBellChange(syncWalletDot);
 
-/** The Notifications tab. What a row opens comes back to it. */
+/** The Notifications tab. What a row opens comes back to it: those are Wallet-tab screens, which
+ *  file themselves as the Wallet's place, so Back forgets that place and draws Notifications again
+ *  (audit 2026-12-13 H1: returnToTab drew the same screen forever). */
 function openBell() {
-  const back = () => dock.returnToTab();
+  const back = () => { dock.resetTab("profile"); openBell(); };
   bell.showBellPage({
     // a receipt opens the history of the address it reached (iOS 95e2cba): the chatting address or
     // a spending address; an older row without one, the Wallet. A row from a Cold Storage account
@@ -680,7 +691,8 @@ async function refreshHome() {
             const key = KachatNamesRegistry.keyOf(main.toLowerCase());
             const countHeld = async () => {
               const held = await rt.registry.heldNames(key).catch(() => null);
-              if (!held || s.addresses?.main !== main) return;
+              // an answer for an account that was left meanwhile isn't this one's dot (audit 2026-12-13 L7)
+              if (!held || stale() || s.addresses?.main !== main) return;
               // the ones expired and in grace: the banner, Wallet's red dot and Your Usernames'
               // "1 Expired" (iOS 6ac48a7, K b49a021d) - on every address of this wallet, not only
               // the chatting one (K d88891ea: a name Buy From claimed on a spending address)
@@ -688,7 +700,7 @@ async function refreshHome() {
               let every = held;
               if (String(rt.actions?.myAddress || "").toLowerCase() === main.toLowerCase()) {
                 every = (await rt.actions.ownNamesAndOffers({ heldOnly: true }).catch(() => null))?.names || held;
-                if (s.addresses?.main !== main) return;
+                if (stale() || s.addresses?.main !== main) return;
               }
               const grace = every.filter((n) => n.status(graceMs) === "grace")
                 .sort((a, b) => (a.expiresAt < b.expiresAt ? -1 : a.expiresAt > b.expiresAt ? 1 : 0))
@@ -797,4 +809,14 @@ setInterval(() => { if (homeState && app.dataset.screen === "home") refreshHome(
 
 // --- QR ----------------------------------------------------------------------------------
 
-boot();
+// The vault couldn't be read (its storage failed to open): an error with Try Again, never a blank
+// popup, and never the sign-in screen's Create / Import as if there were no wallet (audit 2026-12-13 M1).
+boot().catch((error) => {
+  logWarn("[KaPay] boot:", error);
+  render(`<section class="screen center boot-error">
+    <p class="center-text strong">K couldn't open your wallet's storage.</p>
+    <p class="center-text muted small">Your wallet is still there. Close other K windows and try again.</p>
+    <button type="button" class="ss-continue" id="boot-retry">Try Again</button>
+  </section>`, "boot-error");
+  $("#boot-retry").onclick = () => location.reload();
+});

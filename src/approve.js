@@ -979,7 +979,10 @@ async function showSignApproval(request, ctx) {
       // sends' SOURCE_CHANGED; audit 2026-12-05 K3)
       const [now, stored] = await Promise.all([wallet.identityFor(connection.accountId), connections().then((all) => all[request.origin])]);
       if (!signerMatches({ shown: connection.address, derived: now?.address, connected: stored?.accountId === connection.accountId ? stored?.address : null })) {
+        // nothing can be signed for what was shown: the site hears no at once, the window says why
+        // (audit 2026-12-13 S3: Sign stayed off and the request hung)
         $("#error").textContent = SIGNER_CHANGED_MESSAGE;
+        ctx.fail({ code: 4001, message: SIGNER_CHANGED_MESSAGE }, { keepOpen: true });
         return;
       }
       ctx.respond(await wallet.signMessage(connection.accountId, message, { address: connection.address }));

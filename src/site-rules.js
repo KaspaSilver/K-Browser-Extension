@@ -34,12 +34,16 @@ export function approvalAnswer(entry, message) {
  * answered, and KaPay is unlocked and signed in. `connected`: the site is still connected; a sign
  * or send for a site removed in Settings while its window was open is refused (audit 2026-11-13).
  */
-export function claimDecision({ entry, unlocked, loggedOut, connected = true }) {
+export function claimDecision({ entry, unlocked, loggedOut, connected = true, sameNetwork = true, sameConnection = true }) {
   if (!entry || entry.done) return { ok: false, reason: "expired" };
+  // K switched networks since it was asked (audit 2026-12-13 S2)
+  if (!sameNetwork) return { ok: false, reason: "expired" };
   if (loggedOut) return { ok: false, reason: "signedOut" };
   if (!unlocked) return { ok: false, reason: "locked" };
   // connecting (K's Kaspa address, or its Ethereum one on Trestly's buy page) needs no connection yet
   if (entry.kind !== "connect" && entry.kind !== "ethConnect" && !connected) return { ok: false, reason: "disconnected" };
+  // disconnected and connected again to another account or address since it was asked (S4)
+  if (entry.kind !== "connect" && entry.kind !== "ethConnect" && !sameConnection) return { ok: false, reason: "disconnected" };
   return { ok: true };
 }
 

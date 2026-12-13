@@ -185,6 +185,24 @@ export function recordFor(account, row) {
   write(name, [{ id: row.id, source: row.source, title: row.title, body: row.body || "", timestamp: row.timestamp || Date.now(), targetId: row.targetId ?? null }, ...list].slice(0, MAX_ENTRIES));
 }
 
+/** Takes K's own line `id` out of `account`'s feed again, whichever account this window shows (a
+ *  "Swap Sending" line once the trade answered). Not remembered as deleted: it isn't the person's. */
+export function dropFor(account, id) {
+  const key = scopeFor(account);
+  const clean = String(id || "");
+  if (!key || !clean) return;
+  if (key === scope) {
+    if (!entries.some((e) => e.id === clean)) return;
+    entries = entries.filter((e) => e.id !== clean);
+    write(entriesKey(), entries);
+    changed();
+    return;
+  }
+  const name = `kachat_bell_entries:${key}`;
+  const stored = read(name, []);
+  if (Array.isArray(stored) && stored.some((e) => e?.id === clean)) write(name, stored.filter((e) => e?.id !== clean));
+}
+
 function markAllSeen() {
   lastSeenAt = Date.now();
   write(seenKey(), lastSeenAt);
@@ -388,9 +406,13 @@ export async function showBellPage({ openWallet, openName }) {
     if (event.currentTarget.disabled || !entries.length) return;
     confirmClearAll(() => clearShown(drawnIds));
   };
-  const off = onBellChange(() => { if (app.dataset.screen === BELL_SCREEN) paint(); else off(); });
+  // one listener for the page: a visit drops the last visit's (audit 2026-12-13 L3)
+  pageListenerOff?.();
+  const off = onBellChange(() => { if (app.dataset.screen === BELL_SCREEN) paint(); else { off(); if (pageListenerOff === off) pageListenerOff = null; } });
+  pageListenerOff = off;
   paint();
 }
+let pageListenerOff = null;
 /** The Notifications tab's screen name (dock.js files it under that tab). */
 export const BELL_SCREEN = "notifications";
 

@@ -13,7 +13,7 @@ import {
   fetchKasPrice, peekKasPrice, fetchKasPriceHistory, peekKasPriceHistory, fetchKasMarketStats,
   baseDaysFor, cutPoints, yearToDateDays, CHART_PAIRS, fetchMarketPairHistory, dividePoints,
 } from "../shared/engine/prices.js";
-import { displayedFiat, percentFixed, bitcoinText, moneyText, priceText, compactMoneyText } from "./price-format.js";
+import { percentFixed, bitcoinText, moneyText, priceText, compactMoneyText } from "./price-format.js";
 
 export { yearToDateDays, CHART_PAIRS, percentFixed };
 
@@ -126,8 +126,6 @@ export function price(value, code = store.currency) {
   return priceText(value, code, currencySymbol(code));
 }
 
-/** The figure `currency` shows, for its colour and "+": rounding to nothing is neither. */
-export function displayed(value, code = store.currency) { return displayedFiat(value, code); }
 
 export function pairAmount(value, pair) {
   if (pair === "bitcoin") return bitcoin(value);
@@ -146,9 +144,7 @@ export function compactCurrency(value, code = store.currency) {
 /** A chart unit: { kind: "currency", code } or { kind: "pair", pair }. */
 export function unitCode(unit) { return unit.kind === "currency" ? unit.code.toUpperCase() : CHART_PAIRS[unit.pair].code; }
 export function priceIn(value, unit) { return unit.kind === "currency" ? price(value, unit.code) : pairAmount(value, unit.pair); }
-export function amountIn(value, unit) { return unit.kind === "currency" ? currency(value, unit.code) : pairAmount(value, unit.pair); }
 
-export function percentText(value) { return `${fixed(Math.abs(value), 2)}%`; }
 
 /** "%.8f" (or maxDecimals) with trailing zeros trimmed down to two decimals. */
 export function trimmedTwo(value, maxDecimals = 8) {
@@ -232,7 +228,6 @@ export const market = {
   rank: null,
   rangeDays: 1,           // 1D by default, not persisted (quirk 7)
   baseCache: {},          // base days -> raw points, this session, this currency
-  sevenDay: [],           // the cards' 7-day series (downsampled)
   flipped: false,
   altPrice: null,
   altCache: {},           // `${unitKey}:${base}` -> raw points
@@ -250,7 +245,6 @@ function onCurrencyChanged() {
   market.marketCap = null;
   market.rank = null;
   market.baseCache = {};
-  market.sevenDay = [];
   market.altCache = {};
   market.altPrice = null;
   refreshPrice();
@@ -283,7 +277,7 @@ let spotRetry = null;
 // one fetch in flight per currency: a shared one handed the old currency's figure to a refresh in
 // the new one after a switch (audit 2026-12-05 P2)
 const spotFetching = new Map();
-/** The spot price, market stats, the selected range (forced), the 7-day series and the pair. */
+/** The spot price, market stats, the selected range (forced) and the pair. */
 export async function refreshPrice({ force = true } = {}) {
   const epoch = market.epoch;
   const cur = store.currency;
@@ -308,7 +302,6 @@ export async function refreshPrice({ force = true } = {}) {
     emit("price");
   });
   ensureHistory(market.rangeDays, { force });
-  ensureSevenDay();
   if (market.flipped) ensureAltSeries({ force });
 }
 
@@ -334,9 +327,8 @@ export function refreshSpotPriceIfStale() {
   primeFromCache();
   if (!market.price || Date.now() - (market.price.fetchedAt || 0) > SPOT_STALE) refreshPrice({ force: false });
   else {
-    // Still fresh: the ranges and cards may need their series (first visit this session).
+    // Still fresh: the range may need its series (first visit this session).
     ensureHistory(market.rangeDays);
-    ensureSevenDay();
     const epoch = market.epoch;
     if (market.rank == null) fetchKasMarketStats({ currency: store.currency }).then((stats) => {
       // a currency changed meanwhile: these are the old one's (KaPay iOS 5848fb0)
@@ -375,7 +367,6 @@ export function ensureHistory(days, { force = false } = {}) {
   const persisted = peekKasPriceHistory(base, cur);
   if (persisted && !market.baseCache[base]) {
     market.baseCache[base] = persisted.points;
-    if (base === 90) deriveSevenDay();
     emit("history");
     if (!force && Date.now() - persisted.fetchedAt < HISTORY_TTL) return;
   }
@@ -393,48 +384,11 @@ export function ensureHistory(days, { force = false } = {}) {
       const fresh = peekKasPriceHistory(base, cur);
       if (points.length && fresh && fresh.fetchedAt >= started) {
         market.baseCache[base] = points;
-        if (base === 90) deriveSevenDay();
         emit("history");
         return;
       }
     }
   })().finally(() => { delete inFlight[key]; });
-}
-
-function deriveSevenDay() {
-  const base = market.baseCache[90];
-  if (!base?.length) return;
-  market.sevenDay = downsample(cutPoints(base, 7));
-}
-
-let sevenDayInFlight = null;
-/** The cards' 7-day series: the 90-day base when it is here, else days=7 (retries 1.5/6/15/40 s). */
-export function ensureSevenDay() {
-  if (market.baseCache[90]) { deriveSevenDay(); return; }
-  const persisted = peekKasPriceHistory(7, store.currency);
-  if (persisted && !market.sevenDay.length) {
-    market.sevenDay = downsample(persisted.points);
-    emit("history");
-    if (Date.now() - persisted.fetchedAt < HISTORY_TTL) return;
-  }
-  if (sevenDayInFlight) return;
-  const epoch = market.epoch;
-  const cur = store.currency;
-  sevenDayInFlight = (async () => {
-    for (const delay of [0, 1500, 6000, 15000, 40000]) {
-      if (delay) await sleep(delay);
-      if (epoch !== market.epoch || market.baseCache[90]) return;
-      const started = Date.now();
-      const points = await fetchKasPriceHistory(7, { currency: cur, force: true });
-      const fresh = peekKasPriceHistory(7, cur);
-      if (epoch !== market.epoch) return;
-      if (points.length && fresh && fresh.fetchedAt >= started) {
-        market.sevenDay = downsample(points);
-        emit("history");
-        return;
-      }
-    }
-  })().finally(() => { sevenDayInFlight = null; });
 }
 
 export function setRangeDays(days) {

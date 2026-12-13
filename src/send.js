@@ -86,6 +86,8 @@ const short = (a) => `${a.slice(0, 14)}...${a.slice(-6)}`;
  *                                    address, amount and From were settled on the order, so it opens
  *                                    on the Review, with no Back (K iOS bbb15042 isSwapDeposit)
  * @param {string} [opts.recipientName] what the recipient is called on the Review (ChangeNOW)
+ * @param {boolean} [opts.chooseFrom] the From step opens on Choose an Address: the Kaspa must leave
+ *                                    from another address (Fund This Address for the Chatting Address)
  * @param {Function} [opts.beforeSend] async, right before the swipe sends: a reason (string) refuses
  *                                    the send, null lets it go
  */
@@ -115,7 +117,7 @@ export function showSend(opts) {
     currency: "usd",
     sourceLabel: null,
     chatting: opts.source?.kind === "spending" ? null : opts.fromAddress,
-    choosingFrom: opts.source?.kind === "spending",
+    choosingFrom: opts.source?.kind === "spending" || opts.chooseFrom === true,
     request: null,          // a pay link pasted, scanned or typed (EXT-023)
   };
   // Opened with a payment request link: its address is fixed, so there is no To step.
@@ -141,11 +143,20 @@ export function showSend(opts) {
   /** Coins the last send spent are held at the From address (KaPay iOS 0799cec). */
   const coinsHeld = () => wallet.heldCoinCount(opts.fromAddress) > 0;
   const tierMultiplier = () => FEE_TIERS.find((t) => t.id === state.tier)?.multiplier || 1;
+  /** The least this send pays: K's Normal fee, or - when its change is too small to stand and folds
+   *  into the fee - everything not sent (the network's floor fee plus the folded change), whichever
+   *  is more. Adding the folded change on top of the Normal fee counted it twice and refused a send
+   *  that fits (audit 2026-12-13 money M1). */
+  const leastFeeKas = () => {
+    if (!state.base) return null;
+    const folded = Number(state.base.foldedKas) || 0;
+    return folded > 0 ? Math.max(state.base.policyKas, (Number(state.base.sdkBaseKas) || 0) + folded) : state.base.policyKas;
+  };
   const totalFeeKas = () => {
     // a quantum-safe source's change too small to stand is paid once as part of the fee, whatever
     // the speed: a faster one only raises it when the network's fee times the speed is more
     // (K-Desktop 8b1b75c sendKaspaTotalFeeKas; audit 2026-12-05 D5: Fast asked amount + 2 x the rest)
-    const least = state.base ? state.base.policyKas + (Number(state.base.foldedKas) || 0) : null;
+    const least = leastFeeKas();
     if (state.customFeeKas != null) return least == null ? state.customFeeKas : Math.max(state.customFeeKas, least);
     return state.base ? Math.max(state.base.policyKas * tierMultiplier(), least) : null;
   };
@@ -166,7 +177,7 @@ export function showSend(opts) {
    *  what the send said it now costs, else the estimate at this speed. */
   const shownFeeSompi = () => (state.maxMode && state.maxPin && !opts.compound ? state.maxPin.feeSompi : risenFeeSompi() ?? totalFeeSompi());
   /** The Normal fee for these coins: the network minimum the fee editor holds to. */
-  const normalFeeSompi = () => (state.base ? kasNumberToSompi(state.base.policyKas + (Number(state.base.foldedKas) || 0)) : null);
+  const normalFeeSompi = () => { const least = leastFeeKas(); return least == null ? null : kasNumberToSompi(least); };
   const amountSompi = () => wallet.kasToSompi(state.amountText);
   const selectedOutpoints = () => (state.selected ? [...state.selected] : null);
   const price = () => state.price?.price || 0;

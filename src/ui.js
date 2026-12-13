@@ -119,15 +119,14 @@ export async function copySecret(text, message, failMessage = "Couldn't copy - s
 /**
  * An iOS half-sheet (ConfirmActionSheet / the account pencil sheet): a title, optional
  * subtitle, rows with a subtitle each, and Cancel. Tapping outside or Escape cancels.
- *   rows: [{ label, subtitle, icon, danger, onClick }], or { header } for a section title over
- *   the rows after it
+ *   rows: [{ label, subtitle, icon, danger, onClick }]
  */
 export function showSheet({ title, subtitle = "", headerHtml = "", rows = [], cancel = true, cancelSubtitle = "Leave everything as it is.", footerHtml = "" }) {
   document.querySelector(".sheet-backdrop")?.remove();
   const backdrop = document.createElement("div");
   backdrop.className = "sheet-backdrop";
   let currentRows = rows;
-  const rowHtml = (row, i) => row.header ? `<div class="sheet-section-title">${esc(row.header)}</div>` : `
+  const rowHtml = (row, i) => `
     <button class="sheet-row ${row.danger ? "danger" : ""} ${row.tint ? `tint-${row.tint}` : ""}" data-row="${i}" ${row.disabled ? "disabled" : ""}>
       ${row.icon ? `<span class="sheet-icon">${row.icon}</span>` : ""}
       <span class="sheet-text"><span class="sheet-label">${esc(row.label)}</span>${row.subtitle ? `<span class="muted small">${esc(row.subtitle)}</span>` : ""}</span>
@@ -242,8 +241,13 @@ export function passwordGate({ title, message = "Enter your wallet password to c
     event.preventDefault();
     const button = $("#gate-ok");
     button.disabled = true;
+    const form = $("#gate");
     const password = $("#gate-pw").value;
-    if (await verify(password)) {
+    const ok = await verify(password);
+    // the wallet locked, or another screen came up, while the password was checked: nothing is drawn
+    // over it (audit 2026-12-13 L9)
+    if (!form.isConnected || app.dataset.screen !== "gate") return;
+    if (ok) {
       await onUnlocked(password);
     } else {
       $("#gate-error").textContent = "Wrong password.";

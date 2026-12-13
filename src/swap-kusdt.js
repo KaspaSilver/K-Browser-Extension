@@ -225,6 +225,26 @@ export function noteMaybeSentSwap({ owner, summary = "", message = "" }) {
   });
 }
 
+/** A kUSDT trade just approved and being sent: a line in the bell of the account it started on, there
+ *  before the pool is asked, so a popup closed mid-send (it closes when it loses focus) still leaves a
+ *  trace of a trade that may have landed (audit 2026-12-13 W1). The answer replaces it
+ *  (clearSendingSwap, then noteKusdtSwap or noteMaybeSentSwap). -> its id. */
+export function noteSendingSwap({ owner, summary = "" }) {
+  if (!owner) return null;
+  const now = Date.now();
+  const id = `trestly-swap-sending-${now}`;
+  bell.recordFor(owner, {
+    id, source: "wallet", title: "Swap Sending",
+    body: [summary, "If K closed before it finished, check Manage kUSDT before trading again."].filter(Boolean).join(". "),
+    timestamp: now, targetId: "kusdt",
+  });
+  return id;
+}
+/** The trade answered: its Swap Sending line goes. */
+export function clearSendingSwap(owner, id) {
+  if (owner && id) bell.dropFor(owner, id);
+}
+
 /** `/terms` on Trestly's site for this network (trestly.io on mainnet). */
 export function trestlyTermsUrl() {
   try {

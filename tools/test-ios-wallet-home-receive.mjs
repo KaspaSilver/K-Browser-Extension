@@ -93,7 +93,7 @@ await check("Receive asks Kaspa or kUSDT first; a second on screen hands its add
   assert.match(receive, /page: null/, "the choice first");
   assert.match(receive, /fresh = await wallet\.freshReceive\(\{ reveal: false \}\)/, "kUSDT's found without being handed out");
   assert.match(receive, /fresh = await wallet\.freshQuantumReceive\(\)/, "Kaspa's quantum-resistant one");
-  assert.match(receive, /const handed = await handOut\(\);\n\s+if \(!handed\) return;\n\s+copyText\(handed\);/, "copied: handed out first");
+  assert.match(receive, /const handed = await handOut\(\);\n\s+if \(!handed\) return;\n\s+if \(handed !== address\) \{ toast\(RECEIVE_TEXT\.changed\); return; \}\n\s+copyText\(handed\);/, "copied: handed out first, and only the one shown");
   assert.match(wallet, /if \(!reveal\) \{ holdFreshSlot\(purpose, index, account\.id\); return answer\(index, address\); \}/);
 });
 

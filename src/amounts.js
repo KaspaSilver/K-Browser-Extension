@@ -4,5 +4,3 @@
 // the supply.
 export { MAX_TYPED_SOMPI, sompiFromUserText, sanitizeAmountInput } from "../shared/engine/amounts.js";
 
-/** Sompi as a KAS number, for display math only (never for amounts that get sent). */
-export const sompiToKasNumber = (sompi) => Number(sompi) / 1e8;

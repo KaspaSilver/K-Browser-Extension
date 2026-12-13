@@ -18,7 +18,6 @@ const MERGE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" strok
 const PERSON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21a8.5 8.5 0 0 1 17 0z"/></svg>';
 // person.text.rectangle - KaChat's contact card, wherever contacts appear (iOS 8118f09).
 export const CONTACT_CARD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.6"/><circle cx="8.6" cy="10.4" r="2.2"/><path d="M5.2 16.1c.7-1.5 1.9-2.3 3.4-2.3s2.7.8 3.4 2.3M14.6 10h4M14.6 13.6h3"/></svg>';
-export const CHEVRON_DOWN = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
 
 /** "1.5", "0.0001": exact, trailing zeros dropped. */
 export function trimmedKas(sompi) {
@@ -158,43 +157,7 @@ export function recipientLookup({ read, resolve, onChange, delay = 350 }) {
 // The amount field's KAS / currency state lives in amount-state.js (no screen code, tested in node).
 export { amountState } from "./amount-state.js";
 
-/**
- * The big centred amount and its unit, with the KAS / currency switch (showing the converted
- * value) and Max under it.
- *   { display, unit, conversion, currencyCode, canSwitch, maxEnabled, estimatingMax, readOnly }
- */
-export function amountEntryHtml({ display = "", unit = KAS_UNIT, conversion = null, currencyCode = "", canSwitch = false, maxEnabled = true, estimatingMax = false, readOnly = false, fiat = false }) {
-  const size = display.length <= 7 ? 46 : display.length <= 10 ? 36 : 28;
-  return `
-    <div class="sk-amount">
-      <label class="sk-amount-row" style="--size:${size}px">
-        <input id="amount" class="sk-amount-input" inputmode="decimal" placeholder="0" value="${esc(display)}" autocomplete="off" aria-label="Amount" ${readOnly ? "readonly" : ""} style="width:${Math.max(1, (groupedAmountText(display) || "0").length) + 0.1}ch" />
-        <span class="sk-amount-unit">${esc(unit)}</span>
-      </label>
-      <div class="sk-amount-actions">
-        ${canSwitch ? `<button class="sk-chip" id="unit-switch" aria-label="Switch between Kaspa and your currency">${SWAP}<span>${esc(conversion || (fiat ? KAS_UNIT : currencyCode))}</span></button>` : ""}
-        ${readOnly ? "" : `<button class="sk-chip accent strong" id="max" ${maxEnabled && !estimatingMax ? "" : "disabled"}>${estimatingMax ? '<span class="spinner small-spin"></span>' : "Max"}</button>`}
-      </div>
-    </div>`;
-}
-
-/** Grows the amount field with its text and re-sizes the font, without a repaint while typing. */
-export function fitAmountInput(input) {
-  // sized to what it shows - with its thousands commas (grouped-amount.js), not the plain value
-  const text = groupedAmountText(input.value || "") || "0";
-  input.style.width = `${Math.max(1, text.length) + 0.1}ch`;
-  const size = text.length <= 7 ? 46 : text.length <= 10 ? 36 : 28;
-  input.closest(".sk-amount-row")?.style.setProperty("--size", `${size}px`);
-}
-
 // --- Pills (SendInfoPill) ------------------------------------------------------------------
-
-/** A small one-line pill; with `id` it is a button (the Send From picker). */
-export function pillHtml(content, { id = null, disabled = false } = {}) {
-  return id
-    ? `<button class="sk-pill" id="${id}" ${disabled ? "disabled" : ""}>${content}</button>`
-    : `<span class="sk-pill">${content}</span>`;
-}
 
 // --- UTXO Selection and fee (SendFeeControls) ------------------------------------------------
 

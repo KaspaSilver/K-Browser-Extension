@@ -45,3 +45,7 @@ try {
     if (themePreference() === "system") applyTheme();
   });
 } catch { /* no live follow */ }
+// a Theme picked in another K window (the popup and a full tab) shows here too (audit 2026-12-13 L2)
+try {
+  globalThis.addEventListener?.("storage", (event) => { if (event.key === THEME_KEY) applyTheme(); });
+} catch { /* that window's pick shows on the next open */ }

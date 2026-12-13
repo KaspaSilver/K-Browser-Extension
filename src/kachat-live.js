@@ -572,6 +572,14 @@ export const hub = {
 
   changed() { this.onChange?.(); },
 
+  /** An account left (lock, log out, a switch): its names and claims aren't shown under the next one
+   *  while that one's are read (audit 2026-12-13 K5). */
+  forgetAccount() {
+    this.mine = [];
+    this.pending = [];
+    this.changed();
+  },
+
   async start() {
     let rt;
     try {
@@ -623,7 +631,11 @@ export const hub = {
       // Domains reads them (iOS d1026de); a failed read keeps what's on screen
       try {
         const actions = (await runtime().catch(() => null))?.actions;
-        this.mine = actions?.myKey ? (await actions.ownNamesAndOffers({ heldOnly: false })).names : [];
+        // read for the account bound when it started: one switched meanwhile files nothing under the
+        // next (audit 2026-12-13 K5)
+        const bound = kachatBoundAddress();
+        const mine = actions?.myKey ? (await actions.ownNamesAndOffers({ heldOnly: false })).names : [];
+        if (kachatBoundAddress() === bound) this.mine = mine;
       } catch { /* the names shown stay */ }
       this.activity = await reg.activity();
       this.loadError = null;
@@ -2656,6 +2668,7 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
   };
   // Setting a primary name rewrites the profile record: confirmed on the save sheet with its fee
   // (iOS 7e238e5).
+  const PRIMARY_PROFILE_UNREAD = "K couldn't read your current profile, so setting a primary name now could erase it. Try again in a moment.";
   const setPrimary = () => openProfileSaveSheet({
     title: "Set as Primary", confirmTitle: "Set as Primary", doneTitle: "Primary name set",
     async makeProfile() {
@@ -2663,8 +2676,17 @@ export async function showLiveNameDetail({ info: initial, onBack, screen = "kach
       const address = rt.actions.myAddress;
       let profile = null;
       if (address) {
+        // the profile as the chain has it first (one saved on another device is adopted): a record
+        // replaces the whole profile, so one that couldn't be read is never saved over with blanks or
+        // an older copy (audit 2026-12-13 K3). "Not found" is a wallet with no profile yet.
+        let readFailed = false;
+        try {
+          await rt.registry._syncOwnProfile(String(address).toLowerCase(), 0);
+        } catch (error) {
+          readFailed = String(error?.message || "") !== "not found";
+        }
         profile = (await rt.registry.ownProfile(address))?.profile ?? null;
-        if (!profile) profile = (await rt.registry.identity(address).catch(() => null))?.profile ?? null;
+        if (!profile && readFailed) throw new Error(PRIMARY_PROFILE_UNREAD);
       }
       profile = profile ?? new Profile();
       profile.primaryName = state.info.name;

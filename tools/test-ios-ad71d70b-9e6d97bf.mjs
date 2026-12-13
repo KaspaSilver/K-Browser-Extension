@@ -128,7 +128,7 @@ await check("an approved kUSDT trade shows Sending… over Swap until the pool a
   assert.equal(kusdtSendingSummary({ amountText: "5", receiveAmountText: "", buying: false }), "5 kUSDT");
   assert.match(swaps, /export const KUSDT_SENDING_NOTE = "Trestly's pool is taking your trade\. Keep K open; this takes a few seconds\.";/);
   // on only after Approve, off again before a requote's approval and once the trade ends
-  assert.match(swaps, /askApproval: async \(request\) => \{\n\s+hideKusdtSending\(\);\n\s+const approved = await askApproval\(request\);\n\s+if \(approved === true\) showKusdtSending\(sendingSummary\);/);
+  assert.match(swaps, /askApproval: async \(request\) => \{\n\s+hideKusdtSending\(\);\n\s+const approved = await askApproval\(request\);\n\s+if \(approved === true\) \{\n\s+showKusdtSending\(sendingSummary\);\n\s+sendingLine \?\?= noteSendingSwap\(\{ owner, summary: sendingSummary \}\);/);
   assert.match(swaps, /\} finally \{\n\s+\/\/ Order Sent \(pushed above\) or the order again with the error shows from under it\n\s+hideKusdtSending\(\);/);
   assert.match(swaps, /const dag = blockDagAnimation\(el\.querySelector\("canvas"\)\);/);
   assert.match(swaps, /sending\.dag\.stop\(\);/);

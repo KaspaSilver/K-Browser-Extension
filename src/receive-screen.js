@@ -13,7 +13,7 @@
 // second or was copied. Another window that took it meanwhile: another one is shown in its place.
 
 import * as wallet from "./wallet.js";
-import { esc, render, $, app, ICONS, copyText, groupedKas, RECEIVE_NOTES, receiveNoteHtml } from "./ui.js";
+import { esc, render, $, app, ICONS, copyText, groupedKas, toast, RECEIVE_NOTES, receiveNoteHtml } from "./ui.js";
 import { stepQuestionHtml } from "./send-steps.js";
 import { startChoicesHtml } from "./buy-kaspa.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
@@ -122,10 +122,13 @@ export function showReceive({ accountId, main, onClose }) {
     loadFresh(page, state.pageSeq);
   };
 
-  /** Copied: handed out now, before it's on the clipboard, so what's copied is really this account's. */
+  /** Copied: handed out now, before it's on the clipboard, so what's copied is really this account's -
+   *  and only the address that's on screen: one handed out in its place is shown first, to be copied
+   *  with another click (audit 2026-12-13 M3; money L5). */
   const copyShown = async (address) => {
     const handed = await handOut();
     if (!handed) return;
+    if (handed !== address) { toast(RECEIVE_TEXT.changed); return; }
     copyText(handed);
   };
 
@@ -137,9 +140,18 @@ export function showReceive({ accountId, main, onClose }) {
     state.revealTimer = setTimeout(() => { if (onPage(page, pageSeq)) handOut(); }, RECEIVE_REVEAL_MS);
   };
 
+  // one hand-out at a time per page: Kaspa's waits on the network, and kUSDT's page, opened meanwhile,
+  // must not get its answer (audit 2026-12-13 M3)
   let handing = null;
   /** -> the address handed out (the one shown, or another in its place), or null. */
-  const handOut = () => (handing ??= (async () => {
+  const handOut = () => {
+    if (handing?.seq === state.pageSeq) return handing.promise;
+    const seq = state.pageSeq;
+    const promise = handOutNow().finally(() => { if (handing?.promise === promise) handing = null; });
+    handing = { seq, promise };
+    return promise;
+  };
+  const handOutNow = async () => {
     const picked = state.fresh;
     const { page, pageSeq } = state;
     if (!picked) return null;
@@ -164,6 +176,9 @@ export function showReceive({ accountId, main, onClose }) {
         state.failed = true;
         paint();
       }
+      // not done now (it couldn't be checked): tried again while it shows, never left on screen
+      // unrecorded (money audit L6)
+      if (result.status === "notNow" && onPage(page, pageSeq) && state.fresh === picked) scheduleReveal();
       return null;
     }
     let ok = false;
@@ -173,7 +188,7 @@ export function showReceive({ accountId, main, onClose }) {
     // another window handed it out: a QR nobody should be paid on goes, and a new one is worked out
     if (onPage(page, pageSeq) && state.fresh === picked) { state.fresh = null; paint(); loadFresh(page, pageSeq); }
     return null;
-  })().finally(() => { handing = null; }));
+  };
 
   const loadFresh = async (page, pageSeq) => {
     let fresh = null;

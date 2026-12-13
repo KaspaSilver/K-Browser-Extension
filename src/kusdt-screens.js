@@ -571,6 +571,9 @@ export function openKusdtSend({ startFrom = null, recipient = null, recipientNam
     showSend({
       source: { kind: "main" }, fromAddress: main, navTitle: "Send Kaspa", title: KUSDT_TEXT.fundMemo,
       recipient: f.address, amountSompi: S.fundShort,
+      // funding the Chatting Address itself: the Kaspa comes from another of your addresses, never the
+      // Chatting Address paying itself a fee and leaving the shortfall (audit 2026-12-13 W5)
+      chooseFrom: f.spendingIndex == null,
       onSent: () => { sent = true; },
       onClose: () => {
         if (!S.open) return;

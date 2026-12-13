@@ -86,7 +86,7 @@ import {
 import { formatKusdt, typedKusdt, KUSDT_TOKEN } from "../shared/engine/kusdt.js";
 import { approvalRows, approvalWarnings, approvalBlocked, APPROVE_ARM_MS, APPROVAL_TEXT } from "../shared/ui/swap-approval.js";
 import { kusdt, kusdtListedIndices } from "./kusdt.js";
-import { swapTrade, runKusdtSwap, kusdtFromChoices, noteKusdtSwap, noteMaybeSentSwap, trestlyTermsUrl, kusdtUnitsAt, kusdtHoldingsFresh } from "./swap-kusdt.js";
+import { swapTrade, runKusdtSwap, kusdtFromChoices, noteKusdtSwap, noteMaybeSentSwap, noteSendingSwap, clearSendingSwap, trestlyTermsUrl, kusdtUnitsAt, kusdtHoldingsFresh } from "./swap-kusdt.js";
 import { extraIdName, checkPayoutExtraId, withPayoutExtraId, payoutExtraIdKept, swapAnswerMatches, swapAnswerBelowQuote } from "./swap-extra-id.js";
 
 const RELAY_ORIGIN = "https://desktop.kachat.app";
@@ -666,8 +666,15 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     if (to.ticker !== "kas" && !payoutText) { failSwap(`Enter an address to receive the ${to.displayName}`); return; }
     const payoutExtra = checkPayoutExtraId(to, state.payoutExtraText);
     if (payoutExtra.error) { failSwap(payoutExtra.error); return; }
+    // ChangeNOW is mainnet only: said before a payout address is set up for it (audit 2026-12-13 W2:
+    // on testnet every try used up a fresh address)
+    if (IS_TESTNET) { failSwap(SWAP_GUARD_TEXT.mainnetOnly); return; }
     state.create = { status: "creating", result: null, message: "" };
     paintStep();
+    // a fresh payout address reserved for this exchange: one that's never made gives it back to the
+    // screen, which works out the next one - not "changed in another K window" on the next try (W2)
+    let reservedPayout = false;
+    let made = false;
     try {
       const soldFromOwn = soldFrom?.spendingIndex != null ? await wallet.swapPayoutAddressAt(soldFrom.spendingIndex).catch(() => "") : "";
       const refundAddress = saleRefundAddress({ fromIsKas: from.ticker === "kas", target: soldFrom, chatting: main, addressAt: () => soldFromOwn });
@@ -688,6 +695,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
             if (!previewed) throw new Error(SWAP_GUARD_TEXT.payoutUnset);
             const reserved = await wallet.reserveSwapPayoutAddress(state.nextPayout, { skip: kusdtListedIndices() });
             if (!reserved?.address || reserved.address.toLowerCase() !== previewed.toLowerCase()) throw new Error(SWAP_GUARD_TEXT.payoutUnset);
+            reservedPayout = true;
             address = reserved.address;
             // a fresh address the Kaspa lands on: the bell starts it at 0, so the payout rings even
             // when it lands before the bell's first look (audit 2026-12-05 C1)
@@ -746,6 +754,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       };
       // into the history of the account it was made for, closed or not: its deposit can be paid there
       changeHistory((list) => { if (list.some((x) => x.id === order.id)) return false; list.unshift(order); });
+      made = true;
       if (gone()) return;
       // the deposit screen is the exchange made - its coins, amount and payout - never the coins picked
       // later (K iOS 518fdc8c, audit 2026-11-24 #2)
@@ -784,6 +793,11 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         return;
       }
       failSwap(leastAmountText(error, from) || error?.message || SWAP_FAILED);
+    } finally {
+      if (reservedPayout && !made && !gone() && !state.payoutOverride) {
+        state.nextPayout = null;
+        loadNextPayout().then(() => { if (!gone()) paintStep(); }).catch(() => {});
+      }
     }
   };
   /** ChangeNOW's refusal of too small an amount, as a sentence with its minimum (K iOS bbb15042:
@@ -807,6 +821,8 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     paintForm();
     // what the Sending… screen says is traded, taken now (K iOS 9e6d97bf kusdtExecutingSummary)
     const sendingSummary = kusdtSendingSummary({ amountText: state.amountText, receiveAmountText: state.receiveAmountText, buying });
+    // the bell's Swap Sending line, written once it's approved and cleared by the answer (W1)
+    let sendingLine = null;
     try {
       const done = await runKusdtSwap({
         params: { side: buying ? "buy" : "sell", amountIn: String(amountIn), minOut: String(minimumOut(q.quote)) },
@@ -816,12 +832,16 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         askApproval: async (request) => {
           hideKusdtSending();
           const approved = await askApproval(request);
-          if (approved === true) showKusdtSending(sendingSummary);
+          if (approved === true) {
+            showKusdtSending(sendingSummary);
+            sendingLine ??= noteSendingSwap({ owner, summary: sendingSummary });
+          }
           return approved;
         },
         isClosed: () => !handle?.isOpen(),
       });
       const record = kusdtSwapRecord(done);
+      clearSendingSwap(owner, sendingLine);
       noteKusdtSwap({ record, target, owner });
       // and in Buy/Sell History, with the ChangeNOW orders (K b49a021d)
       try { recordKusdtSwap(record, target.address); } catch { /* the history's own problem */ }
@@ -840,6 +860,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       if (currentStep().kind === "form") { state.flowPath.push({ kind: "kusdtDone", message: record?.text || "Swap sent" }); paint(); return; }
       toast(record?.text || "Swap sent");
     } catch (error) {
+      clearSendingSwap(owner, sendingLine);
       // A trade that may have gone out goes in the bell, whether or not Swap is still open (K 46bde0ad
       // TrestlyTrade.recordMaybeSent, audits 2026-12-01-2 M3 and 2026-12-01-3 W4)
       if (error?.maybeSent === true) {

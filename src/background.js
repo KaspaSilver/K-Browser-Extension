@@ -15,7 +15,7 @@
 
 import { ext } from "./browser.js";
 import {
-  isTrestlySiteOrigin, TRESTLY_SITE_METHODS, TRESTLY_TRADE_METHODS, TRESTLY_CODE, TRESTLY_TEXT,
+  isTrestlySiteOrigin, isTrestlySiteForNetwork, TRESTLY_ANY_NETWORK_METHODS, TRESTLY_SITE_METHODS, TRESTLY_TRADE_METHODS, TRESTLY_CODE, TRESTLY_TEXT,
   trestlyNetworkName, trestlyParams, switchNetworkAnswer,
 } from "./trestly-site.js";
 import { parsePermit, permitCapUnits, smallUint, ETH_CHAIN_ID, PERMIT_TEXT } from "./ethereum.js";
@@ -55,6 +55,10 @@ const LOGGED_OUT_KEY = "kachat.loggedOut";
 
 async function onTestnet() {
   return (await ext.storage.local.get(NETWORK_MIRROR_KEY))?.[NETWORK_MIRROR_KEY] === "testnet";
+}
+/** Who a connection is: its account and, for a regular address picked for Trestly, that address. */
+function connectedAs(connection) {
+  return connection ? `${connection.accountId}|${Number.isInteger(connection.spendingIndex) ? connection.spendingIndex : "main"}` : null;
 }
 /** Connections are kept per network, like the pages' net.js netKey. */
 async function connectionsKey() {
@@ -212,6 +216,11 @@ async function openApproval(origin, kind, params, windowId = null) {
   }
   const id = crypto.randomUUID();
   const entry = { id, origin, kind, params, createdAt: Date.now(), windowId: null, done: false, keepWindow: false };
+  // what it was asked under: the network, and the account and address the site is connected to - a
+  // switch of either before it's approved leaves it expired, never acted on for another one (audit
+  // 2026-12-13 S2, S4)
+  entry.testnet = await onTestnet();
+  entry.connectedAs = connectedAs((await connections())[origin]);
   const answer = new Promise((resolve) => { entry.resolve = resolve; });
   approvals.set(id, entry);
   entry.inPopup = await openInToolbarPopup(entry, windowId);
@@ -323,6 +332,10 @@ const trestlyError = (code, message) => ({ error: { code, message } });
 async function handleTrestlyRequest(method, rawParams, origin, windowId = null) {
   const { connection, open } = await siteConnection(origin);
   const testnet = await onTestnet();
+  // the other network's Trestly site: which network K is on, and nothing more (W4)
+  if (!isTrestlySiteForNetwork(origin, testnet) && !TRESTLY_ANY_NETWORK_METHODS.includes(method)) {
+    return trestlyError(TRESTLY_CODE.unsupported, TRESTLY_TEXT.otherNetwork);
+  }
   const checked = trestlyParams(rawParams);
   if (checked.error) return checked;
   const params = checked.params;
@@ -586,8 +599,13 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // "KaPay is unavailable", so nothing may happen for it (audit 2026-11-07).
       if (!fromExtensionPage(sender)) return false;
       const entry = approvals.get(message.id);
-      Promise.all([isUnlocked(), isLoggedOut(), connections()])
-        .then(([unlocked, loggedOut, all]) => sendResponse(claimDecision({ entry, unlocked, loggedOut, connected: Boolean(entry && all[entry.origin]) })))
+      Promise.all([isUnlocked(), isLoggedOut(), connections(), onTestnet()])
+        .then(([unlocked, loggedOut, all, testnet]) => sendResponse(claimDecision({
+          entry, unlocked, loggedOut,
+          connected: Boolean(entry && all[entry.origin]),
+          sameNetwork: !entry || entry.testnet === testnet,
+          sameConnection: !entry || entry.connectedAs == null || entry.connectedAs === connectedAs(all[entry.origin]),
+        })))
         .catch(() => sendResponse({ ok: false, reason: "expired" }));
       return true;
     }

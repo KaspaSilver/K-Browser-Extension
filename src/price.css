@@ -23,9 +23,7 @@ body.tab #app[data-screen="wallet-price"] { height: calc(100vh - 48px - var(--do
 .pf-ptr.armed .spinner, .pf-ptr.busy .spinner { opacity: 1; animation-play-state: running; }
 .pf-scroll.pf-pad > .pf-ptr { margin-bottom: -18px; }
 
-/* --- Portfolio cards (PortfolioPickerHeader) ------------------------------------------------- */
-
-/* --- The Value card and the Wallet tab's price card (K iOS a512e744 TrendCard, trend-card.js) ---- */
+/* --- The Wallet tab's price card (K iOS a512e744 TrendCard, trend-card.js) ------------------------ */
 
 .trend-card { display: flex; flex-direction: column; gap: 10px; width: 100%; min-width: 0; padding: 14px 16px; color: var(--text); text-align: left; font-weight: 400; }
 .trend-card:focus-visible { outline: 2px solid var(--kaspa); outline-offset: 2px; }
@@ -45,8 +43,6 @@ body.tab #app[data-screen="wallet-price"] { height: calc(100vh - 48px - var(--do
 .trend-note { font-size: 12px; color: var(--muted); text-align: center; }
 
 .pf-logo30 { width: 30px; height: 30px; }
-
-/* --- Transactions --------------------------------------------------------------------------- */
 
 /* --- Chart screens -------------------------------------------------------------------------- */
 .pf-navbar .nav-back { z-index: 1; }
@@ -86,16 +82,3 @@ body.tab #app[data-screen="wallet-price"] { height: calc(100vh - 48px - var(--do
 .pf-stats-card { gap: 10px; }
 .pf-kv { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
 .pf-divider { height: .5px; background: var(--pf-sep); flex: none; }
-
-.pf-stats { display: flex; flex-direction: column; padding: 4px 0; }
-
-/* --- Sheets --------------------------------------------------------------------------------- */
-
-/* --- Toast (iOS Toast) / "Added to" capsule ------------------------------------------------- */
-
-/* --- Realized P&L and Fees Spent cards; transfers --------------------------------------------- */
-
-/* Form rows are flex boxes, which beat the [hidden] attribute's display: none. */
-
-/* Use My Chatting Address goes once it's the address typed */
-#pf-addr-own[hidden] { display: none; }

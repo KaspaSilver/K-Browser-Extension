@@ -34,14 +34,18 @@ check("S2: a Swap deposit's send asks the saved order again right before it send
 
 check("D5: a quantum-safe send's folded change is paid once, whatever the speed (K-Desktop 8b1b75c)", () => {
   const send = read("src/send.js");
-  assert.match(send, /const least = state\.base \? state\.base\.policyKas \+ \(Number\(state\.base\.foldedKas\) \|\| 0\) : null;/);
+  // audit 2026-12-13 money M1: folded, the least is everything not sent (floor fee + folded change),
+  // not the Normal fee plus the folded change, which counted the change twice
+  assert.match(send, /return folded > 0 \? Math\.max\(state\.base\.policyKas, \(Number\(state\.base\.sdkBaseKas\) \|\| 0\) \+ folded\) : state\.base\.policyKas;/);
+  assert.match(send, /const least = leastFeeKas\(\);/);
   assert.match(send, /return state\.base \? Math\.max\(state\.base\.policyKas \* tierMultiplier\(\), least\) : null;/);
   assert.match(read("src/wallet.js"), /foldedKas: Number\(detail\.foldedChangeKas\) \|\| 0 \};/);
-  // the rule, worked through: Normal 0.0002 with 0.0013 folded pays 0.0015 at Normal and at Fast (2x)
-  const total = (policy, folded, mult) => Math.max(policy * mult, policy + folded);
-  assert.equal(total(0.0002, 0.0013, 1).toFixed(8), "0.00150000");
-  assert.equal(total(0.0002, 0.0013, 2).toFixed(8), "0.00150000");
-  assert.equal(total(0.0002, 0, 5).toFixed(8), "0.00100000", "nothing folded: the speed as before");
+  // the rule, worked through: Normal 0.0002 (floor 0.000002) with 0.0013 folded pays the 0.001302 not
+  // sent, at Normal and at Fast (2x); nothing folded, the speed as before
+  const total = (policy, floor, folded, mult) => Math.max(policy * mult, folded > 0 ? Math.max(policy, floor + folded) : policy);
+  assert.equal(total(0.0002, 0.000002, 0.0013, 1).toFixed(8), "0.00130200");
+  assert.equal(total(0.0002, 0.000002, 0.0013, 2).toFixed(8), "0.00130200");
+  assert.equal(total(0.0002, 0.000002, 0, 5).toFixed(8), "0.00100000", "nothing folded: the speed as before");
 });
 
 if (failures.length) {

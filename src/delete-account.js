@@ -48,13 +48,14 @@ export function showDeleteAccountSheet({ confirmSubtitle, notBackedUp = false, o
       </div>`,
     rows,
   });
-  // filled once the read answers; the warning may have closed meanwhile
-  total?.then((sompi) => paintTotal(sompi), () => paintTotal(null));
+  // filled once the read answers, into this warning's own card only: another account's warning may be
+  // open by then, and a late "0 KAS" read as safe to delete (audit 2026-12-13 M2)
+  const card = document.querySelector("[data-delete-total]");
+  total?.then((sompi) => paintTotal(card, sompi), () => paintTotal(card, null));
 }
 
-function paintTotal(sompi) {
-  const card = document.querySelector("[data-delete-total]");
-  const value = card?.querySelector("[data-delete-total-value]");
+function paintTotal(card, sompi) {
+  const value = card?.isConnected ? card.querySelector("[data-delete-total-value]") : null;
   if (!value) return;
   if (sompi == null) {
     value.textContent = "Couldn't check";

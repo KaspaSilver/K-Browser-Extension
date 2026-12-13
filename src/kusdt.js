@@ -252,7 +252,9 @@ export async function secretKeyFor(holding) {
   const accountId = ctx.accountId;
   try {
     if (holding.spendingIndex == null) {
-      const key = await wallet.privateKeyHex({ kind: "main" });
+      // checked against the holding's address, as a spending address's is: another window may have
+      // switched accounts since the trade was shown (audit 2026-12-13 S1)
+      const key = await wallet.privateKeyHex({ kind: "main" }, { fromAddress: holding.address });
       return ctx.accountId === accountId ? String(key || "").trim() || null : null;
     }
     if (isQuantumIndex(holding.spendingIndex)) return null;

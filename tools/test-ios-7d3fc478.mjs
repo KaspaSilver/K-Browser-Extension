@@ -73,7 +73,8 @@ await check("a slot that may hold kUSDT is never handed out; nothing is recycled
   assert.match(kusdtJs, /if \(held == null \|\| !instance\.lastRefreshed\) return null;/);
   assert.match(kusdtJs, /indexOfHoldingId\(row\.holdingId\)/, "slots its activity names too");
   assert.match(wallet, /const candidates = kusdtHeld == null \? \[\] :/);
-  assert.match(wallet, /!kusdtIndicesFor\(account\.id\)\?\.has\(state\.receiveIndex\)/, "Receive's pointer moves on");
+  // and while kUSDT isn't known yet (audit 2026-12-13 money L3)
+  assert.match(wallet, /kusdtHeldNow != null && !kusdtHeldNow\.has\(state\.receiveIndex\)/, "Receive's pointer moves on");
 });
 
 await check("an address given out by hand is never handed out again as fresh (2026-12-08-3 M14, -6 L21)", () => {
@@ -101,7 +102,8 @@ await check("a slot K hid by itself comes back once it holds Kaspa; a hide by ha
   assert.match(wallet, /autoHidden: state\.autoHidden\.filter\(\(i\) => i !== Number\(index\)\)/);
   assert.match(wallet, /receiveWaiting: \[\], autoHidden: \[\] \}\);/);
   assert.match(wallet, /hidden: \[\.\.\.hidden\], autoHidden: \[\.\.\.state\.autoHidden, \.\.\.covered\] \}\);/, "Address Visibility past the end");
-  assert.match(wallet, /autoHidden: \[\.\.\.nowState\.autoHidden, \.\.\.covered\]/, "Discover");
+  // from the list as it is when written, under the lock (audit 2026-12-13 money M2)
+  assert.match(wallet, /hidden: \[\.\.\.hidden\], autoHidden: \[\.\.\.now\.autoHidden, \.\.\.covered\] \}\);\n\s+\}\);/, "Discover");
   assert.match(wallet, /autoHidden: \[\.\.\.now\.autoHidden, \.\.\.covered\],/, "a swap's payout");
 });
 

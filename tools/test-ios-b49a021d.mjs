@@ -130,7 +130,7 @@ await check("expired usernames: Wallet's red dot, Your Usernames' \"1 Expired\",
   assert.match(popup, /noteExpiredNames\(main, grace\.length\);/);
   assert.match(popup, /<span class="nav-row-expired">\$\{ICONS\.warning\}\$\{esc\(`\$\{expiredCount\} Expired`\)\}<\/span>/);
   assert.match(popup, /const domainCount = Math\.max\(s\.kachatCount \|\| 0, expiredCount\);/);
-  assert.match(popup, /noteExpiredNames\(null, 0\);\n\s+bell\.useAccount\(null\);/, "locking clears it");
+  assert.match(popup, /noteExpiredNames\(null, 0\);\n[^\n]*\n\s+scheduleLapse\("count", \[\]\);\n\s+liveHub\.forgetAccount\(\);\n\s+bell\.useAccount\(null\);/, "locking clears it");
 });
 
 await check("a name in grace: \"Expired: Renew Before Grace Ends\" in a red pill, and a red status pill", () => {

@@ -155,10 +155,11 @@ function noteKnownState(accountId, state) {
   return state;
 }
 
-// The password before every KAS you send (KaChat-Desktop Build 228, the owner's rule): asked here,
-// before anything is built or a node is touched, so no screen can skip it. The page registers the
-// prompt (spend-auth.js); with none registered nothing is sent. Cancelling is "nothing sent"
-// (`SEND_CANCELLED`): callers just stop, no error shown.
+// The password before a send that asks for it (KaChat-Desktop Build 228): what a website asks for, and
+// a .kas transfer. K's own Send, Max and Compound don't ask (owner, 2026-11-13; KaPay iOS 5848fb0,
+// 774e2b5), passing askPassword: false. Asked here, before anything is built or a node is touched.
+// The page registers the prompt (spend-auth.js); with none registered nothing that asks is sent.
+// Cancelling is "nothing sent" (`SEND_CANCELLED`): callers just stop, no error shown.
 export const SEND_CANCELLED = "SEND_CANCELLED";
 // The caller's own check after the password said no (an approval window whose request the
 // background no longer holds): nothing was built or sent, and the caller already says why.
@@ -1798,9 +1799,22 @@ async function recycleOrExtend(forAccount, { quantum }) {
     try {
       const index = await lowestUnusedRegularIndex(account, { purpose: FRESH_SLOT_PURPOSE.generate });
       if (index <= (await spendingState(account.id)).maxIndex) {
-        await setSpendingHidden(index, false, account.id);
-        await noteIndexHandedOut(account.id, index);
-        return index;
+        // shown and noted handed out in one write, checked again under the lock: in two, another
+        // window's Receive could hand out the same slot between them (audit 2026-12-13 money L4)
+        const taken = await withSpendingLock(account.id, async () => {
+          const now = await spendingState(account.id);
+          if (!now.hidden.includes(index) || reservedIn(now, account.id, { except: FRESH_SLOT_PURPOSE.generate }).has(index)) return false;
+          await writeSpendingState(account.id, {
+            hidden: now.hidden.filter((i) => i !== index),
+            receiveWaiting: now.receiveWaiting.filter((i) => i !== index),
+            autoHidden: now.autoHidden.filter((i) => i !== index),
+            receiveHandedOut: [...now.receiveHandedOut, index],
+          });
+          return true;
+        });
+        if (taken) return index;
+        // handed out elsewhere meanwhile: one past the chain's end instead
+        return await claimNextRegularSlot(account, { purpose: FRESH_SLOT_PURPOSE.generate });
       }
       return await claimNextRegularSlot(account, { index, purpose: FRESH_SLOT_PURPOSE.generate });
     } finally {
@@ -2276,7 +2290,10 @@ export async function freshReceive({ reveal = true } = {}) {
   // only" undone)
   // ... and while it may not hold kUSDT, which lands at the covenant's address, never this one's
   // history (K audit 2026-12-08 M3)
-  if (state.receiveIndex != null && !isQuantumIndex(state.receiveIndex) && !kusdtIndicesFor(account.id)?.has(state.receiveIndex)) {
+  // (kUSDT not known yet counts as maybe holding it: the pointer isn't reused before that's read,
+  // audit 2026-12-13 money L3)
+  const kusdtHeldNow = kusdtIndicesFor(account.id);
+  if (state.receiveIndex != null && !isQuantumIndex(state.receiveIndex) && kusdtHeldNow != null && !kusdtHeldNow.has(state.receiveIndex)) {
     const address = await addressAt(state.receiveIndex);
     if (address && (await addressUsedOrFunded(address)) !== true) {
       if (!(await stillActive())) return null;
@@ -2577,21 +2594,27 @@ export async function discoverSpendingAddresses(onProgress = () => {}, { reveal 
 
   const highest = Math.max(state.maxIndex, ...found);
   const quantumHighest = Math.max(state.qMaxIndex, quantumUsedHighest, ...[...quantumFound].map(chainLocalIndex));
-  const hidden = new Set(state.hidden);
-  const covered = [];
-  for (let index = state.maxIndex + 1; index <= highest; index += 1) if (!found.has(index)) { hidden.add(index); covered.push(index); }
-  for (let n = state.qMaxIndex + 1; n <= quantumHighest; n += 1) if (!quantumFound.has(QUANTUM_INDEX_BASE + n)) { hidden.add(QUANTUM_INDEX_BASE + n); covered.push(QUANTUM_INDEX_BASE + n); }
-  // "all" (Discover Addresses, a restore) shows every match; "newOnly" (the Wallet tab's scan, K iOS
-  // AddressScan) only matches past what was revealed - an address you hid stays hidden
-  for (const index of [...found, ...quantumFound]) {
-    const beyond = isQuantumIndex(index) ? chainLocalIndex(index) > state.qMaxIndex : index > state.maxIndex;
-    if (reveal === "all" || beyond) hidden.delete(index);
-  }
   // the account it started for, even if another is active now; nothing for a removed one (IOS-107)
   if (!(await accountStillExists(account.id))) return 0;
-  // the empty ones passed over, hidden by K: back once paid (K audit 2026-12-08-4 L26)
-  const nowState = await spendingState(account.id);
-  await saveSpendingState(account.id, { maxIndex: highest, qMaxIndex: quantumHighest, hidden: [...hidden], autoHidden: [...nowState.autoHidden, ...covered] });
+  // Written from the list as it is now, under the lock every other change takes: the scan runs for
+  // seconds, and writing the hidden list it read at the start showed again what was hidden meanwhile
+  // (Receive's address, a send's change, Hide Address) (audit 2026-12-13 money M2).
+  await withSpendingLock(account.id, async () => {
+    const now = await spendingState(account.id);
+    const hidden = new Set(now.hidden);
+    const covered = [];
+    // the empty ones passed over, past the ends as they are now, hidden by K: back once paid (K audit
+    // 2026-12-08-4 L26)
+    for (let index = now.maxIndex + 1; index <= highest; index += 1) if (!found.has(index)) { hidden.add(index); covered.push(index); }
+    for (let n = now.qMaxIndex + 1; n <= quantumHighest; n += 1) if (!quantumFound.has(QUANTUM_INDEX_BASE + n)) { hidden.add(QUANTUM_INDEX_BASE + n); covered.push(QUANTUM_INDEX_BASE + n); }
+    // "all" (Discover Addresses, a restore) shows every match; "newOnly" (the Wallet tab's scan, K iOS
+    // AddressScan) only matches past what was revealed when it started - an address you hid stays hidden
+    for (const index of [...found, ...quantumFound]) {
+      const beyond = isQuantumIndex(index) ? chainLocalIndex(index) > state.qMaxIndex : index > state.maxIndex;
+      if (reveal === "all" || beyond) hidden.delete(index);
+    }
+    return writeSpendingState(account.id, { maxIndex: highest, qMaxIndex: quantumHighest, hidden: [...hidden], autoHidden: [...now.autoHidden, ...covered] });
+  });
   const cached = (await cachedAddresses(account.id)) || { accountId: account.id, main: null, spending: {} };
   const spending = { ...(cached.spending || {}) };
   for (let index = 0; index <= highest; index += 1) if (addresses[index]) spending[index] = addresses[index];
