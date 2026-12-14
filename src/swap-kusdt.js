@@ -54,11 +54,12 @@ function tradeDeps() {
     },
     // Trestly's code picks its own coins: a trade from an address where one of K's sends still
     // needs a listed coin is refused, nothing sent (K-Desktop 522623c, audit 2026-11-25 #31). The
-    // engine's reserved list here is the extension's send holds (there are no scheduled KaPosts),
+    // extension's send holds are on the engine's just-spent list (there are no scheduled KaPosts),
     // so every match reads "held", never the engine's scheduled-post words.
     // Coins the node can't list: the engine then refuses the trade while any of those holds is live
     // (K 5d9bb760 coinsClearOfK, its `anyReserved`), as K can't tell whether they're on this address.
     coinsInUse: (keys) => (coinsInUseReason(keys) ? "held" : null),
+    anyReserved: () => wallet.heldOutpointKeys().size > 0,
     // the per-address send queue (the engine's default), named here: a send and a trade never
     // pick the same coin
     queue: enqueueSend,

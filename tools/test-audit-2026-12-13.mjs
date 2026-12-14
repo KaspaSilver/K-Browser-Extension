@@ -112,6 +112,31 @@ await check("K1, K4, W1 (engine, K-Desktop 1c3fac8): claims merge by id, removed
   assert.ok(trade.indexOf("hold(address, coinsBefore);") < trade.indexOf('await call("execute", request)'));
 });
 
+await check("K2: a resent claim's commit gets the first send's held coins; every other read leaves them out", async () => {
+  const tx = await import("../shared/engine/transactions.js");
+  const { KachatNamesActions } = await import("../shared/engine/kachat-names/actions.js");
+  const coin = (id) => ({ outpoint: { transactionId: id.repeat(64), index: 0 }, amount: 100_000_000n });
+  const listed = [coin("a"), coin("b")];
+  // as the extension holds a send's coins (wallet.js pushHolds): on the just-spent list, until its own time
+  const until = Date.now() + 300_000;
+  tx.noteSpentOutpoints([`${"a".repeat(64)}:0`], until - tx.JUST_SPENT_HOLD_MS);
+  assert.equal(tx.hasReservedOutpoints(), false);
+  // the extension's getUtxosWithCovenants, as wallet.js answers it
+  const engine = { getUtxosWithCovenants: async (_, { includeJustSpent = false } = {}) => (includeJustSpent ? listed : tx.excludeJustSpentUtxos(listed)) };
+  const walletUtxos = KachatNamesActions.prototype._walletUtxos;
+  assert.deepEqual((await walletUtxos.call({ engine }, "kaspa:x")).map((u) => u.outpoint.transactionId[0]), ["b"]);
+  assert.deepEqual((await walletUtxos.call({ engine }, "kaspa:x", { includingHeld: true })).map((u) => u.outpoint.transactionId[0]), ["a", "b"]);
+  assert.equal(tx.coinsInUseReason([`${"a".repeat(64)}:0`]), "held");
+  tx.clearJustSpentOutpoints();
+  const w = read("src/wallet.js");
+  assert.match(w, /for \(const \[key, hold\] of Object\.entries\(spentCoins\)\) noteSpentOutpoints\(\[key\], hold\.until - JUST_SPENT_HOLD_MS\);/);
+  assert.doesNotMatch(w, /setReservedOutpoints/);
+  assert.match(w, /async getUtxosWithCovenants\(addresses, \{ includeJustSpent = false \} = \{\}\)/);
+  assert.match(w, /return includeJustSpent \? out : excludeJustSpentUtxos\(out\);/);
+  // a trade that can't read its coins still waits while a hold is live
+  assert.match(read("src/swap-kusdt.js"), /anyReserved: \(\) => wallet\.heldOutpointKeys\(\)\.size > 0,/);
+});
+
 await check("K3, K5: Set as Primary never saves over a profile it couldn't read; a left account's names go", () => {
   const live = read("src/kachat-live.js");
   assert.match(live, /if \(!profile && readFailed\) throw new Error\(PRIMARY_PROFILE_UNREAD\);/);

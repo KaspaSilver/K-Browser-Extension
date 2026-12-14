@@ -1778,7 +1778,7 @@ function openTxSheet({
 async function chattingBalance() {
   try {
     const rt = await kachatProfiles();
-    const utxos = await rt.engine.getUtxosWithCovenants([rt.actions.myAddress]);
+    const utxos = await rt.engine.getUtxosWithCovenants([rt.actions.myAddress], { includeJustSpent: true });
     return utxos.reduce((sum, u) => sum + u.amount, 0n);
   } catch {
     return null;

@@ -49,7 +49,7 @@ export function holdSpentCoins(holds, keys, address, now = Date.now()) {
   return next;
 }
 
-/** The held keys, for the engine's setReservedOutpoints. */
+/** The held keys ("txid:index") still live at `now`. */
 export function heldKeys(holds, now = Date.now()) {
   return Object.keys(liveHolds(holds, now));
 }

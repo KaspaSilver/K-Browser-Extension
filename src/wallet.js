@@ -26,7 +26,7 @@ import {
 } from "../shared/engine/quantum.js";
 import { createRpc, probeRpc, disconnectRpc, getNodeRegistrySnapshot, forgetEndpoint, markBadNode, knownPublicNodes } from "../shared/engine/rpc.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, setReservedOutpoints, markUnknownOutcome, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, noteSpentOutpoints, JUST_SPENT_HOLD_MS, markUnknownOutcome, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
 import { checkedUtxoAnswer } from "../shared/engine/amounts.js";
 import { calculateMass, calculateFee, fetchQuotedFeeRateSompiPerGram } from "../shared/ui/kspt.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage, ownsAnyName } from "./names.js";
@@ -674,20 +674,21 @@ async function withRpc(fn) {
 // send, Max and fee for ten minutes (send-coins.js, KaPay iOS 5848fb0), but not after "Not confirmed" (KaPay iOS
 // 2da5f4b: a resend picks the same coins, so at most one of the two can land). They're kept in
 // storage.session too: the popup closes when it loses focus, and a send started again from it (or
-// from the full tab) a moment later must still leave them out. The engine applies its reserved list
-// (setReservedOutpoints) to every build and estimate; it gets the live holds before each send,
-// estimate and Max, and again as the earliest one runs out. There's no UTXO cache here to drop: every
+// from the full tab) a moment later must still leave them out. They go on the engine's just-spent list
+// (noteSpentOutpoints), as K-Desktop's do, which every build and estimate leaves out, each until its
+// own time; it gets the live holds before each send, estimate and Max. Not the engine's reserved list
+// (scheduled KaPosts, none here): a resent .kachat claim's commit asks for held coins too
+// (`includeJustSpent`), so it spends the first send's coins and at most one lands, and the reserved
+// list would drop them all the same (audit 2026-12-13 K2). There's no UTXO cache here to drop: every
 // list is fetched fresh.
 const SPENT_COINS_KEY = netKey("kachat.spentCoins");
 let spentCoins = {};
-let holdTimer = null;
 function pushHolds() {
   const now = Date.now();
   spentCoins = liveHolds(spentCoins, now);
-  setReservedOutpoints(heldKeys(spentCoins, now));
-  clearTimeout(holdTimer);
-  const next = nextHoldExpiry(spentCoins, now);
-  holdTimer = next == null ? null : setTimeout(pushHolds, next - now + 50);
+  // held until its own time: the engine counts JUST_SPENT_HOLD_MS from the `now` it's given, and
+  // never shortens a hold
+  for (const [key, hold] of Object.entries(spentCoins)) noteSpentOutpoints([key], hold.until - JUST_SPENT_HOLD_MS);
 }
 // The coins of a send whose outcome is unknown (K 5d9bb760 UnknownOutcomeCoins): the engine's next
 // automatic pick leads with one of them, so a resend conflicts with the first send and at most one
@@ -2928,9 +2929,10 @@ export function namesNodeMethods() {
     async currentVirtualDaaScore() {
       try { return (await methods.currentDagPoint()).virtualDaaScore; } catch { return null; }
     },
-    async getUtxosWithCovenants(addresses) {
-      // every window's held coins on the engine's reserved list first: the names' funding leaves
-      // them out (engine fundingUtxos), as iOS's unreservedUtxos (KaPay iOS 1652437)
+    async getUtxosWithCovenants(addresses, { includeJustSpent = false } = {}) {
+      // every window's held coins on the engine's just-spent list first, then left out, as iOS's
+      // unreservedUtxos (KaPay iOS 1652437) and K-Desktop's engine; `includeJustSpent`: every coin
+      // the node lists, held ones too (a resent claim's commit, audit 2026-12-13 K2)
       try { await currentHolds(); } catch { /* the engine keeps the list it has */ }
       const list = [...new Set((addresses || []).map(String).filter(Boolean))];
       const out = [];
@@ -2939,7 +2941,7 @@ export function namesNodeMethods() {
         const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses(list.slice(start, start + 50))));
         for (const e of response?.entries || []) out.push(plainUtxo(e));
       }
-      return out;
+      return includeJustSpent ? out : excludeJustSpentUtxos(out);
     },
     utxosForRegistry: (addresses) => methods.getUtxosWithCovenants(addresses),
     /** The node's own fee estimate (GetFeeEstimate; iOS e426432): `{ priority: { feerate,

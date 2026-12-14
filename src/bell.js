@@ -457,7 +457,7 @@ function outputAddressLookup() {
 /** The transactions behind the coins `address` holds now, as the node says, newest first (not block
  *  rewards). */
 async function coinTransactionIds(address) {
-  const coins = await wallet.namesNodeMethods().getUtxosWithCovenants([address]);
+  const coins = await wallet.namesNodeMethods().getUtxosWithCovenants([address], { includeJustSpent: true });
   return [...new Set(coins.filter((c) => !c.isCoinbase)
     .sort((a, b) => (a.blockDaaScore === b.blockDaaScore ? 0 : a.blockDaaScore > b.blockDaaScore ? -1 : 1))
     .map((c) => String(c.outpoint?.transactionId || "").toLowerCase()).filter(Boolean))];
