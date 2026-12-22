@@ -3,8 +3,9 @@
 //   To      "Who are you sending to?": the recipient card - a kaspa: address, or a .kachat
 //           username resolved as you type (K iOS 518fdc8c: the only name service); Paste,
 //           Scan QR and Contacts pills (8118f09). A pay link (share.kdigitalfreedom.app, or kachat.app) fills in the request.
-//   From    "Where are you sending from?": the Chatting Address, or Choose an Address with your
-//           addresses listed on the step. Skipped when the From is fixed (an address's own Send).
+//   From    "Where are you sending from?": the addresses holding Kaspa in one list, ticked one or several
+//           (K iOS 5.6 47463893); two or more are a Multi Send. Skipped when the From is fixed (an
+//           address's own Send).
 //   Amount  the app's own keypad: "To" / "From" chips, KAS or your currency, Max, and the From
 //           address's Available under it. A request's amount is fixed: the request, no keypad.
 //   Review  tap to send (a swipe on iOS): the amount, To, From and Total; only the fee (its Edit
@@ -16,6 +17,10 @@
 // amount when From is fixed). Compound UTXOs - the recipient locked to the address itself, the
 // amount Max - opens on the review.
 
+import { bindActionPanel } from "./action-panel.js";
+import { noteFreshAddress } from "./bell.js";
+import { landOrWait, showStillWaiting } from "./slow-send-watch.js";
+import { showRaiseFee } from "./raise-fee.js";
 import * as wallet from "./wallet.js";
 import * as vault from "./vault.js";
 import { app, esc, render, $, toast, settings, ICONS, formatKas8, unitText } from "./ui.js";
@@ -39,15 +44,20 @@ import {
 const SEAL_FILL = '<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22.2l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2Z" fill="#30d158"/><path d="m8.4 12.3 2.4 2.4 4.8-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const PERSON_CIRCLE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="10" r="3"/><path d="M6.6 18.2c1.3-2 3.2-3 5.4-3s4.1 1 5.4 3"/></svg>';
 import {
-  createStepFlow, showStep, showSwipeUp, showFeeEditor, SWIPE_UP_LABELS, stepNoteHtml, stepChipsHtml, choicePillsHtml,
+  createStepFlow, showStep, showSwipeUp, showFeeEditor, SWIPE_UP_LABELS, stepNoteHtml, stepChipsHtml,
   bindKeypad, applyKeypadKey, keypadAmountEntryHtml, paintKeypadAmountEntry, reviewAmountHtml, reviewRowHtml,
-  reviewCardHtml, mountOwnAddressList,
+  reviewCardHtml, mountMultiPickList, MULTI_PICK_TEXT, loadOwnAddressRows, savedOwnAddresses,
 } from "./send-steps.js";
 
 import { reviewPartyHtml, fillReviewParties } from "./review-party.js";
 import { isQuantumIndex } from "../shared/engine/quantum.js";
 
 const ORDER = ["to", "from", "amount", "review", "fee"];
+// Your Other Addresses' rows: plus.circle, and shield for a quantum-protected one
+const OWN_ICON = {
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l8 3v6c0 5-3.4 8.8-8 10.4-4.6-1.6-8-5.4-8-10.4v-6z"/></svg>',
+};
 /** The From address's coins couldn't be read (iOS, KaPay iOS 0799cec). */
 const COINS_UNREAD = "Couldn't load the coins at this address";
 const QUANTUM_PAYS_ITSELF = "A quantum-protected address can't pay itself: this send puts its key on chain. Pick another one to send from.";
@@ -117,7 +127,11 @@ export function showSend(opts) {
     currency: "usd",
     sourceLabel: null,
     chatting: opts.source?.kind === "spending" ? null : opts.fromAddress,
-    choosingFrom: opts.source?.kind === "spending" || opts.chooseFrom === true,
+    // From as one list (K iOS 5.6 47463893): the ticked addresses, [{ kind, index, address, label, balanceSompi, quantum }];
+    // two or more are a Multi Send
+    picks: opts.source?.kind === "spending" ? [{ kind: "spending", index: opts.source.index, address: opts.fromAddress, label: null, balanceSompi: 0n }] : [],
+    multiAvailable: null,   // what the ticked addresses can spend together
+    multiPlan: null,        // the Review's plan: { key, leaving, feeSompi, change, ... }
     request: null,          // a pay link pasted, scanned or typed (EXT-023)
   };
   // Opened with a payment request link: its address is fixed, so there is no To step.
@@ -126,7 +140,11 @@ export function showSend(opts) {
   const amountField = amountState();
 
   // --- derived --------------------------------------------------------------------------
+  /** Several addresses may be ticked on a plain send; a payment request, one (K allowsSeveral). */
+  const allowsSeveral = () => !opts.compound && !opts.lockedSource && !swapDeposit && !state.request;
+  const isMulti = () => state.picks.length >= 2 && allowsSeveral();
   const spendableSompi = () => {
+    if (isMulti()) return state.multiAvailable;
     if (!state.coins) return null;
     const list = state.selected ? state.coins.filter((c) => state.selected.has(c.key)) : state.coins;
     return list.reduce((sum, c) => sum + c.amount, 0n);
@@ -141,7 +159,7 @@ export function showSend(opts) {
   };
   const inputCount = () => Math.max(1, maxCoins()?.length || 0);
   /** Coins the last send spent are held at the From address (KaPay iOS 0799cec). */
-  const coinsHeld = () => wallet.heldCoinCount(opts.fromAddress) > 0;
+  const coinsHeld = () => (isMulti() ? state.picks.some((pick) => wallet.heldCoinCount(pick.address) > 0) : wallet.heldCoinCount(opts.fromAddress) > 0);
   const tierMultiplier = () => FEE_TIERS.find((t) => t.id === state.tier)?.multiplier || 1;
   /** The least this send pays: K's Normal fee, or - when its change is too small to stand and folds
    *  into the fee - everything not sent (the network's floor fee plus the folded change), whichever
@@ -170,12 +188,12 @@ export function showSend(opts) {
   };
   /** What the review's fee is for: a fee the send itself said it now costs (feeChanged) holds only
    *  while all of this stays as it was. */
-  const reviewKey = () => [opts.fromAddress, state.recipient?.address, state.amountText, totalFeeSompi(), selectionKey(selectedOutpoints())].join("|");
+  const reviewKey = () => [isMulti() ? picksKey() : opts.fromAddress, state.recipient?.address, state.amountText, totalFeeSompi(), selectionKey(selectedOutpoints())].join("|");
   /** The fee a send built at the swipe said it pays, above the review's estimate, for this review. */
   const risenFeeSompi = () => (state.feeRise && state.feeRise.key === reviewKey() ? state.feeRise.sompi : null);
   /** The fee the review shows: a Max's own (the engine raises a fee under the network floor), else
    *  what the send said it now costs, else the estimate at this speed. */
-  const shownFeeSompi = () => (state.maxMode && state.maxPin && !opts.compound ? state.maxPin.feeSompi : risenFeeSompi() ?? totalFeeSompi());
+  const shownFeeSompi = () => (isMulti() ? (multiPlanNow()?.feeSompi ?? null) : state.maxMode && state.maxPin && !opts.compound ? state.maxPin.feeSompi : risenFeeSompi() ?? totalFeeSompi());
   /** The Normal fee for these coins: the network minimum the fee editor holds to. */
   const normalFeeSompi = () => { const least = leastFeeKas(); return least == null ? null : kasNumberToSompi(least); };
   const amountSompi = () => wallet.kasToSompi(state.amountText);
@@ -190,8 +208,12 @@ export function showSend(opts) {
   /** Sending to yourself is allowed (K iOS 289a5fed, owner 2026-12-09; audit 2026-11-27 had refused it
    *  as a fee for nothing), except a quantum-protected address paying itself: the send puts its key on
    *  chain, so what came back would sit on an exposed key. Compound UTXOs has its own To. */
-  const quantumPaysItself = () => !opts.compound && Boolean(state.recipient?.address) && isQuantumSource()
-    && String(opts.fromAddress || "").toLowerCase() === String(state.recipient.address).trim().toLowerCase();
+  const quantumPaysItself = () => {
+    const to = String(state.recipient?.address || "").trim().toLowerCase();
+    if (opts.compound || !to) return false;
+    if (isMulti()) return state.picks.some((pick) => pick.kind === "spending" && isQuantumIndex(pick.index) && pick.address.toLowerCase() === to);
+    return isQuantumSource() && String(opts.fromAddress || "").toLowerCase() === to;
+  };
   const canReview = () => {
     const amount = amountSompi();
     return Boolean(state.recipient) && !state.resolving && amount != null && amount > 0n && !exceedsBalance() && !state.fillingMax && !quantumPaysItself();
@@ -200,7 +222,7 @@ export function showSend(opts) {
   // still being worked out, or a fee that couldn't be, would send something other than the review
   // shows. Fast and Priority are the Normal fee times their multiplier here, with no estimate of
   // their own to wait for.
-  const tooManyPicked = () => (state.maxMode || opts.compound) && (state.selected?.size || 0) > MAX_SEND_INPUT_LIMIT;
+  const tooManyPicked = () => !isMulti() && (state.maxMode || opts.compound) && (state.selected?.size || 0) > MAX_SEND_INPUT_LIMIT;
   const canSend = () => {
     if (state.sending || !state.recipient || state.resolving || state.fillingMax || quantumPaysItself()) return false;
     if (state.estimating || !state.base || state.feeError) return false;
@@ -210,13 +232,15 @@ export function showSend(opts) {
     if (amount == null || amount <= 0n || fee == null || available == null) return false;
     // Coin Control's pick past what one transaction can spend: said under the fee, before the password
     if (tooManyPicked()) return false;
+    // a Multi Send goes out as the plan on the Review says
+    if (isMulti()) return Boolean(multiPlanNow());
     if (state.maxMode || opts.compound) return true;
     return amount + kasNumberToSompi(fee) <= available;
   };
   /** A typed amount the fee at this speed doesn't fit beside (iOS tippedFeeError, KaPay iOS
    *  1652437): said, not just a swipe that stays off. */
   const overBalance = () => {
-    if (state.maxMode || opts.compound || state.estimating || state.feeError) return false;
+    if (isMulti() || state.maxMode || opts.compound || state.estimating || state.feeError) return false;
     const amount = amountSompi();
     const fee = shownFeeSompi();
     const available = spendableSompi();
@@ -224,11 +248,13 @@ export function showSend(opts) {
   };
   const isChattingSource = () => opts.source?.kind !== "spending";
   const isQuantumSource = () => !isChattingSource() && isQuantumIndex(opts.source.index);
-  const sourceTitle = () => (isChattingSource() ? "Chatting Address" : (state.sourceLabel || `Address #${opts.source.index}`));
+  const pickTitle = (pick) => (pick?.kind === "spending" ? (pick.label || `Address #${pick.index}`) : "Chatting Address");
+  const sourceTitle = () => (isMulti() ? `${state.picks.length} Addresses` : isChattingSource() ? "Chatting Address" : (state.sourceLabel || `Address #${opts.source.index}`));
   /** The recipient's name: the domain it resolved from, else its Contacts name. */
   const recipientName = () => {
     if (!state.recipient) return null;
     if (state.recipient.domain) return state.recipient.domain;
+    if (state.ownPick && state.ownPick.address.toLowerCase() === state.recipient.address.toLowerCase()) return state.ownPick.name;
     const saved = entryFor(state.recipient.address);
     if (saved && String(saved.name || "").trim()) return entryName(saved);
     return opts.recipientName && state.recipient.address === opts.recipient ? opts.recipientName : null;
@@ -295,6 +321,7 @@ export function showSend(opts) {
         .then((st) => { state.sourceLabel = wallet.labelFor(st, opts.source.index); paint(); })
         .catch(() => {});
     }
+    if (isMulti()) { await (state.maxMode ? fillMax() : estimate()); paint(); return; }
     if (opts.compound || state.maxMode) await fillMax(); else await estimate();
     paint();
   };
@@ -324,7 +351,48 @@ export function showSend(opts) {
     if (!state.maxMode && !opts.compound) state.estimating = true;
     estimateTimer = setTimeout(() => { if (mine === estimateSeq) estimate().then(paint); }, 400);
   };
+  // --- Multi Send: the engine's plan for the ticked addresses (K iOS 5.6 planMultiSend) ----
+  const picksKey = () => state.picks.map((pick) => pick.address).join(",");
+  /** What it pays beyond the network's least: the speed or the typed fee, less that least. */
+  const multiExtraSompi = () => {
+    const total = totalFeeSompi();
+    const least = normalFeeSompi();
+    return total != null && least != null && total > least ? total - least : 0n;
+  };
+  const multiKey = () => [picksKey(), state.recipient?.address, amountSompi(), multiExtraSompi()].join("|");
+  const multiPlanNow = () => (state.multiPlan && state.multiPlan.key === multiKey() ? state.multiPlan : null);
+  const multiBase = (plan) => {
+    const policy = Number(plan.feeSompi - plan.foldedSompi) / 1e8;
+    // everything not sent is its fee: the least plus the change too small to stand
+    return { policyKas: policy, sdkBaseKas: policy, foldedKas: Number(plan.foldedSompi) / 1e8, coinsLeftBehind: plan.coinsLeftBehind };
+  };
+  /** The plan at the least the network takes (its fee is the Normal one), then at the speed picked. */
+  const estimateMulti = async (mine, current) => {
+    const ask = { picks: state.picks, recipient: state.recipient?.address || opts.fromAddress };
+    const amount = state.maxMode ? null : amountSompi();
+    // nothing typed yet: the Review's step has nothing to price
+    if (!state.maxMode && (amount == null || amount <= 0n)) return;
+    const least = await wallet.planMulti({ ...ask, amountSompi: amount });
+    if (mine !== current()) return;
+    state.base = multiBase(least);
+    const extra = multiExtraSompi();
+    const plan = extra > 0n ? await wallet.planMulti({ ...ask, amountSompi: amount, extraFeeSompi: extra }) : least;
+    if (mine !== current()) return;
+    if (state.maxMode) setAmountKas(wallet.sompiToKasText(plan.amount));
+    state.maxCapped = Boolean(state.maxMode && plan.isCapped);
+    state.multiPlan = { ...plan, key: multiKey(), extraSompi: extra };
+    state.feeError = "";
+    state.estimatedFor = state.recipient?.address || null;
+  };
   const estimate = async () => {
+    if (isMulti() && !state.maxMode) {
+      const mine = ++estimateSeq;
+      state.estimating = true;
+      try { await estimateMulti(mine, () => estimateSeq); } catch (error) {
+        if (mine === estimateSeq) { state.multiPlan = null; state.feeError = friendlySendError(error); }
+      } finally { if (mine === estimateSeq) state.estimating = false; }
+      return;
+    }
     if (state.maxMode || opts.compound) return;
     const mine = ++estimateSeq;
     state.estimating = true;
@@ -367,6 +435,21 @@ export function showSend(opts) {
   const fillMax = async () => {
     // a request's amount is fixed: Max can't replace it (KaPay iOS 2da5f4b); an Any Amount one's isn't
     if (fixedRequest()) return;
+    if (isMulti()) {
+      clearTimeout(estimateTimer);
+      estimateSeq += 1;
+      const mine = ++maxSeq;
+      state.maxMode = true;
+      state.maxPin = null;
+      state.estimating = true;
+      state.fillingMax = true;
+      state.error = "";
+      paint();
+      try { await estimateMulti(mine, () => maxSeq); } catch (error) {
+        if (mine === maxSeq) { state.maxMode = false; state.multiPlan = null; setAmountKas(""); state.error = friendlySendError(error); }
+      } finally { if (mine === maxSeq) { state.estimating = false; state.fillingMax = false; } }
+      return;
+    }
     // what Max can spend: past 80 coins, the largest 80
     const coins = maxCoins();
     if (coins == null) return;
@@ -556,7 +639,7 @@ export function showSend(opts) {
       question: "Who are you sending to?",
       bodyHtml: `
         ${titleLine()}
-        ${recipientCardHtml({ input: state.recipientInput, status: recipientStatus() })}
+        ${recipientCardHtml({ input: state.recipientInput, status: recipientStatus(), ownAddresses: offersOwn() })}
         <div id="send-request">${requestHtml()}</div>`,
       onCancel: () => opts.onClose?.(),
       canContinue: () => Boolean(state.recipient) && !state.resolving,
@@ -594,12 +677,67 @@ export function showSend(opts) {
       setRecipientText(String(code).trim().split("?")[0]);
     };
     bindAddressBookButton(step.body, (address) => setRecipientText(address));
-    bindRecipientExtras();
+    bindOwnAddresses(step.body);
     // The cursor in the field on arrival (iOS focusOnAppear), after what's already there.
     input.focus();
     try { input.setSelectionRange(input.value.length, input.value.length); } catch { /* fine */ }
   };
-  const bindRecipientExtras = () => {
+  // Your Other Addresses (K iOS 5.6 47463893, owner 2026-12-17; K-Desktop sendKaspaOwnChoices): the ones holding Kaspa,
+  // the most first, then Fresh Address. Never the one it's sent from when that's fixed; the Chatting Address only then,
+  // being what a send leaves from otherwise.
+  let ownEntries = null;
+  let findingOwn = false;
+  const offersOwn = () => !opts.compound && !state.request;
+  const ownChoices = () => {
+    const fixedFrom = opts.lockedSource ? String(opts.fromAddress || "").toLowerCase() : null;
+    const held = (sompi) => `${trimmedKas(sompi)} ${KAS_UNIT}`;
+    const funded = (sompi) => sompi != null && BigInt(sompi) > 0n;
+    const items = [];
+    if (fixedFrom && ownEntries?.main && ownEntries.main.toLowerCase() !== fixedFrom && funded(ownEntries.mainBalance)) {
+      items.push({ title: "Chatting Address", hint: held(ownEntries.mainBalance), icon: OWN_ICON.plus, action: () => pickOwn(ownEntries.main, "Chatting Address") });
+    }
+    const spending = (ownEntries?.rows || []).filter((r) => funded(r.balanceSompi) && r.address.toLowerCase() !== fixedFrom)
+      .sort((a, b) => (BigInt(b.balanceSompi) > BigInt(a.balanceSompi) ? 1 : BigInt(b.balanceSompi) < BigInt(a.balanceSompi) ? -1 : 0));
+    for (const r of spending) {
+      const label = r.label || `Address #${r.index}`;
+      items.push({ title: label, hint: `${held(r.balanceSompi)}${r.quantum ? ` · ${r.spent ? "Not Quantum Protected" : "Quantum Protected"}` : ""}`, icon: r.quantum ? OWN_ICON.shield : OWN_ICON.plus, action: () => pickOwn(r.address, label) });
+    }
+    items.push({ title: "Fresh Address", hint: "Quantum Protected", startsGroup: items.length > 0, icon: OWN_ICON.plus, action: pickFresh });
+    return items;
+  };
+  const pickOwn = (address, name) => {
+    if (!here() || flow.current !== "to") return;
+    state.ownPick = { address, name };
+    setRecipientText(address);
+  };
+  /** Reserved once and given again until a send uses it, so picking it and leaving uses nothing up. */
+  const pickFresh = async () => {
+    if (findingOwn) return;
+    findingOwn = true;
+    const pill = () => handle?.el?.querySelector("#own-addresses");
+    pill()?.classList.add("busy");
+    const typed = state.recipientInput;
+    let fresh = null;
+    try { fresh = await wallet.freshSelfSendAddress(); } catch { fresh = null; }
+    findingOwn = false;
+    pill()?.classList.remove("busy");
+    if (fresh?.reserved) loadChatting().then((main) => noteFreshAddress(main, fresh.address));
+    // something else typed, or the step left, meanwhile
+    if (!here() || flow.current !== "to" || state.recipientInput !== typed) return;
+    if (!fresh) {
+      const problem = handle.el.querySelector("#own-problem");
+      if (problem) { problem.textContent = "Couldn't reach the network. Try again in a moment."; problem.hidden = false; }
+      return;
+    }
+    pickOwn(fresh.address, "Fresh Address");
+  };
+  const bindOwnAddresses = (root) => {
+    const pill = root.querySelector("#own-addresses");
+    if (!pill) return;
+    bindActionPanel(pill, { label: "Your Other Addresses", below: "auto", items: ownChoices });
+    // the saved balances at once, the nodes' when they're in
+    savedOwnAddresses().then((saved) => { ownEntries ??= saved; }).catch(() => {});
+    loadOwnAddressRows().then((loaded) => { ownEntries = loaded; }).catch(() => {});
   };
   const paintRecipient = () => {
     const status = handle.el.querySelector("#recipient-status");
@@ -607,90 +745,80 @@ export function showSend(opts) {
     status.innerHTML = unitText(recipientStatusHtml({ input: state.recipientInput, status: recipientStatus() }));
     const request = handle.el.querySelector("#send-request");
     if (request) request.innerHTML = unitText(requestHtml());
-    bindRecipientExtras();
+    const own = handle.el.querySelector("#own-addresses");
+    if (own) own.hidden = !offersOwn();
     handle.refresh();
   };
 
-  // --- Step 2, From: the Chatting Address, or your addresses listed right on the step --------
+  // --- Step 2, From: the addresses holding Kaspa, one list (K iOS 5.6 47463893: "no pills") ----
   let fromList = null;
   const drawFrom = (direction) => {
     const back = backFrom("from");
+    const several = allowsSeveral();
     const step = showStep({
       screen: "send-from",
       title: screenTitle(),
       question: "Where are you sending from?",
       className: "ss-from-step",
-      bodyHtml: `${titleLine()}<div class="ss-review-stack" id="from-choice"></div><div id="from-list"></div>`,
+      bodyHtml: `${titleLine()}${stepNoteHtml(several ? MULTI_PICK_TEXT.several : MULTI_PICK_TEXT.single)}
+        <div id="from-list"></div><p class="ss-note error" id="from-problem" hidden>${esc(QUANTUM_PAYS_ITSELF)}</p>`,
       onBack: back ? () => go(back) : null,
       onCancel: () => opts.onClose?.(),
-      canContinue: () => !(state.choosingFrom && isChattingSource()) && !quantumPaysItself(),
+      canContinue: () => state.picks.length > 0 && !quantumPaysItself(),
       onContinue: () => go("amount"),
       direction,
     });
     handle = step;
-    fromList = null;
+    const to = String(state.recipient?.address || "").trim().toLowerCase();
+    // one picked for a request: the Chatting Address to start with
+    if (!several && state.picks.length !== 1) state.picks = opts.fromAddress && !opts.chooseFrom ? [{ kind: isChattingSource() ? "main" : "spending", index: isChattingSource() ? null : opts.source.index, address: opts.fromAddress, label: state.sourceLabel, balanceSompi: 0n }] : [];
+    fromList = mountMultiPickList(step.body.querySelector("#from-list"), {
+      single: !several,
+      picks: state.picks,
+      // a quantum-protected address can't pay itself; Fund This Address leaves the one it funds out
+      exclude: [/^kaspa(test)?:p/.test(to) ? to : null, opts.chooseFrom ? to : null],
+      onChange: (picks) => { if (!state.sending) applyPicks(picks); },
+    });
     paintFromChoice();
-    if (state.choosingFrom) showAddressList();
   };
   const paintFromChoice = () => {
-    const host = handle.el.querySelector("#from-choice");
-    if (!host) return;
-    const available = spendableSompi();
-    host.innerHTML = unitText(`
-      ${choicePillsHtml([
-        { id: "from-chatting", title: "Chatting Address", on: !state.choosingFrom },
-        { id: "from-choose", title: "Choose an Address", on: state.choosingFrom },
-      ])}
-      ${state.choosingFrom ? stepNoteHtml("Pick which of your addresses the Kaspa leaves from.") : `
-        <div class="sk-card sk-from">
-          <div class="sk-from-row">
-            <span class="tx-meta"><span class="strong small">Chatting Address</span><span class="mono tiny muted">${esc(state.chatting ? short(state.chatting) : "")}</span></span>
-            ${available != null && isChattingSource() ? `<span class="small strong">${esc(`${trimmedKas(available)} ${KAS_UNIT}`)}</span>`
-              : state.coinsUnread && isChattingSource() ? `<span class="small muted">${esc(COINS_UNREAD)}</span>` : '<span class="spinner small-spin"></span>'}
-          </div>
-        </div>`}
-      ${quantumPaysItself() && !(state.choosingFrom && isChattingSource()) ? `<p class="ss-note error">${esc(QUANTUM_PAYS_ITSELF)}</p>` : ""}`);
-    host.querySelector("#from-chatting").onclick = () => {
-      state.choosingFrom = false;
-      hideAddressList();
-      switchToChatting();
-      paintFromChoice();
-    };
-    host.querySelector("#from-choose").onclick = () => {
-      if (state.choosingFrom) return;
-      state.choosingFrom = true;
-      paintFromChoice();
-      showAddressList();
-    };
-    handle.refresh();
+    const problem = handle?.el?.querySelector("#from-problem");
+    if (problem) problem.hidden = !quantumPaysItself();
+    handle?.refresh();
   };
-  const showAddressList = () => {
-    const list = handle.el.querySelector("#from-list");
-    if (!list) return;
-    list.hidden = false;
-    fromList = mountOwnAddressList(list, {
-      selectedAddress: isChattingSource() ? null : opts.fromAddress,
-      onPick: (picked) => {
-        if (picked.kind === "spending") {
-          switchSource(picked);
-          fromList?.setSelected(picked.address);
-        } else {
-          // the chatting address picked from the list: back on its own pill
-          state.choosingFrom = false;
-          hideAddressList();
-          switchToChatting(picked.address);
-        }
-        paintFromChoice();
-      },
-    });
-  };
-  const hideAddressList = () => {
-    const list = handle?.el?.querySelector("#from-list");
-    if (list) { list.hidden = true; list.innerHTML = ""; }
-    fromList = null;
+  /** The ticks changed: one is an ordinary send from it; two or more a Multi Send; none, nothing to continue with. */
+  const applyPicks = (picks) => {
+    const wasMulti = isMulti();
+    const before = picksKey();
+    state.picks = picks;
+    if (picks.length === 1) {
+      const pick = picks[0];
+      const same = !wasMulti && String(opts.fromAddress || "").toLowerCase() === pick.address.toLowerCase();
+      if (!same) {
+        opts.source = pick.kind === "spending" ? { kind: "spending", index: pick.index } : { kind: "main" };
+        opts.fromAddress = pick.address;
+        state.sourceLabel = pick.kind === "spending" ? pick.label : null;
+        if (pick.kind === "main") state.chatting = pick.address;
+        resetForSource();
+      }
+    } else if (picks.length >= 2 && before !== picksKey()) {
+      const maxed = state.maxMode;
+      dropEstimates();
+      // what the list says they hold, until the node's answer for what they can spend
+      state.multiAvailable = picks.reduce((all, pick) => all + pick.balanceSompi, 0n);
+      const key = picksKey();
+      wallet.multiSendBalance(picks).then((sompi) => {
+        if (picksKey() !== key) return;
+        state.multiAvailable = sompi;
+        paint();
+      }).catch(() => {});
+      if (maxed) setAmountKas("");
+      scheduleEstimate();
+    }
+    paintFromChoice();
   };
   /** Fee estimate, Max and coin control follow the new address (coin control resets). */
-  const resetForSource = () => {
+  const dropEstimates = () => {
     // a Max still being worked out for the previous From counts for nothing
     maxSeq += 1;
     // the last address's fee estimate, waiting or on its way, is not this one's
@@ -708,29 +836,15 @@ export function showSend(opts) {
     state.maxMode = false;
     state.maxPin = null;
     state.base = null;
+    state.multiPlan = null;
     state.feeError = "";
     state.error = "";
+  };
+  const resetForSource = () => {
+    dropEstimates();
     paint();
     load();
   };
-  const switchSource = (row) => {
-    if (opts.source?.kind === "spending" && row.index === opts.source.index) return;
-    opts.source = { kind: "spending", index: row.index };
-    opts.fromAddress = row.address;
-    state.sourceLabel = row.label;
-    resetForSource();
-  };
-  const switchToChatting = async (known = null) => {
-    if (isChattingSource()) return;
-    const address = known || (await loadChatting());
-    if (!address) return;
-    state.chatting = address;
-    opts.source = { kind: "main" };
-    opts.fromAddress = address;
-    state.sourceLabel = null;
-    resetForSource();
-  };
-
   // --- Step 3, the amount on the keypad (iOS KaspaKeypadAmountEntry) ----------------------
   const chipsHtml = () => {
     const name = recipientName();
@@ -744,7 +858,7 @@ export function showSend(opts) {
     if (quantumPaysItself()) return QUANTUM_PAYS_ITSELF;
     if (state.coinsUnread) return COINS_UNREAD;
     if (state.error) return state.error;
-    if (exceedsBalance()) return coinsHeld() ? wallet.HELD_COINS_MESSAGE : "This is more than the address you're sending from holds.";
+    if (exceedsBalance()) return coinsHeld() ? wallet.HELD_COINS_MESSAGE : isMulti() ? "This is more than the addresses you picked hold." : "This is more than the address you're sending from holds.";
     if (state.maxMode && state.maxCapped) return MAX_CAPPED_NOTE;
     const available = spendableSompi();
     return available != null ? `Available: ${trimmedKas(available)} ${KAS_UNIT}` : "";
@@ -757,7 +871,7 @@ export function showSend(opts) {
     switchText: amountField.fiat ? KAS_UNIT : state.currency.toUpperCase(),
     canSwitch: price() > 0,
     showsMax: true,
-    maxEnabled: Boolean(state.recipient) && state.coins != null,
+    maxEnabled: Boolean(state.recipient) && (isMulti() ? state.multiAvailable != null : state.coins != null),
     estimatingMax: state.fillingMax,
     footnote: amountFootnote(),
     footnoteError: state.coinsUnread || Boolean(state.error) || exceedsBalance() || quantumPaysItself(),
@@ -829,6 +943,17 @@ export function showSend(opts) {
     const sompi = amountSompi();
     return sompi != null && state.price?.price ? wallet.formatFiat(sompi, state.price) : "";
   };
+  /** A Multi Send's From (K iOS 5.6): every address with what leaves it (they add up to Total), and where the rest goes. */
+  const multiFromHtml = () => {
+    const plan = multiPlanNow();
+    if (!plan) return reviewRowHtml("From", esc(sourceTitle()));
+    const name = (address) => pickTitle(state.picks.find((pick) => pick.address === address));
+    const rest = plan.change <= 0n ? "" : plan.changeGoesToFresh ? "What's left goes to a fresh quantum-protected address of yours."
+      : `What's left (${trimmedKas(plan.change)} ${KAS_UNIT}) goes back to ${name(plan.changeOwner)}.`;
+    return `<div class="ss-review-row ss-multi-row"><span class="ss-review-label">From</span>
+      <span class="ss-multi-from">${plan.leaving.map((leave) => `<span class="ss-multi-from-row"><span><strong>${esc(name(leave.address))}</strong><span class="mono tiny muted">${esc(short(leave.address))}</span></span><span class="ss-multi-from-amount">${esc(`${trimmedKas(leave.sompi)} ${KAS_UNIT}`)}</span></span>`).join("")}</span>
+      ${rest ? `<span class="muted tiny">${esc(rest)}</span>` : ""}</div>`;
+  };
   const reviewHtml = () => {
     const sompi = amountSompi();
     const fee = shownFeeSompi();
@@ -842,7 +967,7 @@ export function showSend(opts) {
         opts.compound
           ? reviewRowHtml("To", isQuantumSource() ? "A new quantum-protected address of this account" : "This address (consolidating)")
           : reviewPartyHtml({ label: "To", name: recipientName(), address: state.recipient?.address || "" }),
-        reviewPartyHtml({ label: "From", fallbackName: sourceTitle(), address: opts.fromAddress }),
+        isMulti() ? multiFromHtml() : reviewPartyHtml({ label: "From", fallbackName: sourceTitle(), address: opts.fromAddress }),
         reviewRowHtml("Total", total),
       ])}
       ${requestHtml()}
@@ -851,7 +976,7 @@ export function showSend(opts) {
         custom: state.customFeeKas != null,
         estimating: state.estimating,
         feeText: feeText(),
-        showsCoinControl: !isQuantumSource(),
+        showsCoinControl: !isQuantumSource() && !isMulti(),
         coinSummary: coinSummary(state.selected),
         editPill: true,
       })}
@@ -878,7 +1003,8 @@ export function showSend(opts) {
   const drawReview = (direction) => {
     // the recipient changed after the amount was typed: its own output script is priced again,
     // rather than the swipe being refused once for a fee the Review could have shown
-    if (!state.maxMode && !opts.compound && state.base && state.estimatedFor !== (state.recipient?.address || null)) scheduleEstimate();
+    if (isMulti() && !state.maxMode && !multiPlanNow()) scheduleEstimate();
+    else if (!state.maxMode && !opts.compound && state.base && state.estimatedFor !== (state.recipient?.address || null)) scheduleEstimate();
     const back = backFrom("review");
     const swipe = showSwipeUp({
       screen: "send-review",
@@ -890,7 +1016,7 @@ export function showSend(opts) {
       bodyHtml: reviewHtml(),
       enabled: canSend(),
       direction,
-      getPreview: () => ({ amountSompi: amountSompi(), recipient: opts.compound ? null : (state.recipient?.domain || state.recipient?.address || null) }),
+      getPreview: () => ({ amountSompi: amountSompi(), recipient: opts.compound ? null : (recipientName() || state.recipient?.address || null) }),
       getFailureMessage: () => state.error,
       onAction: doSend,
       onDone: () => opts.onClose?.(),
@@ -913,6 +1039,7 @@ export function showSend(opts) {
         state.tier = button.dataset.tier;
         state.customFeeKas = null;
         if (state.maxMode || opts.compound) await fillMax();
+        else if (isMulti()) { state.estimating = true; paint(); await estimate(); }
         paint();
       };
     }
@@ -960,6 +1087,7 @@ export function showSend(opts) {
         state.customFeeKas = Number(sompi) / 1e8;
         go("review");
         if (state.maxMode || opts.compound) { await fillMax(); paint(); }
+        else if (isMulti()) { state.estimating = true; paint(); await estimate(); paint(); }
       },
     });
   };
@@ -979,6 +1107,10 @@ export function showSend(opts) {
     // the From address on the review: a key of any other address (another window switched
     // accounts meanwhile) is refused before anything is built
     const fromAddress = opts.fromAddress;
+    const multi = isMulti() ? multiPlanNow() : null;
+    const slowSources = multi
+      ? Object.fromEntries(state.picks.map((pick) => [pick.address, pick.kind === "spending" ? pick.index : null]))
+      : { [fromAddress]: opts.source?.kind === "spending" ? opts.source.index : null };
     try {
       // a last word from the screen that opened this send (a Swap deposit another window may have
       // paid meanwhile, audit 2026-12-05 S2): its reason refuses the send, nothing built
@@ -991,6 +1123,13 @@ export function showSend(opts) {
         const picked = selectedOutpoints();
         const chunk = !picked && state.coins ? oneTransactionChunk(state.coins) : null;
         result = await wallet.compound(opts.source, fee.toFixed(8), { fromAddress, outpoints: picked || (chunk ? chunk.map((c) => c.key) : null) });
+      } else if (multi) {
+        // several addresses, one transaction (K iOS 5.6): built again from the coins of now, refused when it would pay
+        // more than the Review or spend from other addresses
+        result = await wallet.sendMulti({
+          picks: state.picks, recipient: state.recipient.address, amountSompi: multi.amount, extraFeeSompi: multi.extraSompi,
+          expectedFeeSompi: multi.feeSompi, expectedFrom: new Set(multi.leaving.map((leave) => leave.address)),
+        });
       } else if (state.maxMode) {
         const pin = state.maxPin;
         if (!maxPinCurrent(pin, { sourceAddress: fromAddress, totalFeeSompi: totalFeeSompi(), selection: selectedOutpoints() }) || pin.amountSompi !== amountSompi()) {
@@ -1019,12 +1158,28 @@ export function showSend(opts) {
       const txid = (result?.txids || [])[result?.txids?.length - 1] || "";
       // the payment is out: whatever the caller does next can't turn it into "Failed"
       try { opts.onSent?.({ txid }); } catch (error) { logWarn("[KaPay] after a send:", error); }
-      swipe?.setSent({
+      if (!opts.compound) wallet.noteSelfSendUsed(state.recipient.address).catch(() => {});
+      const sent = {
         txid,
         amountSompi: result?.amountSompi ?? result?.result?.summary?.amountSompi ?? amountSompi(),
-        recipient: opts.compound ? null : (state.recipient.domain || state.recipient.address),
+        // the name it went to when it has one, as the Review said (K Sent: recipientName ?? address)
+        recipient: opts.compound ? null : (recipientName() || state.recipient.address),
         explorerUrl: txid ? wallet.explorerTxUrl(txid) : null,
-      });
+      };
+      // on Sending until it's in a block, ten seconds at most, then Still Waiting with Raise the Fee (K iOS
+      // 5.6 SlowSends). A Compound moves nothing out, so it isn't watched.
+      let waiting = null;
+      if (txid && !opts.compound) {
+        try {
+          waiting = await landOrWait({ txid, recipient: state.recipient.address, sources: slowSources, keepsAmount: swapDeposit });
+        } catch { waiting = null; }
+      }
+      if (waiting && swipe) {
+        showStillWaiting(swipe, {
+          item: waiting, txid, sent, onLeave: () => opts.onClose?.(),
+          onRaise: () => showRaiseFee({ id: waiting.id, onClose: () => opts.onClose?.() }),
+        });
+      } else swipe?.setSent(sent);
       swipe?.setBusy(false);
     } catch (error) {
       state.sending = false;
@@ -1051,8 +1206,14 @@ export function showSend(opts) {
    *  (amount, recipient, speed, coins) drops it. */
   const feeChanged = (error, swipe) => {
     state.error = error.message;
-    state.feeRise = { sompi: error.feeSompi, key: reviewKey() };
     swipe?.returnToForm();
+    if (isMulti()) {
+      // who pays may have changed as well: the plan is worked out again
+      state.multiPlan = null;
+      (state.maxMode ? fillMax() : estimate()).then(() => { state.error = error.message; paint(); });
+      return;
+    }
+    state.feeRise = { sompi: error.feeSompi, key: reviewKey() };
     if (handle?.swipe === swipe) paintReview({ force: true });
   };
 

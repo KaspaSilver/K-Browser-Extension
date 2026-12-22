@@ -21,6 +21,8 @@ import { showDomains } from "./domains.js";
 import { showKachatMarket } from "./market.js";
 import { watchRegistrations, scheduleLapse, showLiveNameDetail, hub as liveHub } from "./kachat-live.js";
 import * as bell from "./bell.js";
+import { watchSlowSendsOf, SLOW_SEND_TARGET } from "./slow-send-watch.js";
+import { showRaiseFee } from "./raise-fee.js";
 import * as addressBook from "./address-book.js";
 import { installGroupedAmountInputs } from "./grouped-amount.js";
 import { cachedOwnedCount } from "./kachat-owned-cache.js";
@@ -195,6 +197,7 @@ async function leaveAccount() {
   scheduleLapse("count", []);
   liveHub.forgetAccount();
   bell.useAccount(null);
+  watchSlowSendsOf(null);
   addressBook.useWallet(null);
   forgetKachatSigner();
   // the fresh slots this window's screens held for it (K iOS e0ecf6ec), and its fund flow
@@ -270,6 +273,8 @@ async function showHome() {
   if (loggedOut) { dock.enableDock(false); return showWelcome(); }
   // The bell keeps a feed per account (its chatting address) and network.
   bell.useAccount(cached?.main || null);
+  // payments still waiting for a block (K iOS 5.6 SlowSends)
+  watchSlowSendsOf(cached?.main || null);
   // another account's expired names aren't this one's
   if (expiredNames.main !== (cached?.main || null)) noteExpiredNames(null, 0);
   // One list of contacts per wallet (iOS 00767a4).
@@ -619,6 +624,8 @@ function openBell() {
       const main = s?.addresses?.main;
       // "Received X kUSDT" opens Manage kUSDT (K-Desktop)
       if (address === "kusdt") { openManageKusdt({ onBack: back }); return; }
+      // a payment still waiting opens Raise the Fee (K iOS 5.6)
+      if (address?.startsWith(SLOW_SEND_TARGET)) { showRaiseFee({ id: address.slice(SLOW_SEND_TARGET.length), onClose: back }); return; }
       if (!address) { dock.selectTab("profile"); return; }
       if (main && address === main.toLowerCase()) {
         showManageAddress({ address: main, onBack: back, onChangeIdentity: s.account.imported ? () => { homeState = null; showHome(); } : null });
@@ -669,6 +676,7 @@ async function refreshHome() {
       if (stale() || derived.accountId !== s.account.id) return;
       s.addresses = derived;
       bell.useAccount(s.addresses.main);
+      watchSlowSendsOf(s.addresses.main);
       addressBook.useWallet(s.addresses.main);
       if (kachatLive && !s.kachatCount) s.kachatCount = cachedOwnedCount(s.addresses.main) ?? 0;
       // the backup banner, Complete Your Backup and the delete warning at once, offline too - not

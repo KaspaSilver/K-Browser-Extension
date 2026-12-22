@@ -156,7 +156,7 @@ await check("W1, W2, W4, W5: kUSDT's Swap Sending line, a payout given back, Tre
   assert.equal(isTrestlySiteForNetwork("https://testnet.trestly.io", true), true);
   assert.ok(TRESTLY_ANY_NETWORK_METHODS.includes("kaspa_getNetwork") && !TRESTLY_ANY_NETWORK_METHODS.includes("kusdt_swap"));
   assert.match(read("src/kusdt-screens.js"), /chooseFrom: f\.spendingIndex == null,/);
-  assert.match(read("src/send.js"), /choosingFrom: opts\.source\?\.kind === "spending" \|\| opts\.chooseFrom === true,/);
+  assert.match(read("src/send.js"), /opts\.chooseFrom \? to : null\]/, "the address being funded isn't in From's list");
 });
 
 await check("money: folded change counted once; the scan's hidden list fresh; Generate's recycle in one write", () => {

@@ -54,7 +54,7 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
   if (accountId) {
     // portfolios, portfolioFees, portfolioTxidNotes: what Portfolio kept, until it left the extension
     // (owner, 2026-12-13); a deleted account's copies still go with it
-    for (const base of ["spending", "addresses", "balances", "portfolios", "portfolioFees", "portfolioTxidNotes", "pendingDiscovery"]) {
+    for (const base of ["spending", "addresses", "balances", "portfolios", "portfolioFees", "portfolioTxidNotes", "pendingDiscovery", "selfSendFresh"]) {
       local.push(`kachat.${base}.${accountId}`, `kachat.${base}.${accountId}.testnet`);
     }
   }
@@ -81,6 +81,7 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
       `kachat-swap-agreements-v2:${key}`,        // swaps.js: ChangeNOW's and Trestly's terms, asked again for a new account (audit 2026-12-13 L8)
       `kachat-names-notifier-v1:${each}`,        // kachat-notifier.js, the wallet address as given
       `kachat-names-notifier-v1:${key}`,
+      `kachat-slow-sends-v1-${key}`,             // slow-sends.js, payments still waiting for a block
       `kachat-held-payments-v1:${key}`,          // shared/engine/sync.js
       `kachat_market_addresses.${key}`,          // shared/engine/kachat-names/actions.js
     );

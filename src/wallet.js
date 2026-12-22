@@ -26,7 +26,9 @@ import {
 } from "../shared/engine/quantum.js";
 import { createRpc, probeRpc, disconnectRpc, getNodeRegistrySnapshot, forgetEndpoint, markBadNode, knownPublicNodes } from "../shared/engine/rpc.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, noteSpentOutpoints, JUST_SPENT_HOLD_MS, markUnknownOutcome, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, noteSpentOutpoints, releaseSpentOutpoints, planMultiSend, multiSendLeaving, buildMultiSendTx, checkFeeAgainstReview, sendFeeChangedError, JUST_SPENT_HOLD_MS, markUnknownOutcome, submittedTransactionSnapshot, noteSubmittedTransaction, isTransactionKnown, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
+import { slowSendOutputAddress, slowSendFailure, buildRaisedSlowSend } from "../shared/engine/slow-sends.js";
+import { isRpcConnectionError } from "../shared/engine/rpc.js";
 import { checkedUtxoAnswer } from "../shared/engine/amounts.js";
 import { calculateMass, calculateFee, fetchQuotedFeeRateSompiPerGram } from "../shared/ui/kspt.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage, ownsAnyName } from "./names.js";
@@ -44,7 +46,7 @@ import { shownAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import {
   HELD_COINS_MESSAGE, liveHolds, mergeHolds, holdSpentCoins, heldKeys, heldCountAt, nextHoldExpiry, withoutHeldCoins,
   heldCoinsError, maxCoinKeys, watchedSend, recordBuiltInputs, transactionInputKeys, submittingAsLost, liveUnknownCoins,
-  noteUnknownCoins, SPENT_COIN_HOLD_MS, sendSpentNothing,
+  noteUnknownCoins, SPENT_COIN_HOLD_MS, sendSpentNothing, asConnectionLoss,
 } from "./send-coins.js";
 import { logInfo, logWarn } from "./log.js";
 import { plainUtxo } from "./utxo-shape.js";
@@ -1186,6 +1188,228 @@ export async function compound(source, totalFeeKas = null, { fromAddress = null,
   });
 }
 
+// --- Multi Send (K iOS 5.6 01fb2214, 47463893 ChatService+MultiSend; K-Desktop engine/index.js sendMulti): Kaspa from
+// several of your own addresses to one place, in one transaction. The plan is the engine's (planMultiSend).
+// `picks`: [{ kind: "main" | "spending", index, address }], as the From list ticks them.
+
+const pickSource = (pick) => (pick.kind === "spending" ? { kind: "spending", index: pick.index } : { kind: "main" });
+/** What the picked addresses can spend now: each one's coins, held and covenant-bound ones left out. */
+async function multiSendSources(picks) {
+  if (!picks?.length || picks.some((pick) => !pick?.address)) throw new Error("Could not derive this spending address");
+  const holds = await currentHolds();
+  const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses(picks.map((pick) => pick.address))));
+  const usable = excludeCovenantUtxos(withoutSpentEntries(sanitizeUtxoEntries(response?.entries), holds));
+  const addressOf = (entry) => String(entry?.address?.toString?.() ?? entry?.address ?? entry?.entry?.address ?? "");
+  return picks.map((pick) => ({
+    address: pick.address, isChatting: pick.kind !== "spending", isQuantum: pick.kind === "spending" && isQuantumIndex(pick.index),
+    entries: usable.filter((entry) => addressOf(entry) === pick.address),
+  }));
+}
+/** An address shaped as the fresh quantum slot the change may go to, for pricing before one is claimed. */
+async function pricingQuantumAddress() {
+  return (await spendingAddressRange(QUANTUM_INDEX_BASE, 1))[QUANTUM_INDEX_BASE] || null;
+}
+
+/** What the picked addresses can spend now, together (sompi). */
+export async function multiSendBalance(picks) {
+  return (await multiSendSources(picks)).flatMap((s) => s.entries).reduce((all, entry) => all + BigInt(entry.amount ?? 0), 0n);
+}
+
+/** The plan for the Review (`amountSompi` null is Max): what leaves each address (`leaving`), the fee, where the rest
+ *  goes. Only as many of the picked addresses as the amount needs. */
+export async function planMulti({ picks, recipient, amountSompi = null, extraFeeSompi = 0n }) {
+  const plan = planMultiSend({
+    kaspa: await kaspa(), sources: await multiSendSources(picks), amountSompi, recipientAddress: recipient, extraFeeSompi,
+    freshChangeAddress: (await pricingQuantumAddress()) || recipient,
+  });
+  return { ...plan, leaving: multiSendLeaving(plan) };
+}
+
+/**
+ * Sends it: the plan built again from the coins of this moment, refused (SEND_FEE_CHANGED) when it would pay more than
+ * the Review said (`expectedFeeSompi`) or spend from other addresses (`expectedFrom`, a Set). The change goes back to the
+ * last address spent from; a quantum one's to a fresh quantum slot, which takes its place. Never anything back onto a
+ * quantum key this send puts on chain.
+ */
+export async function sendMulti({ picks, recipient, amountSompi, extraFeeSompi = 0n, expectedFeeSompi = null, expectedFrom = null }) {
+  const amount = BigInt(amountSompi);
+  if (amount <= 0n) throw new Error("Amount must be greater than 0.");
+  const k = await kaspa();
+  // every key from one account, each checked against the address the list showed
+  const wallets = [];
+  for (const pick of picks) wallets.push({ pick, from: await sourceWallet(pickSource(pick), { address: pick.address, accountId: wallets[0]?.from.accountId ?? null }) });
+  const { accountId } = wallets[0].from;
+  const walletAt = (address) => wallets.find((w) => w.pick.address === address);
+  const pricing = (await pricingQuantumAddress()) || recipient;
+  const primaryBefore = (await spendingState(accountId)).activeIndex;
+  let plan = null;
+  let used = [];
+  let fresh = null;
+  const holdSpent = async (keys) => {
+    const spent = new Set((keys || []).map((key) => String(key).toLowerCase()));
+    for (const address of used) await holdCoins(plan.coins.filter((c) => c.address === address).map((c) => outpointKeysFrom([c.entry])[0]).filter((key) => key && spent.has(key.toLowerCase())), address);
+  };
+  const sending = watchedSend({
+    kaspa: k, withRpc, onSpent: holdSpent, onUnknown: rememberUnknownCoins, holding: () => picks.some((pick) => heldCoinCount(pick.address) > 0),
+    unit: KAS_UNIT, orphanPool: false,
+    start: async (engine) => {
+      plan = planMultiSend({ kaspa: engine.kaspa, sources: await multiSendSources(picks), amountSompi: amount, recipientAddress: recipient, extraFeeSompi, freshChangeAddress: pricing });
+      used = [...new Set(plan.coins.map((coin) => coin.address))];
+      // the Review lists who pays: other addresses than those, and it's shown again first (K audit 2026-12-17 M3)
+      if (expectedFrom && (expectedFrom.size !== used.length || used.some((a) => !expectedFrom.has(a)))) throw sendFeeChangedError(plan.feeSompi);
+      checkFeeAgainstReview(plan.feeSompi, expectedFeeSompi);
+      const to = String(recipient).toLowerCase();
+      if (used.some((address) => walletAt(address).from.quantum && address.toLowerCase() === to)) {
+        throw new Error("A quantum-protected address can't pay itself: this send puts its key on chain. Pick another one to send from.");
+      }
+      let changeAddress = plan.change > 0n ? plan.changeOwner : null;
+      if (plan.changeGoesToFresh) {
+        try { fresh = await claimFreshQuantumSlot(await accountSecretsById(accountId)); } catch { fresh = null; }
+        if (!fresh?.address) throw new Error(QUANTUM_CHANGE_UNAVAILABLE);
+        changeAddress = fresh.address;
+      }
+      const signers = Object.fromEntries(used.map((address) => { const { from } = walletAt(address); return [address, { privateKey: from.privateKeyHex, redeemScript: from.redeemScript || null }]; }));
+      const tx = buildMultiSendTx(engine.kaspa, plan, { recipientAddress: recipient, changeAddress, signers });
+      noteSubmittedTransaction(tx);
+      const txid = await submitConfirmingAcceptance({
+        withRpc: engine.withRpc, submit: (node, { allowOrphan = false } = {}) => node.submitTransaction({ transaction: tx, allowOrphan }),
+        txid: tx.id, spends: plan.spentOutpoints, label: "Multi send broadcast", log: logInfo, escalateOrphan: false,
+        marksUnknownOutcome: !used.some((address) => address.toLowerCase() === to),
+      });
+      return { txids: [txid], amountSompi: plan.amount, feeSompi: plan.feeSompi, used };
+    },
+  }).then((result) => result, async (error) => { await releaseIfNotSubmitted(accountId, fresh, error); throw error; });
+  return afterSend(sending, async (unknown) => {
+    for (const address of used) { const { pick, from } = walletAt(address); await noteSpend(pickSource(pick), from); }
+    if (fresh) await markAddressUsed(fresh.address);
+    // "Not confirmed": nothing is replaced on an outcome nobody knows; the slot stays watched
+    if (unknown) return;
+    await settleMultiChange({ accountId, plan, fresh, primaryBefore, spent: used.map((address) => walletAt(address).pick) });
+  });
+}
+/** Once the node has a Multi Send (K-Desktop sendKaspaMultiNow): a fresh slot takes the place of the quantum address its
+ *  change came from, and the primary never stays on a quantum address it emptied, whose key is now on chain. */
+async function settleMultiChange({ accountId, plan, fresh, primaryBefore, spent }) {
+  const owner = spent.find((pick) => pick.address === plan.changeOwner) || null;
+  if (fresh) {
+    if (owner?.kind === "spending") {
+      await settleChange({ accountId, source: pickSource(owner), sourceAddress: owner.address, fresh, result: { sourceEmptied: true, spentOutpoints: plan.spentOutpoints }, wasPrimary: owner.index === primaryBefore });
+    } else {
+      await withSpendingLock(accountId, async () => writeSpendingState(accountId, showSlotPatch(await spendingState(accountId), fresh.index)));
+    }
+  }
+  const emptiedPrimary = spent.some((pick) => pick.kind === "spending" && isQuantumIndex(pick.index) && pick.index === primaryBefore && pick !== owner);
+  if (!emptiedPrimary) return;
+  const next = fresh ? fresh.index : owner?.kind === "spending" ? owner.index : null;
+  if (next == null) return;
+  await withSpendingLock(accountId, async () => {
+    const state = await spendingState(accountId);
+    // moved by hand meanwhile: theirs stands
+    if (state.activeIndex !== primaryBefore) return state;
+    return writeSpendingState(accountId, { activeIndex: next, ...boundPatchFor(next, state), hidden: state.hidden.filter((i) => i !== next) });
+  });
+}
+
+// --- Slow sends (K iOS 5.6 47463893, K-Desktop engine/index.js slowSend*): a payment out and not in a block yet, and
+// its fee raised with the same coins. slow-sends.js keeps the list; shared/engine/slow-sends.js does the math.
+
+/** The transaction a send from this page put out with this id, as plain data, or null. */
+export function slowSendSnapshot(txid) { return submittedTransactionSnapshot(txid); }
+
+/** Where a waiting payment is, as far as the network can say: `{ landed: txid }` once one of its tries is in a
+ *  block, "waiting" while a node holds one, else "unknown". */
+export async function slowSendLook(item, { now = Date.now() } = {}) {
+  const node = namesNodeMethods();
+  const ids = [...new Set((item?.txIds || []).map((id) => String(id).toLowerCase()))];
+  for (const id of [...ids].reverse()) {
+    const entry = await node.getMempoolEntry(id);
+    if (entry && entry.isOrphan !== true) return "waiting";
+  }
+  const k = await kaspa();
+  const addresses = [...new Set((item?.outputs || []).map((output) => slowSendOutputAddress(k, output)).filter(Boolean))];
+  if (addresses.length) {
+    try {
+      const coins = await node.getUtxosWithCovenants(addresses, { includeJustSpent: true });
+      const hit = coins.find((coin) => BigInt(coin.blockDaaScore ?? 0) > 0n && ids.includes(String(coin.outpoint?.transactionId || "").toLowerCase()));
+      if (hit) return { landed: String(hit.outpoint.transactionId).toLowerCase() };
+    } catch { /* unread: asked the other way below */ }
+  }
+  // paid, and its outputs spent again already: the REST server says whether it was accepted
+  if (now - Number(item?.startedAt || now) > 30_000) {
+    for (const id of ids) if (await isTransactionKnown({ withRpc, txid: id, afterRejection: true })) return { landed: id };
+  }
+  return "unknown";
+}
+
+/** Whether every coin a waiting payment spends is still unspent (true), any isn't (false), or nobody answered (null). */
+export async function slowSendCoinsThere(item) {
+  try {
+    const listed = await namesNodeMethods().getUtxosWithCovenants([...new Set((item?.coins || []).map((coin) => coin.address))], { includeJustSpent: true });
+    const there = new Set(listed.map((coin) => `${String(coin.outpoint?.transactionId || "").toLowerCase()}:${coin.outpoint?.index}`));
+    return (item?.coins || []).every((coin) => there.has(`${String(coin.txId).toLowerCase()}:${coin.index}`));
+  } catch { return null; }
+}
+
+/** A waiting payment's coins stay out of every pick, in every window, for as long as it waits. */
+export async function holdSlowSendCoins(item) {
+  const byAddress = new Map();
+  for (const coin of item?.coins || []) byAddress.set(coin.address, [...(byAddress.get(coin.address) || []), `${String(coin.txId).toLowerCase()}:${coin.index}`]);
+  for (const [address, keys] of byAddress) await holdCoins(keys, address);
+}
+/** One the network dropped: its coins are free again, and lead the next pick, so a resend can't pay twice. */
+export function releaseSlowSendCoins(keys) {
+  const gone = new Set((keys || []).map((key) => String(key).toLowerCase()));
+  spentCoins = Object.fromEntries(Object.entries(spentCoins).filter(([key]) => !gone.has(key.toLowerCase())));
+  releaseSpentOutpoints(keys);
+}
+export { rememberUnknownCoins };
+
+/** The network's own fee estimate ({ priority, normal }, each { feerate, seconds }). */
+export function feeEstimate() { return namesNodeMethods().getFeeEstimate(); }
+
+/**
+ * The same payment, same coins, at `outputs` (slowSendOutputsAtFee), signed and sent in the waiting one's place
+ * (submitTransactionReplacement). Each coin signs with its own address's key, checked against that address. Returns the
+ * new id; throws when the node refused it, `answerLost` (with `txid`) when nobody can say whether it took it.
+ */
+export async function raiseSlowSend({ item, outputs }) {
+  const signers = {};
+  let accountId = null;
+  for (const coin of item?.coins || []) {
+    if (signers[coin.address]) continue;
+    let from;
+    try {
+      from = await sourceWallet(coin.spendingIndex == null ? { kind: "main" } : { kind: "spending", index: coin.spendingIndex }, { address: coin.address, accountId });
+    } catch (error) {
+      if (error?.code === SOURCE_CHANGED) throw slowSendFailure("gone");
+      throw error;
+    }
+    accountId = from.accountId;
+    signers[coin.address] = { privateKey: from.privateKeyHex, redeemScript: from.redeemScript || null };
+  }
+  const tx = buildRaisedSlowSend(await kaspa(), item, outputs, signers);
+  const txid = String(tx.id).toLowerCase();
+  const node = await connection();
+  noteSubmittedTransaction(tx);
+  try {
+    if (typeof node?.submitTransactionReplacement !== "function") throw new Error("This node can't raise a fee.");
+    let timer = null;
+    try {
+      await Promise.race([
+        node.submitTransactionReplacement({ transaction: tx }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Raise the fee timed out")), 20_000); }),
+      ]);
+    } finally { clearTimeout(timer); }
+    return txid;
+  } catch (thrown) {
+    const error = asConnectionLoss(thrown);
+    const lost = isRpcConnectionError(error);
+    if (await isTransactionKnown({ withRpc, txid, afterRejection: !lost })) return txid;
+    if (lost) { error.answerLost = true; error.txid = txid; }
+    throw error;
+  }
+}
+
 /** The source's private key as hex - for the reveal screen, behind the password. `fromAddress`:
  *  the address the screen is for; another account's key is never handed out under it. */
 export async function privateKeyHex(source, { fromAddress = null } = {}) {
@@ -1785,6 +2009,30 @@ export async function reserveFreshSpendingAddress() {
   const { index, address } = await claimFreshQuantumSlot(account, { handedOut: true });
   if (!address) throw new Error("Couldn't make a new address.");
   return { index, address, accountId: account.id };
+}
+
+/** Send Kaspa's To > Your Other Addresses > Fresh Address (K iOS 5.6 47463893; K-Desktop freshSelfSendAddress): one
+ *  quantum-protected address reserved for a send to yourself, given again until a send uses it, so picking it and
+ *  leaving uses nothing up. */
+const selfSendFreshKey = (accountId) => netKey(`kachat.selfSendFresh.${accountId}`);
+export async function freshSelfSendAddress() {
+  const { account } = await activeState();
+  const take = async () => {
+    const saved = await getLocal(selfSendFreshKey(account.id));
+    if (saved && (await knownUsedState(saved)) !== true) return { address: saved, reserved: false };
+    const { address } = await reserveFreshSpendingAddress();
+    await setLocal(selfSendFreshKey(account.id), address);
+    return { address, reserved: true };
+  };
+  const locks = globalThis.navigator?.locks;
+  const result = await (locks?.request ? locks.request(`kapay-self-send-${account.id}`, take) : take());
+  if ((await activeAccountSecrets()).id !== account.id) throw new Error("Couldn't make a new address.");
+  return result;
+}
+/** A send went to it: the next Fresh Address is another. */
+export async function noteSelfSendUsed(address) {
+  const key = selfSendFreshKey((await activeAccountSecrets()).id);
+  if (String((await getLocal(key)) || "").toLowerCase() === String(address || "").toLowerCase()) await removeLocal(key);
 }
 
 // Generate Quantum-Resistant Address (iOS bba1b1e lowestUnusedQuantumAddress; made only on purpose

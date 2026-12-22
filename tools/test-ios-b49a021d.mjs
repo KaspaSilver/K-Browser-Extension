@@ -159,9 +159,10 @@ await check("a fresh payout: past every revealed slot, skipping kUSDT ones, chec
 });
 
 await check("Send refuses only a quantum-protected address paying itself (K iOS 289a5fed)", () => {
-  assert.match(send, /const quantumPaysItself = \(\) => !opts\.compound && Boolean\(state\.recipient\?\.address\) && isQuantumSource\(\)/);
+  assert.match(send, /if \(opts\.compound \|\| !to\) return false;/);
+  assert.match(send, /return isQuantumSource\(\) && String\(opts\.fromAddress \|\| ""\)\.toLowerCase\(\) === to;/);
   assert.match(send, /!state\.fillingMax && !quantumPaysItself\(\);/);
-  assert.match(send, /canContinue: \(\) => !\(state\.choosingFrom && isChattingSource\(\)\) && !quantumPaysItself\(\),/);
+  assert.match(send, /canContinue: \(\) => state\.picks\.length > 0 && !quantumPaysItself\(\),/);
   assert.match(send, /const QUANTUM_PAYS_ITSELF = "A quantum-protected address can't pay itself: this send puts its key on chain\. Pick another one to send from\.";/);
   assert.doesNotMatch(send, /sendsToItself|SENDS_TO_ITSELF/);
 });

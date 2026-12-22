@@ -262,3 +262,30 @@ body.tab .ss-key { height: 54px; }
 .req-exact { display: contents; }
 .req-exact[hidden], .req-any[hidden] { display: none; }
 .req-any { margin-top: 28px; }
+
+/* Sent, and not in a block yet (K 5.6 SwipeUpWaiting): why, then Raise the Fee and Leave It */
+.sk-swipe-waiting { margin: 18px 18px 0; padding: 14px; border-radius: 14px; font-size: 14px; line-height: 1.35; color: var(--text); background: var(--card); animation: sk-swipe-fade .35s ease; }
+.sk-swipe-waiting[hidden], .sk-swipe-waiting-actions[hidden], .sk-swipe-waiting-actions [hidden] { display: none; }
+.sk-swipe-progress.waiting .sk-swipe-dag { height: 150px; flex-basis: 150px; }
+.sk-swipe-waiting-actions { display: flex; flex: none; flex-direction: column; gap: 10px; margin: 0 18px 20px; animation: sk-swipe-rise .35s ease; }
+.sk-swipe-waiting-actions .sk-swipe-final { margin: 0; width: 100%; }
+.sk-swipe-leave { height: 48px; border-radius: 999px; font: inherit; font-size: 16px; font-weight: 600; color: var(--kaspa); background: var(--card); border: 1px solid color-mix(in srgb, var(--kaspa) 35%, transparent); }
+.raise-fee-note { margin: 0; display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.raise-fee-note svg { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 1px; fill: none; stroke: var(--orange, #ff9f0a); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Send Kaspa's From as one tickable list, and a Multi Send's From on the Review (K iOS 5.6 47463893) */
+.ss-pick-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 4px; }
+.ss-pick-total { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ss-pick-list .ss-source-check { flex-basis: 22px; width: 22px; height: 22px; border-radius: 7px; }
+.ss-pick-single .ss-source-check { border-radius: 50%; }
+.ss-pick-unread { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--orange, #ff9f0a); }
+.ss-pick-unread span { flex: 1; }
+.ss-multi-from { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left; }
+.ss-multi-from-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ss-multi-from-row > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.ss-multi-from-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ss-multi-row { display: flex; flex-direction: column; gap: 8px; }
+/* To's Your Other Addresses (K iOS 5.6 47463893), under Paste, Scan QR and Contacts */
+.sk-own-pill { align-self: flex-start; flex: 0 0 auto; width: auto; }
+.sk-own-pill.busy { opacity: .6; pointer-events: none; }
+.sk-own-chevron { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }

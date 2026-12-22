@@ -300,6 +300,8 @@ export function noteFreshAddress(main, address) {
 // --- The Notifications tab ---------------------------------------------------------
 
 const BELL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+// a payment still waiting for a block (K iOS 5.6 SlowSends)
+const WAITING = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--orange, #ff9f0a)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/></svg>';
 const RECEIVED = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v10M7.5 12.5L12 17l4.5-4.5"/></svg>';
 
 
@@ -350,7 +352,7 @@ export async function showBellPage({ openWallet, openName }) {
       <button class="swipe-hide bell-delete" tabindex="-1" aria-label="Delete">${TRASH}<span>Delete</span></button>
       <div class="swipe-card">
         <button class="bell-row" data-entry="${esc(e.id)}">
-          <span class="bell-row-icon accent">${e.source === "kachat" ? SYMBOLS.at : RECEIVED}</span>
+          <span class="bell-row-icon accent">${e.source === "kachat" ? SYMBOLS.at : String(e.id).startsWith("slow-send-") ? WAITING : RECEIVED}</span>
           <span class="bell-row-text">
             <span class="strong small">${esc(e.title)}</span>
             ${e.body ? `<span class="muted tiny bell-row-body">${esc(e.body)}</span>` : ""}

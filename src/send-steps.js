@@ -85,6 +85,8 @@ const ICON = {
   markDone: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="m22 37 9.5 9.5L51 27" class="sk-swipe-mark-ink"/></svg>',
   markFailed: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="M25 25l22 22M47 25 25 47" class="sk-swipe-mark-ink"/></svg>',
   // questionmark.circle.fill, orange (KaPay 953b255)
+  // hourglass.circle.fill, orange: out, and not in a block yet (K 5.6 SwipeUpWaiting)
+  markWaiting: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="M26 20h20M26 52h20M28 20c0 8 16 10 16 16s-16 8-16 16M44 20c0 8-16 10-16 16s16 8 16 16" class="sk-swipe-mark-ink"/></svg>',
   markUnknown: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="M27 28.5a9.2 9.2 0 1 1 13.7 8c-3 1.8-4.7 3.4-4.7 6.8M36 52.5v.1" class="sk-swipe-mark-ink"/></svg>',
 };
 
@@ -348,7 +350,7 @@ function usedTagHtml(used) {
  *  revealed spending addresses with the balances read last time, from storage alone - so every
  *  address with a balance is listed the moment the list opens; the live read replaces it. Null when
  *  nothing was saved. */
-async function savedOwnAddresses() {
+export async function savedOwnAddresses() {
   const view = await vault.readAccounts();
   const accountId = view.activeAccountId;
   const [addresses, balances, state] = await Promise.all([
@@ -366,6 +368,111 @@ async function savedOwnAddresses() {
       spent: wallet.isQuantumIndex(r.index) && qSpent.has(String(r.address).toLowerCase()),
     }));
   return { main: addresses.main || null, mainBalance: balances.main ?? null, rows };
+}
+
+/** The same list from the nodes: a balance that couldn't be read is the last one known, and `unread` says so. */
+export async function loadOwnAddressRows() {
+  const view = await vault.readAccounts();
+  const main = (await wallet.cachedAddresses(view.activeAccountId))?.main || null;
+  const list = await wallet.spendingList();
+  const mainRead = main ? await wallet.balancesFor([main]).catch(() => null) : null;
+  const read = mainRead?.[main] != null;
+  const mainBalance = read ? BigInt(mainRead[main]) : (main ? (await wallet.cachedBalances(view.activeAccountId))?.main ?? null : null);
+  return { main, mainBalance, rows: list.rows, unread: !list.live || Boolean(main && !read) || list.rows.some((r) => !r.hidden && r.balanceSompi == null) };
+}
+
+export const MULTI_PICK_TEXT = Object.freeze({
+  several: "Pick every address the Kaspa may leave from. Sending from several at once shows on chain that they belong to the same person.",
+  single: "Pick which of your addresses the Kaspa leaves from.",
+  none: "None of your addresses hold Kaspa.",
+  unread: "Some addresses couldn't be checked, so one holding Kaspa may be missing here.",
+});
+const sompiOf = (value) => { try { return BigInt(value ?? 0); } catch { return 0n; } };
+
+/**
+ * Send Kaspa's From as one list (K iOS 5.6 47463893 OwnAddressList isOneList, owner 2026-12-17; K-Desktop
+ * mountMultiPickList): every address holding Kaspa, the Chatting Address first, ticked one or several - two or more are a
+ * Multi Send. The ticked total and Select All over it. Nothing is ticked at first, unless only one holds any. `single`
+ * (a payment request): one is picked. `exclude`: addresses left out, lowercased (a quantum-protected one being paid).
+ * `picks`: [{ kind, index, address }]. `onChange(picks)`: each { kind: "main" | "spending", index, address, label,
+ * balanceSompi, quantum }.
+ */
+export function mountMultiPickList(list, { picks = [], exclude = [], single = false, onChange } = {}) {
+  let rows = [];
+  let picked = new Set(picks.map((p) => p.address));
+  // ticked or unticked by hand: the list never ticks one for you after that
+  let touched = false;
+  let unread = false;
+  let answered = false;
+  const generation = (Number(list.dataset.generation) || 0) + 1;
+  list.dataset.generation = String(generation);
+  const alive = () => list.isConnected && list.dataset.generation === String(generation);
+  const out = new Set(exclude.filter(Boolean).map((a) => String(a).toLowerCase()));
+  list.classList.add("ss-address-list", "ss-pick-list");
+  list.classList.toggle("ss-pick-single", single);
+  list.setAttribute("role", single ? "radiogroup" : "group");
+  list.setAttribute("aria-label", "Addresses holding Kaspa");
+  list.innerHTML = '<div class="ss-list-loading"><span class="spinner"></span></div>';
+  const current = () => rows.filter((r) => picked.has(r.address)).map((r) => ({
+    kind: r.source.kind === "chatting" ? "main" : "spending", index: r.source.index ?? null, address: r.address, label: r.title, balanceSompi: sompiOf(r.balanceSompi), quantum: Boolean(r.quantum),
+  }));
+  const paint = () => {
+    const total = rows.filter((r) => picked.has(r.address)).reduce((all, r) => all + sompiOf(r.balanceSompi), 0n);
+    const every = rows.length > 0 && rows.every((r) => picked.has(r.address));
+    const unreadHtml = answered && unread ? `<p class="ss-pick-unread"><span>${esc(MULTI_PICK_TEXT.unread)}</span><button type="button" class="link-button small" data-pick-retry>Retry</button></p>` : "";
+    list.innerHTML = rows.length ? `
+      ${single ? "" : `<div class="ss-pick-bar"><span class="ss-pick-total">${picked.size ? esc(unitText(`${trimmedKas(total)} ${KAS_UNIT}`)) : ""}</span><button type="button" class="link-button small" data-pick-all>${every ? "Deselect All" : "Select All"}</button></div>`}
+      ${rows.map((r) => {
+        const on = picked.has(r.address);
+        return `<button type="button" class="ss-source-row${on ? " current" : ""}" role="${single ? "radio" : "checkbox"}" aria-checked="${on}" data-pick="${esc(r.address)}">
+          <span class="ss-source-copy"><span class="ss-source-name"><span class="ellipsis">${esc(r.title)}</span></span>${r.quantumTag || ""}<span class="mono tiny muted">${esc(short(r.address))}</span></span>
+          <span class="ss-source-balance">${esc(unitText(`${trimmedKas(r.balanceSompi)} ${KAS_UNIT}`))}</span>
+          <span class="ss-source-check" aria-hidden="true">${on ? ICON.check : ""}</span>
+        </button>`;
+      }).join("")}${unreadHtml}`
+      : unreadHtml || (answered ? `<p class="muted small center-text">${esc(MULTI_PICK_TEXT.none)}</p>` : '<div class="ss-list-loading"><span class="spinner"></span></div>');
+  };
+  const changed = () => { paint(); onChange?.(current()); };
+  list.onclick = (event) => {
+    if (event.target.closest("[data-pick-retry]")) { load(); return; }
+    if (event.target.closest("[data-pick-all]")) {
+      picked = rows.every((r) => picked.has(r.address)) ? new Set() : new Set(rows.map((r) => r.address));
+      touched = true;
+      changed();
+      return;
+    }
+    const address = event.target.closest("[data-pick]")?.dataset.pick;
+    if (!address) return;
+    if (single) picked = new Set([address]);
+    else if (picked.has(address)) picked.delete(address); else picked.add(address);
+    touched = true;
+    changed();
+  };
+  const take = ({ main, mainBalance, rows: entries, unread: some = false }, live) => {
+    const chatting = main ? [{ title: "Chatting Address", address: main, balanceSompi: mainBalance, source: { kind: "chatting" } }] : [];
+    rows = [...chatting, ...ownAddressSpendingRows(entries)].filter((r) => sompiOf(r.balanceSompi) > 0n && !out.has(r.address.toLowerCase()));
+    if (live) { answered = true; unread = some; }
+    const before = [...picked].join("|");
+    // by what the nodes say now: one that holds nothing any more is dropped, and the only one that does is ticked
+    if (live && !unread) {
+      picked = new Set([...picked].filter((address) => rows.some((r) => r.address === address)));
+      if (!single && !touched && !picked.size && rows.length === 1) picked = new Set([rows[0].address]);
+    }
+    paint();
+    if ([...picked].join("|") !== before || (live && picked.size)) onChange?.(current());
+  };
+  function load() {
+    loadOwnAddressRows().then((loaded) => { if (alive()) take(loaded, true); }).catch((error) => {
+      if (!alive()) return;
+      answered = true;
+      unread = true;
+      if (rows.length) paint();
+      else list.innerHTML = `<p class="ss-pick-unread"><span>${esc(error?.message || "Couldn't load your addresses.")}</span><button type="button" class="link-button small" data-pick-retry>Retry</button></p>`;
+    });
+  }
+  savedOwnAddresses().then((saved) => { if (alive() && !answered && saved) take(saved, false); }).catch(() => {});
+  load();
+  return { picks: current };
 }
 
 /**
@@ -639,8 +746,13 @@ export function showSwipeUp({
         <div class="sk-swipe-failure" hidden>${ICON.fail}<span class="sk-swipe-failure-text"></span></div>
         <div class="sk-swipe-tx" hidden></div>
         <div class="sk-swipe-outcome" hidden></div>
+        <p class="sk-swipe-waiting" hidden></p>
         <div class="sk-swipe-spacer"></div>
-        <button type="button" class="sk-swipe-final" hidden></button>
+        <div class="sk-swipe-waiting-actions" hidden>
+          <button type="button" class="sk-swipe-final" id="sk-swipe-raise">Raise the Fee</button>
+          <button type="button" class="sk-swipe-leave" id="sk-swipe-leave">Leave It</button>
+        </div>
+        <button type="button" class="sk-swipe-final" data-final hidden></button>
       </div>
     </section>`, screen);
 
@@ -655,7 +767,8 @@ export function showSwipeUp({
   const els = {
     mark: q(".sk-swipe-mark"), big: q(".sk-swipe-big"), amount: q(".sk-swipe-amount"), to: q(".sk-swipe-to"),
     detail: q(".sk-swipe-detail"), failure: q(".sk-swipe-failure"), failureText: q(".sk-swipe-failure-text"),
-    tx: q(".sk-swipe-tx"), outcome: q(".sk-swipe-outcome"), final: q(".sk-swipe-final"),
+    tx: q(".sk-swipe-tx"), outcome: q(".sk-swipe-outcome"), final: q(".sk-swipe-final[data-final]"),
+    waiting: q(".sk-swipe-waiting"), waitingActions: q(".sk-swipe-waiting-actions"), raise: q("#sk-swipe-raise"), leave: q("#sk-swipe-leave"),
   };
   host.querySelector("#ss-back")?.addEventListener("click", () => { if (phase === "form") onBack?.(); });
   host.querySelector("#ss-cancel").addEventListener("click", () => { if (phase === "form") onCancel?.(); });
@@ -673,6 +786,8 @@ export function showSwipeUp({
   let failed = false;
   let sent = null;
   let succeeded = false;
+  // sent, and not in a block yet (K 5.6 SwipeUpWaiting): { text, onRaise, onLeave }
+  let waiting = null;
   let outcomeHtml = "";
   let preview = {};
   let dragging = false;
@@ -717,11 +832,16 @@ export function showSwipeUp({
     const failure = failureText();
     const sending = phase === "sending";
     // Sent, Not confirmed (it may have gone through: Done only) or Failed (KaPay 953b255).
-    const ending = swipeUpEnding({ done, failure, doneTitle: labels.done });
-    const unknown = ending.kind === "unknown";
-    dag.setHighlight(sending && !failure);
-    dag.setDimmed(Boolean(done || failure));
-    els.mark.innerHTML = done ? ICON.markDone : unknown ? ICON.markUnknown : (failure ? ICON.markFailed : "");
+    const still = dagShown && !done && Boolean(waiting);
+    const ending = still ? { kind: "unknown", title: "Still Waiting", final: null } : swipeUpEnding({ done, failure, doneTitle: labels.done });
+    const unknown = !still && ending.kind === "unknown";
+    dag.setHighlight(sending && !failure && !still);
+    dag.setDimmed(Boolean(done || failure || still));
+    progress.classList.toggle("waiting", still);
+    els.waiting.hidden = !still;
+    els.waitingActions.hidden = !still;
+    if (still) { els.waiting.textContent = waiting.text; els.raise.hidden = typeof waiting.onRaise !== "function"; }
+    els.mark.innerHTML = still ? ICON.markWaiting : done ? ICON.markDone : unknown ? ICON.markUnknown : (failure ? ICON.markFailed : "");
     els.mark.className = `sk-swipe-mark${ending.kind ? ` ${ending.kind}` : ""}`;
     els.big.textContent = ending.title ?? (sending || tapping ? labels.working : (armed ? labels.release : "Keep Swiping"));
     // `amountText`: an amount already written out in its own unit (Send kUSDT's "25.00 kUSDT")
@@ -734,7 +854,7 @@ export function showSwipeUp({
     els.to.hidden = !to;
     if (to) { els.to.title = to; els.to.innerHTML = `<span class="sk-sent-to-word">${esc(labels.recipientWord)}&nbsp;</span>${middleTruncatedHtml(to, 8)}`; }
     // Before that, the title above already says Keep Swiping or Release (KaPay 953b255).
-    const showDetail = !(done || failure) && sending;
+    const showDetail = !(done || failure || still) && sending;
     els.detail.hidden = !showDetail;
     if (showDetail) els.detail.textContent = labels.workingDetail;
     els.failure.hidden = !failure;
@@ -767,6 +887,7 @@ export function showSwipeUp({
     failed = false;
     sent = null;
     succeeded = false;
+    waiting = null;
     outcomeHtml = "";
     preview = getPreview?.() || preview;
     phase = "sending";
@@ -862,6 +983,8 @@ export function showSwipeUp({
     if (els.final.dataset.kind === "done") { try { onDone?.(); } catch { /* the screen tidies up on its own */ } }
     else returnToForm();
   });
+  els.raise.addEventListener("click", () => { try { waiting?.onRaise?.(); } catch { /* the screen's own */ } });
+  els.leave.addEventListener("click", () => { try { waiting?.onLeave?.(); } catch { /* the screen's own */ } });
   const onResize = () => {
     if (!host.isConnected) { window.removeEventListener("resize", onResize); dag.stop(); if (riseFrame) cancelAnimationFrame(riseFrame); return; }
     if (phase === "sending") { lift = height() * 2; place(false); } else if (!dragging && !tapping && lift) springBack();
@@ -884,11 +1007,20 @@ export function showSwipeUp({
     /** `outcome` (trusted markup) shows under the transaction. */
     setSent(next, outcome = "") {
       if (!next) return;
+      waiting = null;
       sent = next;
       outcomeHtml = String(outcome || "");
       confirmed = true;
       paintProgress();
     },
+    /** Sent, and not in a block yet (K 5.6 SwipeUpWaiting): "Still Waiting" with `text`, Raise the Fee (`onRaise`, left
+     *  out when null) and Leave It (`onLeave`). `setSent` after it says it went through. */
+    setWaiting(next) {
+      waiting = next ? { text: String(next.text || ""), onRaise: next.onRaise || null, onLeave: next.onLeave || null } : null;
+      if (waiting) confirmed = true;
+      paintProgress();
+    },
+    get waiting() { return Boolean(waiting) && host.isConnected; },
     setSucceeded(html = "") {
       outcomeHtml = String(html || "");
       succeeded = true;

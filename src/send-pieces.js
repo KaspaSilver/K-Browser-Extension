@@ -17,7 +17,8 @@ const SWAP = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke
 const MERGE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v6a6 6 0 0 0 6 6M18 3v6a6 6 0 0 1-6 6v6M9 18l3 3 3-3"/></svg>';
 const PERSON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21a8.5 8.5 0 0 1 17 0z"/></svg>';
 // person.text.rectangle - KaChat's contact card, wherever contacts appear (iOS 8118f09).
-export const CONTACT_CARD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.6"/><circle cx="8.6" cy="10.4" r="2.2"/><path d="M5.2 16.1c.7-1.5 1.9-2.3 3.4-2.3s2.7.8 3.4 2.3M14.6 10h4M14.6 13.6h3"/></svg>';
+export const WALLET_PASS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2.5a2.5 2.5 0 0 1-5 0Z"/><path d="M9 11h6M9 15h6"/></svg>';
+const CONTACT_CARD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.6"/><circle cx="8.6" cy="10.4" r="2.2"/><path d="M5.2 16.1c.7-1.5 1.9-2.3 3.4-2.3s2.7.8 3.4 2.3M14.6 10h4M14.6 13.6h3"/></svg>';
 
 /** "1.5", "0.0001": exact, trailing zeros dropped. */
 export function trimmedKas(sompi) {
@@ -40,7 +41,7 @@ export function trimmedKas(sompi) {
  * Everything under the field is in #recipient-status, so a lookup can redraw it
  * (recipientStatusHtml) without taking the cursor out of the field.
  */
-export function recipientCardHtml({ input = "", lockedAddress = null, status = {}, extraHtml = "" }) {
+export function recipientCardHtml({ input = "", lockedAddress = null, status = {}, extraHtml = "", ownAddresses = false }) {
   if (lockedAddress) {
     return `
       <div class="sk-card">
@@ -58,6 +59,8 @@ export function recipientCardHtml({ input = "", lockedAddress = null, status = {
         <button type="button" class="sk-input-pill" id="scan">${SCAN}<span>Scan QR</span></button>
         <button type="button" class="sk-input-pill" id="address-book">${CONTACT_CARD}<span>Contacts</span></button>
       </div>
+      ${ownAddresses ? `<button type="button" class="sk-input-pill sk-own-pill" id="own-addresses" aria-haspopup="menu">${WALLET_PASS}<span>Your Other Addresses</span><svg class="sk-own-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <p class="ss-note error" id="own-problem" role="alert" hidden></p>` : ""}
       <div class="sk-recipient-status" id="recipient-status">${recipientStatusHtml({ input, status, extraHtml })}</div>
     </div>`;
 }
