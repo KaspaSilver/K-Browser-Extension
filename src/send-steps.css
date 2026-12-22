@@ -275,7 +275,8 @@ body.tab .ss-key { height: 54px; }
 
 /* Send Kaspa's From as one tickable list, and a Multi Send's From on the Review (K iOS 5.6 47463893) */
 .ss-pick-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 4px; }
-.ss-pick-total { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ss-pick-total { display: flex; flex-direction: column; font-size: 15px; font-variant-numeric: tabular-nums; }
+.ss-pick-total strong { font-weight: 650; }
 .ss-pick-list .ss-source-check { flex-basis: 22px; width: 22px; height: 22px; border-radius: 7px; }
 .ss-pick-single .ss-source-check { border-radius: 50%; }
 .ss-pick-unread { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--orange, #ff9f0a); }

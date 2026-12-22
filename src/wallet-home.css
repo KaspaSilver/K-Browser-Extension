@@ -50,7 +50,17 @@
 .wallet-square-bottom > :not(.wallet-square-detail) { flex: none; }
 
 /* Transact sits over the page's end; the page scrolls clear of it */
-.profile:has(.transact-bar) .profile-body { padding-bottom: 84px; }
+.profile:has(.transact-bar) .profile-body { padding-bottom: 76px; }
+/* One screen, no scrolling (K iOS 5.6 1b1327c7, owner 2026-12-14): the squares take what the cards above leave, above
+   Transact; short of room, the price card goes without its line (popup.js fitWallet). It scrolls only where nothing
+   could fit. */
+.profile:has(.transact-bar) .profile-body { gap: 12px; padding-top: 10px; }
+.profile-body > .wallet-squares { flex: 1 0 var(--square-min, 100px); min-height: var(--square-min, 100px); max-height: 180px; grid-auto-rows: 1fr; }
+.profile-body > .wallet-squares > .wallet-square { min-height: 0; }
+.profile-body.no-price-line .trend-chart { display: none; }
+/* beside the title, so the cards never move for it */
+.wallet-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wallet-scanning { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; line-height: 1.25; text-align: left; max-width: 150px; }
 .profile:has(.transact-bar) { position: relative; }
 .transact-bar { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; pointer-events: none; z-index: 5; }
 .transact-pill {

@@ -128,6 +128,20 @@ await check("the audits: Max follows the recipient; the mempool's already-spent 
   assert.match(read("src/settings.js"), /copySecret\(words\.map\(\(word, i\) => `\$\{i \+ 1\}\. \$\{word\}`\)\.join\("\\n"\)/);
 });
 
+await check("a raised ChangeNOW deposit is followed by its order; the amount it was made for is kept", () => {
+  assert.match(read("src/slow-send-watch.js"), /follow: \(item, old, next\) => updateSwapHistory\(item\.owner,[\s\S]*swap\.kasSendTxId = next;/);
+  assert.match(read("src/swaps.js"), /keepsAmount: true,/);
+  assert.match(read("src/send.js"), /keepsAmount: swapDeposit \|\| opts\.keepsAmount === true \}\)/);
+});
+
+await check("the Wallet fits one screen; Settings ends with the version; testnet's node choice; requests name a Fresh Address", () => {
+  const popup = read("src/popup.js");
+  assert.match(popup, /body\.classList\.toggle\("no-price-line", body\.scrollHeight > body\.clientHeight \+ 1\);/);
+  assert.match(read("src/settings.js"), /class="settings-version"/);
+  assert.match(read("src/settings.js"), /DEFAULT_TRUSTED_NODE \? \[\[DEFAULT_TRUSTED_NODE, "Default \(Recommended\)"\], \["", "Automatic Scan"\]\]/);
+  assert.match(read("src/request-payment.js"), /name: state\.destination === "fresh" \? "Fresh Address"/);
+});
+
 await check("version 5.6, as K iOS", () => {
   assert.equal(JSON.parse(read("public/manifest.json")).version, "5.6");
   assert.equal(JSON.parse(read("package.json")).version, "5.6");

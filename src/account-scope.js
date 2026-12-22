@@ -78,6 +78,8 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
     page.push(
       `kachat-swap-history-v1:${key}`,           // swaps.js, per chatting address
       `kachat-swap-disclaimer-agreed-v1:${key}`,
+      `kachat-swap-agreements-v2-changenow:${key}`,
+      `kachat-swap-agreements-v2-trestly:${key}`,
       `kachat-swap-agreements-v2:${key}`,        // swaps.js: ChangeNOW's and Trestly's terms, asked again for a new account (audit 2026-12-13 L8)
       `kachat-names-notifier-v1:${each}`,        // kachat-notifier.js, the wallet address as given
       `kachat-names-notifier-v1:${key}`,

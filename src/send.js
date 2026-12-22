@@ -95,6 +95,7 @@ const short = (a) => `${a.slice(0, 14)}...${a.slice(-6)}`;
  * @param {boolean} [opts.swapDeposit] a Swap sale's deposit to ChangeNOW, from its locked address:
  *                                    address, amount and From were settled on the order, so it opens
  *                                    on the Review, with no Back (K iOS bbb15042 isSwapDeposit)
+ * @param {boolean} [opts.keepsAmount] a deposit made for exactly this amount: a raised fee never comes out of it
  * @param {string} [opts.recipientName] what the recipient is called on the Review (ChangeNOW)
  * @param {boolean} [opts.chooseFrom] the From step opens on Choose an Address: the Kaspa must leave
  *                                    from another address (Fund This Address for the Chatting Address)
@@ -1171,7 +1172,7 @@ export function showSend(opts) {
       let waiting = null;
       if (txid && !opts.compound) {
         try {
-          waiting = await landOrWait({ txid, recipient: state.recipient.address, sources: slowSources, keepsAmount: swapDeposit });
+          waiting = await landOrWait({ txid, recipient: state.recipient.address, sources: slowSources, keepsAmount: swapDeposit || opts.keepsAmount === true });
         } catch { waiting = null; }
       }
       if (waiting && swipe) {

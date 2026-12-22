@@ -10,7 +10,8 @@
 //
 // `engine`: { address, kaspa(), snapshot(txid), look(item), coinsThere(item), raise({ item, outputs }),
 // feeEstimate(), hold(keys, address), leadWith(keys), release(keys) }. `hooks`: tell(item, { rings }),
-// through(item), dropped(item), settled(item), changed().
+// through(item), dropped(item), settled(item), changed(), follow(item, old, new): another try is the one that
+// counts, so whatever names the payment by its id moves to it.
 
 import {
   slowSendItem, slowSendShownId, slowSendFee, slowSendOutputsAtFee, slowSendAmountIsFixed, slowSendReplaces, slowSendQuote, slowSendFailure,
@@ -117,6 +118,7 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     const shown = onScreen.delete(id);
     if (!item) return;
     write(all.filter((entry) => entry.id !== id), owner);
+    if (landed && slowSendShownId(item) !== landed) call("follow", item, slowSendShownId(item), landed);
     call("settled", item, landed);
     if (item.isTold && !shown) call("through", item);
   }
@@ -283,7 +285,8 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
       if (text.includes("in the mempool") || text.includes("fee")) throw slowSendFailure("tooLow");
       throw error;
     }
-    update(item.id, (entry) => { add(entry, txid); entry.follows = null; }, owner);
+    const kept = update(item.id, (entry) => { add(entry, txid); entry.follows = null; }, owner);
+    call("follow", kept || item, old, txid);
     return txid;
   }
 

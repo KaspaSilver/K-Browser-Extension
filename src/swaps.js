@@ -95,6 +95,9 @@ const RELAY_PERMISSION = { origins: [`${RELAY_ORIGIN}/*`] };
 // Both agreements at once (K iOS 518fdc8c SwapAgreementsView), per chatting address. The one before
 // K 5.4 (ChangeNOW's alone, "kachat-swap-disclaimer-agreed-v1") isn't read: the text changed.
 const AGREEMENTS_KEY = "kachat-swap-agreements-v2";
+// Each on its own since K iOS 5.6 (5d764661 SwapAgreementsView(providers:), owner 2026-12-15): only the service a
+// swap uses is asked about. The key above, from before, means both were accepted.
+const agreementKey = (provider) => `${AGREEMENTS_KEY}-${provider}`;
 
 /** The two agreements (iOS SwapAgreementsView), each its own third party K doesn't run. */
 const AGREEMENTS = Object.freeze({
@@ -296,7 +299,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
   const picked = coin === "kusdt" ? KUSDT_COIN : coinByKey(coin);
   const state = {
     availability: "checking", // checking | on | off | permission
-    agreed: read(AGREEMENTS_KEY, false) === true,
+    agreed: Object.fromEntries(["changenow", "trestly"].map((provider) => [provider, read(AGREEMENTS_KEY, false) === true || read(agreementKey(provider), false) === true])),
     checks: { changenow: false, trestly: false },
     // Where the screen is (K SwapView Start + its path): the start, then the steps after it,
     // { kind: "buyKusdtHow" | "buyKusdt" | "sellCoin" | "destination" | "form" | "deposit" | "complete" | "kusdtDone", id?, message? }.
@@ -1635,12 +1638,14 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       </div>`;
   };
   const disclaimerHtml = () => {
-    const ready = state.checks.changenow && state.checks.trestly;
+    const missing = missingAgreements(currentStep());
+    const ready = missing.every((provider) => state.checks[provider]);
     return `
       <div class="swap-agreements">
-        <p class="small muted">Swap uses two services K doesn't run. Read and agree to both before you continue.</p>
-        ${agreementCardHtml("changenow")}
-        ${agreementCardHtml("trestly")}
+        <p class="small muted">${missing.length > 1
+          ? "Swap uses two services K doesn't run. Read and agree to both before you continue."
+          : "Swap uses a service K doesn't run. Read and agree before you continue."}</p>
+        ${missing.map(agreementCardHtml).join("")}
         <div class="swap-foot">
           <button class="big" data-swap-agree ${ready ? "" : "disabled"}>Continue</button>
           <button class="bar-text muted" data-swap-not-now>Cancel</button>
@@ -1686,9 +1691,17 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       default: return "";
     }
   }
-  /** The agreements come before anything that uses either service. "What do you want to swap?" uses
-   *  none yet, and its choice goes on to them (K SwapStartSheet, then SwapView). */
-  const needsAgreement = (step) => !state.agreed && step.kind !== "swap";
+  /** The agreements come before anything that uses a service, each only where its own is used (K iOS 5.6
+   *  neededAgreements): Trestly for a kUSDT swap, ChangeNOW for another coin, both for the Buy and Sell that can end
+   *  in either. "What do you want to swap?" and orders already made use none. */
+  const missingAgreements = (step) => {
+    if (["swap", "history", "deposit", "complete", "kusdtDone"].includes(step.kind)) return [];
+    const needed = ["swapKusdt", "buyKusdt", "buyKusdtHow"].includes(state.flowStart) || state.mode === "kusdt" ? ["trestly"]
+      : state.flowStart === "swapOther" || state.mode === "other" ? [isKusdt() ? "trestly" : "changenow"]
+        : ["changenow", "trestly"];
+    return needed.filter((provider) => !state.agreed[provider]);
+  };
+  const needsAgreement = (step) => missingAgreements(step).length > 0;
   function bodyHtml() {
     if (needsAgreement(currentStep())) return disclaimerHtml();
     return `<div data-swap-page class="swap-page">${stepHtml(currentStep())}</div>`;
@@ -1704,9 +1717,9 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     const title = agreements ? "Before You Swap" : stepTitle(step);
     bar.querySelector(".nav-title").textContent = title;
     // the order's title: the coin's whole name, on two lines if it needs them (K 4ada9c85)
-    bar.querySelector(".nav-title").classList.toggle("swap-form-title", state.agreed && step.kind === "form");
+    bar.querySelector(".nav-title").classList.toggle("swap-form-title", !agreements && step.kind === "form");
     handle.panel.setAttribute("aria-label", title);
-    const canBack = state.agreed && !finishedStep(step) && state.flowPath.length > 0;
+    const canBack = !agreements && !finishedStep(step) && state.flowPath.length > 0;
     const cancels = agreements || step.kind === "swap";
     bar.firstElementChild.outerHTML = canBack
       ? `<button class="bar-text" data-swap-back ${creating() ? "disabled" : ""}>${ICONS.back}<span>Back</span></button>`
@@ -1729,7 +1742,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     host.innerHTML = bodyHtml();
     groupAmountInputsIn(host);
     drawQrs(host);
-    if (state.agreed && step.kind === "destination" && !isKusdt() && state.destination === "chosen") mountDestinationList(host);
+    if (!needsAgreement(step) && step.kind === "destination" && !isKusdt() && state.destination === "chosen") mountDestinationList(host);
     syncDepositPolling(step);
   }
   /** Choose an Address: your addresses right on the step (OwnAddressList), the Chatting Address too.
@@ -1758,7 +1771,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
    *  and any other end stops the checks (K d88891ea). */
   let depositTimer = null;
   function syncDepositPolling(step) {
-    const wanted = step.kind === "deposit" && state.agreed && handle?.isOpen() && !document.hidden;
+    const wanted = step.kind === "deposit" && handle?.isOpen() && !document.hidden;
     if (!wanted) { clearTimeout(depositTimer); depositTimer = null; return; }
     if (depositTimer) return;
     const id = step.id;
@@ -1988,9 +2001,9 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
     }
     if (t.closest("[data-swap-retry]")) { state.availability = "checking"; paint(); probe(); return; }
     if (t.closest("[data-swap-agree]")) {
-      if (!state.checks.changenow || !state.checks.trestly) return;
-      state.agreed = true;
-      write(AGREEMENTS_KEY, true);
+      const missing = missingAgreements(currentStep());
+      if (!missing.every((provider) => state.checks[provider])) return;
+      for (const provider of missing) { state.agreed[provider] = true; write(agreementKey(provider), true); }
       paint();
       reschedule();
       return;
@@ -2258,6 +2271,8 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       // address, amount and From were all settled on the order: it opens on the Review (K iOS
       // bbb15042 isSwapDeposit, K-Desktop 909f153)
       swapDeposit: from.locked, recipientName: "ChangeNOW",
+      // the exchange was made for this amount: a raised fee never comes out of it (K iOS 5.6 SlowSends keepsAmount)
+      keepsAmount: true,
       // read again at the swipe: another window may have paid this deposit while the Review was up
       // (audit 2026-12-05 S2)
       beforeSend: async () => {

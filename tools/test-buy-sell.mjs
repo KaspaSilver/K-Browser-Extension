@@ -47,7 +47,7 @@ check("the steps: the coin, where (buying), the order; Back one step, Cancel on 
   assert.match(swaps, /state\.payoutOverride = source\.kind === "chatting" \? \{ index: null, address: source\.address \}/);
   assert.match(swaps, /address = state\.payoutOverride\.address;/);
   assert.match(swaps, /stepNoteHtml\("kUSDT is paid from one address, and your Kaspa lands on that same address\."\)/);
-  assert.match(swaps, /const canBack = state\.agreed && !finishedStep\(step\) && state\.flowPath\.length > 0;/);
+  assert.match(swaps, /const canBack = !agreements && !finishedStep\(step\) && state\.flowPath\.length > 0;/);
 });
 
 check("the order: You Pay / You Get, no flip and no coin picker, Buy Kaspa / Sell Kaspa", () => {
@@ -68,7 +68,7 @@ check("a ChangeNOW order goes on to its deposit screen, checked every 10 s, then
   assert.match(swaps, /state\.flowPath\.push\(\{ kind: "kusdtDone", message: record\?\.text \|\| "Swap sent" \}\);/);
   assert.match(swaps, /\}, 10_000\);/);
   assert.match(swaps, /if \(String\(status \|\| ""\)\.toLowerCase\(\) === "finished"\) state\.flowPath\[state\.flowPath\.length - 1\] = \{ kind: "complete", id \};/);
-  assert.match(swaps, /const wanted = step\.kind === "deposit" && state\.agreed && handle\?\.isOpen\(\) && !document\.hidden;/, "only while it shows");
+  assert.match(swaps, /const wanted = step\.kind === "deposit" && handle\?\.isOpen\(\) && !document\.hidden;/, "only while it shows");
   assert.match(swaps, /swap\?\.toTicker === "kas" \? "Purchase Complete" : "Sale Complete"/);
   assert.doesNotMatch(swaps, /data-swap-add-portfolio/, "no Add to Portfolio since Portfolio left (2026-12-13)");
   // Send KAS from K: Send Kaspa filled in, then back on this order's deposit screen

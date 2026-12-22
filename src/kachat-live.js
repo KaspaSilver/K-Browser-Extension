@@ -15,6 +15,7 @@
 //
 // Left out on purpose: iOS's Message button on a name's owner (the wallet has no chats).
 
+import { groupedAmountText } from "./grouped-amount.js";
 import { app, esc, render, $, toast, ICONS, navHeader, unitText, showSheet, pageCycleHtml } from "./ui.js";
 import { KAS_UNIT, IS_TESTNET } from "./net.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage } from "./names.js";
@@ -55,7 +56,8 @@ function plain(sompi) {
 }
 
 /** "35 TKAS". */
-export function amount(sompi) { return `${plain(sompi)} ${KAS_UNIT}`; }
+// thousands grouped, "1,250 KAS" (K iOS 5.6 KaspaUnit.groupedAmount)
+export function amount(sompi) { return `${groupedAmountText(plain(sompi))} ${KAS_UNIT}`; }
 
 /** "+1.99 TKAS" / "-36.002 TKAS". */
 function signed(delta) {

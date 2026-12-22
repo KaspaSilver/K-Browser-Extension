@@ -427,12 +427,11 @@ function paintHome() {
           <button class="icon" id="lock" aria-label="Lock" title="Lock">${ICONS.lock}</button>
         </div>
       </header>
-      <div class="profile-title"><h1>Wallet</h1></div>
+      <div class="profile-title wallet-title"><h1>Wallet</h1>${s.scanning ? '<p class="muted wallet-scanning"><span class="spinner small-spin"></span><span>Scanning your addresses for balances…</span></p>' : ""}</div>
       <section class="profile-body">
         ${graceBannerHtml(s)}
         ${walletPriceCardHtml()}
         ${assetsRowHtml(assetsWorth(s))}
-        ${s.scanning ? '<p class="muted small center-text wallet-scanning"><span class="spinner small-spin"></span> Scanning your addresses for balances…</p>' : ""}
         ${hygieneCardHtml()}
         <div class="wallet-squares">
           ${squareHtml({ id: "address-book", title: "Contacts", icon: addressBook.CONTACTS_ICON, detail: String(addressBook.addressBookEntries().length) })}
@@ -442,6 +441,7 @@ function paintHome() {
       ${transactPillHtml()}
     </div>`, "home");
 
+  fitWallet();
   // a click on the balance copies the Chatting Address (K 5.6 c0c4ee64)
   const balanceButton = $("#balance");
   if (balanceButton) balanceButton.onclick = () => copyChattingAddress(main);
@@ -477,6 +477,15 @@ function paintHome() {
   $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
   $("#address-book").onclick = () => addressBook.showAddressBook({ onBack: showHome });
   $("#domains").onclick = () => { if (main) showDomains({ address: main, onBack: showHome }); };
+}
+
+/** The Wallet on one screen (K iOS 5.6 1b1327c7 showsPriceLine): the price card's line goes when the squares couldn't keep
+ *  their size with it. */
+function fitWallet() {
+  const body = app.querySelector(".profile-body");
+  if (!body) return;
+  body.classList.remove("no-price-line");
+  body.classList.toggle("no-price-line", body.scrollHeight > body.clientHeight + 1);
 }
 
 /** Claim Testnet Kaspa (testnet only): the faucet opens in a tab; a wallet open in its own tab watches the

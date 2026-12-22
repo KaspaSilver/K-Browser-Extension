@@ -126,7 +126,7 @@ await check("a finished order keeps the amounts that really moved (W5)", () => {
 });
 
 // --- the screens ------------------------------------------------------------------------------------
-await check("Swap asks what first; the agreements come before either swap, both boxes, and Cancel leaves", async () => {
+await check("Swap asks what first; the agreements come before either swap, its own service's only, and Cancel leaves", async () => {
   page.localStorage.clear();
   let closed = 0;
   await swaps.showSwapStart({ onClose: () => { closed += 1; } });
@@ -139,10 +139,13 @@ await check("Swap asks what first; the agreements come before either swap, both 
   assert.equal($("[data-swap-field]"), null, "no order before both are agreed to");
   assert.equal($("[data-swap-agree]").disabled, true);
   const box = async (kind) => { const el = $(`[data-swap-terms="${kind}"]`); el.checked = true; el.dispatchEvent(makeEvent("change")); await settle(); };
+  // only the service this swap uses is asked about (K iOS 5.6, owner 2026-12-15)
+  assert.match(text(), /Swap uses a service K doesn't run\. Read and agree before you continue\./);
+  assert.equal($('[data-swap-terms="trestly"]'), null, "kUSDT's isn't");
   await box("changenow");
-  assert.equal($("[data-swap-agree]").disabled, true, "one isn't enough");
-  await box("trestly");
   await click("[data-swap-agree]");
+  assert.equal(page.localStorage.getItem(`kachat-swap-agreements-v2-changenow:${MAIN.toLowerCase()}`), "true");
+  assert.equal(page.localStorage.getItem(`kachat-swap-agreements-v2-trestly:${MAIN.toLowerCase()}`), null);
   assert.ok($('[data-swap-field="send"]'));
   await click("[data-close]");
   assert.equal(closed, 1);

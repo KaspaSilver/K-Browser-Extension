@@ -11,6 +11,7 @@ import { slowSendSompi, slowSendWaitingText, SLOW_SEND_RAISE_TEXT } from "../sha
 import { onSubmittedTransaction } from "../shared/engine/transactions.js";
 import { ownAddressLabel } from "./own-addresses.js";
 import { trimmedKas } from "./send-pieces.js";
+import { updateSwapHistory } from "./swap-history.js";
 
 let owner = null;
 /** A Notifications row's target for a waiting payment: opens Raise the Fee. */
@@ -49,6 +50,13 @@ export const slowSends = createSlowSends({
       });
       if (rings) toast("Your Payment Is Still Waiting. Open it from Notifications to raise its fee.");
     },
+    // a ChangeNOW deposit's order names the try that counts (K iOS SwapService.sendReplaced)
+    follow: (item, old, next) => updateSwapHistory(item.owner, (list) => {
+      const swap = list.find((x) => String(x.kasSendTxId || "").toLowerCase() === old);
+      if (!swap) return false;
+      swap.kasSendTxId = next;
+      return list;
+    }),
     settled: (item) => bell.dropFor(item.owner, rowId(item)),
     through: (item) => toast(`Your Payment Went Through: ${slowSendSummary(item)}`),
     dropped: (item) => {

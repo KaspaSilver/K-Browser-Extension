@@ -217,7 +217,7 @@ await check("Buy Kaspa with kUSDT: none held turns Buy off with the note and Buy
   assert.match(swaps, /const best = kusdtHoldingPick\(\{ choices: state\.kusdtDestinations, pickedAddress: kusdtTarget\(\)\?\.address, pickedByPerson: state\.kusdtFromPickedByPerson \}\);/);
   assert.match(swaps, /resetPickedAddressUnlessListed\(state\.kusdtDestinations\);/, "M5");
   // full coin names: the chip wraps, the title takes two lines
-  assert.match(swaps, /classList\.toggle\("swap-form-title", state\.agreed && step\.kind === "form"\)/);
+  assert.match(swaps, /classList\.toggle\("swap-form-title", !agreements && step\.kind === "form"\)/);
   assert.match(css, /\.panel-bar \.nav-title\.swap-form-title \{/);
   assert.match(css, /-webkit-line-clamp: 2;/);
   assert.match(css, /\.swap-card-row \.swap-badge \{ flex: 0 1 auto; min-width: 0; border-radius: 18px; white-space: normal; \}/);

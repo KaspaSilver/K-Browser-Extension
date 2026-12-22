@@ -31,7 +31,7 @@ import {
   app, esc, render, $, toast, copyText, copySecret, settings, saveSettings, ICONS, navHeader, passwordGate,
 } from "./ui.js";
 import { kusdtCoinIconHtml } from "./kusdt-icons.js";
-import { ENDPOINT_DEFAULTS, DEFAULT_MAINNET_INDEXER, getEndpoint, getEndpointOverride, setEndpoint } from "../shared/engine/endpoints.js";
+import { ENDPOINT_DEFAULTS, DEFAULT_MAINNET_INDEXER, DEFAULT_TRUSTED_NODE, getEndpoint, getEndpointOverride, setEndpoint } from "../shared/engine/endpoints.js";
 import { tabTopHtml, bindTabTop, paintStatusDot } from "./dock.js";
 import { kachatRegistry } from "./kachat-names.js";
 import { KachatNamesService } from "../shared/engine/kachat-names/service.js";
@@ -118,6 +118,7 @@ export async function showSettings(opts) {
           <span class="settings-label">${ICONS.logout}<span>Log Out</span></span>
         </button>
       </div>` : ""}
+      ${appVersionLabel() ? `<p class="settings-version">${esc(appVersionLabel())}</p>` : ""}
     </section>`, "settings");
   if (isDockTab) { bindTabTop({ onDot: checkConnection }); watchConnection(); } else $("#back").onclick = onBack;
   const on = (id, fn) => { const row = $(`#${id}`); if (row) row.onclick = fn; };
@@ -573,6 +574,7 @@ async function connectionSummary(id) {
   if (id === "node") {
     const pinned = getEndpoint("trustedNode");
     if (!pinned) return "Automatic Scan";
+    if (pinned === DEFAULT_TRUSTED_NODE) return "Default (Recommended)";
     const book = (await settings())[BOOK_KEY];
     return (Array.isArray(book) ? book : []).find((entry) => entry.address === pinned)?.label || pinned;
   }
@@ -622,7 +624,8 @@ async function showConnectionSection({ onBack }) {
 
   const nodeChoices = () => {
     const pinned = getEndpoint("trustedNode");
-    const list = [["", "Default (Recommended)"]];
+    // testnet has a default node of its own, and scanning is the other choice (K iOS 5.6 c0c4ee64)
+    const list = DEFAULT_TRUSTED_NODE ? [[DEFAULT_TRUSTED_NODE, "Default (Recommended)"], ["", "Automatic Scan"]] : [["", "Default (Recommended)"]];
     for (const entry of draft.book) list.push([entry.address, entry.label || entry.address]);
     if (pinned && !list.some(([address]) => address === pinned)) list.push([pinned, pinned]);
     return list;
@@ -646,7 +649,7 @@ async function showConnectionSection({ onBack }) {
           ${draft.nodeError ? `<div class="form-row error-text small">${esc(draft.nodeError)}</div>` : ""}
           ${pinned ? '<div class="form-row"><span class="accent small">Connected only to this node</span></div>' : ""}
         </div>
-        <div class="form-footer">Default finds a public Kaspa node for you and comes back to the last one that answered. Choosing a specific node connects only to it, without falling back to others. Doesn't affect the usernames or explorer on the other tabs. Add custom addresses to the IP Address Book below to select them here.</div>
+        <div class="form-footer">${DEFAULT_TRUSTED_NODE ? "Automatic Scan" : "Default"} finds a public Kaspa node for you and comes back to the last one that answered. Choosing a specific node connects only to it, without falling back to others. Doesn't affect the usernames or explorer on the other tabs. Add custom addresses to the IP Address Book below to select them here.</div>
       </div>
 
       <div class="form-section">

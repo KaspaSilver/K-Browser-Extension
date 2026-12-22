@@ -1166,7 +1166,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
         ${chattingCard}
         ${state.list && !rows.length ? `
           <div class="km-empty"><span class="muted">${SF.creditcard}</span><div class="km-title">No Spending Addresses</div>
-          <p class="muted small">Add one with + to start sending payments from a separate address than the one you chat from.</p></div>` : ""}
+          <p class="muted small">Generate one below to start sending payments from a separate address than the one you chat from.</p></div>` : ""}
         ${rows.map((row) => `
           <div class="swipe-wrap" data-swipe="${row.index}">
             <button class="swipe-hide" tabindex="-1" aria-label="Hide Address">${SF.eyeSlashFill}<span>Hide</span></button>

@@ -421,7 +421,7 @@ export function mountMultiPickList(list, { picks = [], exclude = [], single = fa
     const every = rows.length > 0 && rows.every((r) => picked.has(r.address));
     const unreadHtml = answered && unread ? `<p class="ss-pick-unread"><span>${esc(MULTI_PICK_TEXT.unread)}</span><button type="button" class="link-button small" data-pick-retry>Retry</button></p>` : "";
     list.innerHTML = rows.length ? `
-      ${single ? "" : `<div class="ss-pick-bar"><span class="ss-pick-total">${picked.size ? esc(unitText(`${trimmedKas(total)} ${KAS_UNIT}`)) : ""}</span><button type="button" class="link-button small" data-pick-all>${every ? "Deselect All" : "Select All"}</button></div>`}
+      ${single ? "" : `<div class="ss-pick-bar"><span class="ss-pick-total"><span class="muted tiny">${picked.size} picked</span><strong>${esc(unitText(`${trimmedKas(total)} ${KAS_UNIT}`))}</strong></span><button type="button" class="link-button small" data-pick-all>${every ? "Deselect All" : "Select All"}</button></div>`}
       ${rows.map((r) => {
         const on = picked.has(r.address);
         return `<button type="button" class="ss-source-row${on ? " current" : ""}" role="${single ? "radio" : "checkbox"}" aria-checked="${on}" data-pick="${esc(r.address)}">

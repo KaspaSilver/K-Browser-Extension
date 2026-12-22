@@ -1437,3 +1437,6 @@ body.tab #app:has(> .screen > .spacer) { height: calc(100vh - 48px - var(--dock-
 .kpub-blurb { margin: 0; text-align: center; }
 .kpub-qr { padding: 0; background: none; border: 0; }
 .kpub-notes { align-self: stretch; }
+
+/* the version under everything on Settings (K iOS 5.6, owner 2026-12-14) */
+.settings-version { margin: 4px 0 0; text-align: center; font-size: 12px; color: var(--muted); }

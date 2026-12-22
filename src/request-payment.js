@@ -101,7 +101,7 @@ export function showRequestPayment(opts = {}) {
         { id: "req-choose", title: "Choose an Address", on: state.destination === "chosen" },
       ])}
       ${state.destination === "fresh"
-        ? (fresh ? `${addressResolutionHtml({ address: fresh })}${stepNoteHtml("A brand-new address of yours that has never been used or handed out.")}`
+        ? (fresh ? `${addressResolutionHtml({ address: fresh, name: "Fresh Address" })}${stepNoteHtml("A brand-new address of yours that has never been used or handed out.")}`
           : '<div class="ss-list-loading"><span class="spinner"></span></div>')
         : stepNoteHtml("Pick which of your addresses gets paid.")}`);
     host.querySelector("#req-fresh").onclick = () => {
@@ -214,6 +214,9 @@ export function showRequestPayment(opts = {}) {
     handle.refresh();
   };
 
+  /** Who the request pays, by name (K iOS 5.6): "Fresh Address", or the one picked. */
+  const paidToHtml = () => addressResolutionHtml({ address: address() || "", name: state.destination === "fresh" ? "Fresh Address" : state.chosen?.label || null });
+
   // --- Review -------------------------------------------------------------------------------
   const memoNote = () => (address() === state.chatting
     ? "The payment lands in your chat with whoever pays, with the memo."
@@ -230,7 +233,7 @@ export function showRequestPayment(opts = {}) {
         ${amountHtml}
         <div class="ss-review-stack">
           <div class="ss-label">Paid to</div>
-          <div id="req-paid-to">${addressResolutionHtml({ address: address() || "" })}</div>
+          <div id="req-paid-to">${paidToHtml()}</div>
         </div>
         <div class="req-memo-card">
           <textarea id="req-memo" class="req-memo" rows="2" placeholder="What it's for (optional)">${esc(state.memo)}</textarea>
@@ -265,7 +268,7 @@ export function showRequestPayment(opts = {}) {
     if (!here() || flow.current !== "review") return;
     // "Paid to" is the address the link pays: the reserved one once Copy has reserved it
     const paidTo = handle.el.querySelector("#req-paid-to");
-    if (paidTo) paidTo.innerHTML = unitText(addressResolutionHtml({ address: address() || "" }));
+    if (paidTo) paidTo.innerHTML = unitText(paidToHtml());
     handle.refresh();
     const share = handle.el.querySelector("#req-share");
     if (share) share.disabled = !canMake() || state.working;
