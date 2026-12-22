@@ -21,6 +21,8 @@ import {
 export const SLOW_SENDS_KEY = "kachat-slow-sends-v1-";
 /** A payment waits this long before Notifications says so (K 25 s). */
 export const TELL_AFTER_MS = 25_000;
+/** Not dropped while a node held it this recently, longer than its coins stay held back. */
+const LAST_SEEN_MS = 900_000;
 /** How long a send stays on "Sending" for its block (K showsWaiting). */
 export const LANDING_MS = 10_000;
 const lower = (value) => String(value || "").trim().toLowerCase();
@@ -204,7 +206,10 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
       if (!kept) continue;
       if (result?.landed) { done(item.id, result.landed, owner); continue; }
       const age = now() - Number(item.startedAt || now());
+      // a raise starts a node's day over
+      const tryAge = now() - Number(item.raisedAt || item.startedAt || now());
       if (result === "waiting") {
+        if (now() - Number(kept.seenAt || 0) > 60_000) update(item.id, (entry) => { entry.seenAt = now(); });
         // its coins stay out of every pick for as long as it waits
         await engine.hold?.(item);
         unknownSince.delete(item.id);
@@ -213,8 +218,8 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
         unknownSince.set(item.id, { since: seen.since, looks: seen.looks + 1 });
         // longer than its coins stay held back, and over several looks: one node's bad answer isn't "dropped".
         // One a day old was dropped by every node long since, so a short visit of the popup settles it too.
-        const long = age > 3_600_000 && now() - seen.since > 900_000 && seen.looks + 1 >= 4;
-        const dayOld = age > 90_000_000 && seen.looks + 1 >= 4;
+        const long = tryAge > 3_600_000 && now() - seen.since > LAST_SEEN_MS && seen.looks + 1 >= 4;
+        const dayOld = tryAge > 90_000_000 && now() - Number(kept.seenAt || 0) > LAST_SEEN_MS && seen.looks + 1 >= 4;
         if (long || dayOld) { await dropped(kept, owner); continue; }
       }
       if (result !== "waiting" || kept.isTold || age <= TELL_AFTER_MS || onScreen.has(item.id)) continue;
@@ -235,7 +240,7 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     // sent again, it spends these same coins first, so both can't land: no longer held back, and marked to lead
     // the next pick (K audit 2026-12-17-2 H1)
     const keys = coinKeys(item);
-    engine.release?.(keys);
+    await engine.release?.(keys);
     await engine.leadWith?.(keys);
     call("dropped", item);
   }
@@ -269,16 +274,28 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     if (!outputs) throw slowSendFailure(slowSendAmountIsFixed(item) ? "amountFixed" : "notEnough");
     if (!slowSendReplaces(await engine.kaspa(), item, wanted)) throw slowSendFailure("tooLow");
     const old = slowSendShownId(item);
-    const add = (entry, txid) => { if (!entry.txIds.includes(txid)) { entry.txIds.push(txid); entry.amounts.push(String(outputs[0].sompi)); } entry.outputs = outputs; };
+    // Saved before it's sent, the one before still the one named: a popup closed before the node answers would
+    // otherwise never know the try that counts, and say it didn't go through.
+    const add = (entry, txid) => {
+      if (!entry.txIds.includes(txid)) { entry.txIds.push(txid); entry.amounts.push(String(outputs[0].sompi)); }
+      entry.outputs = outputs;
+      entry.raisedAt = now();
+    };
+    const onSigned = (id_) => update(item.id, (entry) => { add(entry, lower(id_)); entry.follows = old; }, owner);
     let txid;
     try {
-      txid = lower(await engine.raise({ item, outputs }));
+      txid = lower(await engine.raise({ item, outputs, onSigned }));
     } catch (error) {
       if (error?.answerLost && error.txid) {
         // nobody can say which try counts yet: it's known, and the one before stays named until one lands
-        update(item.id, (entry) => { add(entry, lower(error.txid)); entry.follows = old; }, owner);
+        onSigned(error.txid);
         return lower(error.txid);
       }
+      // refused: as it was
+      update(item.id, (entry) => {
+        entry.txIds = item.txIds; entry.amounts = item.amounts; entry.outputs = item.outputs; entry.follows = item.follows;
+        if (item.raisedAt) entry.raisedAt = item.raisedAt; else delete entry.raisedAt;
+      }, owner);
       const again = await look(findIn(read(owner), item.id) || item);
       if (again?.landed) { done(item.id, again.landed, owner); throw slowSendFailure("landed"); }
       const text = String(error?.message || error || "").toLowerCase();

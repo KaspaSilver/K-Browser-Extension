@@ -44,8 +44,10 @@ function world() {
         look: async (item) => { for (const id of [...item.txIds].reverse()) { const s = net.state.get(id); if (s === "landed") return { landed: id }; if (s === "waiting") return "waiting"; } return "unknown"; },
         coinsThere: async () => net.there,
         feeEstimate: async () => { if (!net.estimate) throw new Error("none"); return net.estimate; },
-        raise: async ({ item, outputs }) => {
+        raise: async ({ item, outputs, onSigned }) => {
           const tx = buildRaisedSlowSend(kaspa, item, outputs, { [SOURCE]: { privateKey: KEY } });
+          onSigned(String(tx.id));
+          if (net.closes) { for (const id of item.txIds) net.state.set(id, "gone"); net.state.set(String(tx.id), "waiting"); return new Promise(() => {}); }
           if (net.refuse) { const e = net.refuse; if (e.answerLost) e.txid = String(tx.id); throw e; }
           net.raised.push(tx); for (const id of item.txIds) net.state.set(id, "gone"); net.state.set(String(tx.id), "waiting");
           return String(tx.id);
@@ -54,7 +56,7 @@ function world() {
       },
       storage, now: () => clock, locks: null,
       wait: async (ms) => { clock += ms; await new Promise((r) => setImmediate(r)); },
-      hooks: { tell: hook("tell"), through: hook("through"), dropped: hook("dropped"), settled: hook("settled") },
+      hooks: { tell: hook("tell"), through: hook("through"), dropped: hook("dropped"), settled: hook("settled"), follow: hook("follow") },
     });
     return { slow, told };
   };
@@ -143,6 +145,50 @@ await check("a raise whose answer was lost keeps both tries; whichever lands set
   await slow.lookAll();
   assert.equal(slow.pending(raised), null);
   assert.equal(told.at(-1)[0], "settled");
+});
+
+await check("the popup closes mid-raise: the new try is known, still waiting, and never said to have failed (review 2)", async () => {
+  const w = world(); const first = w.open();
+  const id = await sendOut([coin(20, 5e8)], "1.5");
+  first.slow.watch(watchArgs(id)); w.net.state.set(id, "waiting");
+  w.net.closes = true;
+  first.slow.raise(id, 10_000_000n);
+  await new Promise((r) => setTimeout(r, 50));
+  first.slow.reset();
+  const next = w.open(); next.slow.list();
+  w.pass(3_700_000);
+  for (let i = 0; i < 6; i += 1) { await next.slow.lookAll(); w.pass(400_000); }
+  assert.ok(!next.told.some((t) => t[0] === "dropped"));
+  const item = next.slow.pending(id);
+  assert.equal(item.txIds.length, 2); assert.equal(item.follows, id);
+  w.net.state.set(item.txIds[1], "landed");
+  await next.slow.lookAll();
+  assert.deepEqual(next.told.at(-3).slice(0, 2), ["follow", id]);
+  next.slow.reset();
+});
+
+await check("a raise the node refuses leaves the payment as it was", async () => {
+  const w = world(); const { slow } = w.open();
+  const id = await sendOut([coin(21, 5e8)], "1.5");
+  const before = structuredClone(slow.watch(watchArgs(id))); w.net.state.set(id, "waiting");
+  w.net.refuse = new Error("Rejected transaction: fee rate");
+  await assert.rejects(slow.raise(id, 10_000_000n), (e) => e.slowSend === "tooLow");
+  const now = slow.pending(id);
+  assert.deepEqual([now.txIds, now.outputs, now.amounts, now.follows], [before.txIds, before.outputs, before.amounts, null]);
+  slow.reset();
+});
+
+await check("a day old but seen waiting minutes ago isn't dropped yet; a raise starts the day over (review 1)", async () => {
+  const w = world(); const { slow, told } = w.open();
+  const id = await sendOut([coin(22, 5e8)], "1.5");
+  slow.watch(watchArgs(id)); w.net.state.set(id, "waiting");
+  w.pass(100_000_000); await slow.lookAll();
+  w.net.state.set(id, "gone");
+  for (let i = 0; i < 6; i += 1) await slow.lookAll();
+  assert.equal(slow.list().length, 1);
+  w.pass(1_000_000); for (let i = 0; i < 2; i += 1) await slow.lookAll();
+  assert.equal(told.at(-1)[0], "dropped");
+  slow.reset();
 });
 
 await check("two windows: a change in one is seen by the other, and it's told once", async () => {

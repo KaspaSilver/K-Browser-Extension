@@ -100,7 +100,7 @@ await check("refused, nothing sent: a higher fee than the Review, other payers, 
   const picks = [pick(0, r0), pick(null, main)];
   const sent = node.log.length;
   await assert.rejects(wallet.sendMulti({ picks, recipient: DEST, amountSompi: 100_000_000n, extraFeeSompi: 50_000n, expectedFeeSompi: 1n }), (e) => /fee/i.test(e.message) && e.feeSompi > 50_000n);
-  await assert.rejects(wallet.sendMulti({ picks, recipient: DEST, amountSompi: 100_000_000n, expectedFrom: new Set([main]) }), (e) => e.feeSompi > 0n);
+  await assert.rejects(wallet.sendMulti({ picks, recipient: DEST, amountSompi: 100_000_000n, expectedFrom: new Set([main]) }), (e) => e.code === wallet.MULTI_CHANGED);
   await assert.rejects(wallet.sendMulti({ picks, recipient: DEST, amountSompi: 900_000_000n }), /more than the addresses you picked hold/);
   node.fund(q1, 2e8);
   await assert.rejects(wallet.sendMulti({ picks: [pick(Q + 1, q1), pick(0, r0)], recipient: q1, amountSompi: 100_000_000n }), /can't pay itself/);
@@ -137,6 +137,46 @@ await check("a waiting payment's change isn't spent, and a plain send from the s
   await wallet.send({ source: { kind: "spending", index: 1 }, destination: DEST, amountKas: "1", askPassword: false });
   await assert.rejects(wallet.send({ source: { kind: "spending", index: 1 }, destination: DEST, amountKas: "1", askPassword: false }));
   node.mine();
+});
+
+// --- the review of 2026-12-22 ----------------------------------------------------------------------
+await check("Max with a last coin worth less than it costs to spend: what the Review said goes out (review 3)", async () => {
+  node.mine();
+  const [a, b] = [await spending(20), await spending(21)];
+  node.fund(a, 3e8); node.fund(b, 50_000);
+  const picks = [pick(20, a), pick(21, b)];
+  const plan = await wallet.planMulti({ picks, recipient: DEST, amountSompi: null });
+  assert.equal(plan.leaving.length, 2);
+  const expected = { expectedFeeSompi: plan.feeSompi, expectedFrom: new Set(plan.leaving.map((l) => l.address)) };
+  await assert.rejects(wallet.sendMulti({ picks, recipient: DEST, amountSompi: plan.amount - 1n, max: true, ...expected }), (e) => e.code === wallet.MULTI_CHANGED);
+  const result = await wallet.sendMulti({ picks, recipient: DEST, amountSompi: plan.amount, max: true, ...expected });
+  assert.equal(result.amountSompi, plan.amount);
+  assert.equal(node.balance(a) > 0n && node.log.at(-1).spends.length, 2);
+  node.mine();
+});
+
+await check("a dropped payment's coins: free in every window's list, and the resend spends the same ones (review 1)", async () => {
+  const a = await spending(22);
+  node.fund(a, 2e8); node.fund(a, 9e8);
+  const source = { kind: "spending", index: 22 };
+  await wallet.send({ source, destination: DEST, amountKas: "1", askPassword: false });
+  const first = node.log.at(-1);
+  await wallet.holdSlowSendCoins({ coins: first.spends.map((key) => ({ txId: key.split(":")[0], index: Number(key.split(":")[1]), address: a })) });
+  node.drop();
+  await wallet.releaseSlowSendCoins(first.spends);
+  await wallet.rememberUnknownCoins(first.spends);
+  await wallet.send({ source, destination: DEST, amountKas: "1", askPassword: false });
+  assert.ok(node.log.at(-1).spends.some((key) => first.spends.includes(key)), "they conflict, so both can't land");
+  node.mine();
+});
+
+await check("Fresh Address isn't given again once it's off the waiting list or was paid (review 5)", async () => {
+  const one = await wallet.freshSelfSendAddress();
+  await wallet.hideAllSpending();
+  const two = await wallet.freshSelfSendAddress();
+  assert.notEqual(two.address, one.address, "Hide All: Kaspa on it wouldn't show");
+  node.fund(two.address, 1e8);
+  assert.notEqual((await wallet.freshSelfSendAddress()).address, two.address, "a send that landed after all");
 });
 
 await check("Fresh Address for a send to yourself: quantum-protected, given again until a send uses it", async () => {

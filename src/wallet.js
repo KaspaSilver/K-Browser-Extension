@@ -26,7 +26,7 @@ import {
 } from "../shared/engine/quantum.js";
 import { createRpc, probeRpc, disconnectRpc, getNodeRegistrySnapshot, forgetEndpoint, markBadNode, knownPublicNodes } from "../shared/engine/rpc.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, noteSpentOutpoints, releaseSpentOutpoints, planMultiSend, multiSendLeaving, buildMultiSendTx, checkFeeAgainstReview, sendFeeChangedError, JUST_SPENT_HOLD_MS, markUnknownOutcome, submittedTransactionSnapshot, noteSubmittedTransaction, isTransactionKnown, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, noteSpentOutpoints, releaseSpentOutpoints, planMultiSend, multiSendLeaving, buildMultiSendTx, checkFeeAgainstReview, JUST_SPENT_HOLD_MS, markUnknownOutcome, submittedTransactionSnapshot, noteSubmittedTransaction, isTransactionKnown, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
 import { slowSendOutputAddress, slowSendFailure, buildRaisedSlowSend } from "../shared/engine/slow-sends.js";
 import { isRpcConnectionError } from "../shared/engine/rpc.js";
 import { checkedUtxoAnswer } from "../shared/engine/amounts.js";
@@ -688,6 +688,22 @@ async function withRpc(fn) {
 // list is fetched fresh.
 const SPENT_COINS_KEY = netKey("kachat.spentCoins");
 let spentCoins = {};
+// Coins let go before their time, by when (a payment the network dropped, releaseSlowSendCoins): every window
+// drops the hold it still has from before then, or a resend would pick other coins and both could land.
+const RELEASED_COINS_KEY = netKey("kachat.releasedCoins");
+const COIN_HOLDS_LOCK = "kapay-coin-holds";
+async function dropReleased(holds) {
+  let released = null;
+  try { released = await getSession(RELEASED_COINS_KEY); } catch { released = null; }
+  if (!released || !Object.keys(released).length) return holds;
+  const kept = {};
+  const gone = [];
+  for (const [key, hold] of Object.entries(holds)) {
+    if (hold.until - SPENT_COIN_HOLD_MS <= Number(released[key.toLowerCase()] || 0)) gone.push(key); else kept[key] = hold;
+  }
+  releaseSpentOutpoints(gone);
+  return kept;
+}
 function pushHolds() {
   const now = Date.now();
   spentCoins = liveHolds(spentCoins, now);
@@ -716,7 +732,7 @@ async function currentHolds() {
   await currentUnknownCoins();
   let stored = null;
   try { stored = await getSession(SPENT_COINS_KEY); } catch { stored = null; }
-  spentCoins = mergeHolds(spentCoins, stored);
+  spentCoins = await dropReleased(mergeHolds(spentCoins, stored));
   pushHolds();
   return spentCoins;
 }
@@ -730,12 +746,12 @@ async function holdCoins(keys, address) {
     // read, merged and written back in turn with every other window (audit 2026-11-13): two sends
     // at once in two windows can't each write over the other's holds
     const update = async () => {
-      spentCoins = mergeHolds(spentCoins, await getSession(SPENT_COINS_KEY));
+      spentCoins = await dropReleased(mergeHolds(spentCoins, await getSession(SPENT_COINS_KEY)));
       pushHolds();
       await setSession(SPENT_COINS_KEY, spentCoins);
     };
     const locks = globalThis.navigator?.locks;
-    await (locks?.request ? locks.request("kapay-coin-holds", update) : update());
+    await (locks?.request ? locks.request(COIN_HOLDS_LOCK, update) : update());
   } catch (error) {
     logWarn("[KaPay] couldn't keep a send's coins for other windows:", error);
   }
@@ -1195,6 +1211,9 @@ export async function compound(source, totalFeeKas = null, { fromAddress = null,
 // several of your own addresses to one place, in one transaction. The plan is the engine's (planMultiSend).
 // `picks`: [{ kind: "main" | "spending", index, address }], as the From list ticks them.
 
+/** The coins changed since the Review: other addresses would pay, or Max is another amount. Nothing was sent. */
+export const MULTI_CHANGED = "MULTI_CHANGED";
+export const MULTI_CHANGED_MESSAGE = "What your addresses hold changed, so nothing was sent. Check the Review again.";
 const pickSource = (pick) => (pick.kind === "spending" ? { kind: "spending", index: pick.index } : { kind: "main" });
 /** What the picked addresses can spend now: each one's coins, held and covenant-bound ones left out. */
 async function multiSendSources(picks) {
@@ -1234,7 +1253,7 @@ export async function planMulti({ picks, recipient, amountSompi = null, extraFee
  * last address spent from; a quantum one's to a fresh quantum slot, which takes its place. Never anything back onto a
  * quantum key this send puts on chain.
  */
-export async function sendMulti({ picks, recipient, amountSompi, extraFeeSompi = 0n, expectedFeeSompi = null, expectedFrom = null }) {
+export async function sendMulti({ picks, recipient, amountSompi, max = false, extraFeeSompi = 0n, expectedFeeSompi = null, expectedFrom = null }) {
   const amount = BigInt(amountSompi);
   if (amount <= 0n) throw new Error("Amount must be greater than 0.");
   const k = await kaspa();
@@ -1256,10 +1275,16 @@ export async function sendMulti({ picks, recipient, amountSompi, extraFeeSompi =
     kaspa: k, withRpc, onSpent: holdSpent, onUnknown: rememberUnknownCoins, holding: () => picks.some((pick) => heldCoinCount(pick.address) > 0),
     unit: KAS_UNIT, orphanPool: false,
     start: async (engine) => {
-      plan = planMultiSend({ kaspa: engine.kaspa, sources: await multiSendSources(picks), amountSompi: amount, recipientAddress: recipient, extraFeeSompi, freshChangeAddress: pricing });
+      // Max is planned as Max, as the Review was: planned as its amount, a last coin worth less than it costs to spend
+      // would be left out, and other addresses than the Review's would pay
+      plan = planMultiSend({ kaspa: engine.kaspa, sources: await multiSendSources(picks), amountSompi: max ? null : amount, recipientAddress: recipient, extraFeeSompi, freshChangeAddress: pricing });
       used = [...new Set(plan.coins.map((coin) => coin.address))];
-      // the Review lists who pays: other addresses than those, and it's shown again first (K audit 2026-12-17 M3)
-      if (expectedFrom && (expectedFrom.size !== used.length || used.some((a) => !expectedFrom.has(a)))) throw sendFeeChangedError(plan.feeSompi);
+      // the Review lists who pays, and Max's amount: anything else, and it's shown again first (K audit 2026-12-17 M3)
+      if ((max && plan.amount !== amount) || (expectedFrom && (expectedFrom.size !== used.length || used.some((a) => !expectedFrom.has(a))))) {
+        const changed = new Error(MULTI_CHANGED_MESSAGE);
+        changed.code = MULTI_CHANGED;
+        throw changed;
+      }
       checkFeeAgainstReview(plan.feeSompi, expectedFeeSompi);
       const to = String(recipient).toLowerCase();
       if (used.some((address) => walletAt(address).from.quantum && address.toLowerCase() === to)) {
@@ -1359,10 +1384,19 @@ export async function holdSlowSendCoins(item) {
   for (const coin of item?.coins || []) byAddress.set(coin.address, [...(byAddress.get(coin.address) || []), `${String(coin.txId).toLowerCase()}:${coin.index}`]);
   for (const [address, keys] of byAddress) await holdCoins(keys, address);
 }
-/** One the network dropped: its coins are free again, and lead the next pick, so a resend can't pay twice. */
-export function releaseSlowSendCoins(keys) {
-  const gone = new Set((keys || []).map((key) => String(key).toLowerCase()));
-  spentCoins = Object.fromEntries(Object.entries(spentCoins).filter(([key]) => !gone.has(key.toLowerCase())));
+/** One the network dropped: its coins are free again in every window, and lead the next pick, so a resend can't pay
+ *  twice (a hold left behind would have it pick other coins). */
+export async function releaseSlowSendCoins(keys) {
+  const at = Date.now();
+  const update = async () => {
+    const released = Object.fromEntries(Object.entries((await getSession(RELEASED_COINS_KEY)) || {}).filter(([, when]) => at - Number(when) < 2 * SPENT_COIN_HOLD_MS));
+    for (const key of keys || []) released[String(key).toLowerCase()] = at;
+    await setSession(RELEASED_COINS_KEY, released);
+    spentCoins = await dropReleased(mergeHolds(spentCoins, await getSession(SPENT_COINS_KEY)));
+    await setSession(SPENT_COINS_KEY, spentCoins);
+  };
+  const locks = globalThis.navigator?.locks;
+  await (locks?.request ? locks.request(COIN_HOLDS_LOCK, update) : update());
   releaseSpentOutpoints(keys);
 }
 export { rememberUnknownCoins };
@@ -1374,8 +1408,9 @@ export function feeEstimate() { return namesNodeMethods().getFeeEstimate(); }
  * The same payment, same coins, at `outputs` (slowSendOutputsAtFee), signed and sent in the waiting one's place
  * (submitTransactionReplacement). Each coin signs with its own address's key, checked against that address. Returns the
  * new id; throws when the node refused it, `answerLost` (with `txid`) when nobody can say whether it took it.
+ * `onSigned(txid)` runs before anything is sent: the popup can close before the node answers.
  */
-export async function raiseSlowSend({ item, outputs }) {
+export async function raiseSlowSend({ item, outputs, onSigned = null }) {
   const signers = {};
   let accountId = null;
   for (const coin of item?.coins || []) {
@@ -1394,6 +1429,7 @@ export async function raiseSlowSend({ item, outputs }) {
   const txid = String(tx.id).toLowerCase();
   const node = await connection();
   noteSubmittedTransaction(tx);
+  onSigned?.(txid);
   try {
     if (typeof node?.submitTransactionReplacement !== "function") throw new Error("This node can't raise a fee.");
     let timer = null;
@@ -2047,20 +2083,24 @@ export async function freshSelfSendAddress() {
   const { account } = await activeState();
   const take = async () => {
     const saved = await getLocal(selfSendFreshKey(account.id));
-    if (saved && (await knownUsedState(saved)) !== true) return { address: saved, reserved: false };
-    const { address } = await reserveFreshSpendingAddress();
-    await setLocal(selfSendFreshKey(account.id), address);
-    return { address, reserved: true };
+    // only while it still waits for its first payment: Hide All ends that (Kaspa on it wouldn't show), and one that
+    // was paid after all, a "Not confirmed" that landed, is used
+    const waiting = saved?.address && (await spendingState(account.id)).receiveWaiting.includes(saved.index);
+    if (waiting && (await addressUsedOrFunded(saved.address)) !== true) return { address: saved.address, accountId: account.id, reserved: false };
+    const { index, address, accountId } = await reserveFreshSpendingAddress();
+    if (accountId !== account.id) throw new Error("Couldn't make a new address.");
+    await setLocal(selfSendFreshKey(account.id), { index, address });
+    return { address, accountId, reserved: true };
   };
   const locks = globalThis.navigator?.locks;
   const result = await (locks?.request ? locks.request(`kapay-self-send-${account.id}`, take) : take());
   if ((await activeAccountSecrets()).id !== account.id) throw new Error("Couldn't make a new address.");
   return result;
 }
-/** A send went to it: the next Fresh Address is another. */
-export async function noteSelfSendUsed(address) {
-  const key = selfSendFreshKey((await activeAccountSecrets()).id);
-  if (String((await getLocal(key)) || "").toLowerCase() === String(address || "").toLowerCase()) await removeLocal(key);
+/** A send went to it, or may have: the next Fresh Address is another. `accountId`: whose it is, whichever is open by now. */
+export async function noteSelfSendUsed(address, accountId = null) {
+  const key = selfSendFreshKey(accountId || (await activeAccountSecrets()).id);
+  if (String((await getLocal(key))?.address || "").toLowerCase() === String(address || "").toLowerCase()) await removeLocal(key);
 }
 
 // Generate Quantum-Resistant Address (iOS bba1b1e lowestUnusedQuantumAddress; made only on purpose

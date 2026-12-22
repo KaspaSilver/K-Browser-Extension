@@ -183,6 +183,7 @@ export function showSend(opts) {
   const totalFeeSompi = () => { const fee = totalFeeKas(); return fee == null ? null : kasNumberToSompi(fee); };
   /** Coins this send leaves at a quantum-protected From address, behind the key it puts on chain. */
   const coinsLeftBehind = () => {
+    if (isMulti()) return Number(multiPlanNow()?.coinsLeftBehind) || 0;
     if (!isQuantumSource()) return 0;
     if (opts.compound) return Math.max(0, (state.coins?.length || 0) - MAX_SEND_INPUT_LIMIT);
     return Number((state.maxMode ? state.maxPin : state.base)?.coinsLeftBehind) || 0;
@@ -302,8 +303,10 @@ export function showSend(opts) {
   const titleLine = () => (opts.title ? stepNoteHtml(opts.title) : "");
 
   // --- loading ----------------------------------------------------------------------------
+  let loadingAddress = null; // whose coins are being read
   const load = async () => {
     const address = opts.fromAddress;
+    loadingAddress = address;
     wallet.utxoLabels(address).then((labels) => { state.labels = labels; }).catch(() => {});
     state.coinsUnread = false;
     try {
@@ -312,6 +315,8 @@ export function showSend(opts) {
       if (address !== opts.fromAddress) return;
       logWarn("[KaPay] coins unreadable:", error);
       state.coinsUnread = true;
+    } finally {
+      if (loadingAddress === address) loadingAddress = null;
     }
     const currency = (await settings()).currency || "usd";
     state.currency = currency;
@@ -706,9 +711,9 @@ export function showSend(opts) {
     items.push({ title: "Fresh Address", hint: "Quantum Protected", startsGroup: items.length > 0, icon: OWN_ICON.plus, action: pickFresh });
     return items;
   };
-  const pickOwn = (address, name) => {
+  const pickOwn = (address, name, accountId = null) => {
     if (!here() || flow.current !== "to") return;
-    state.ownPick = { address, name };
+    state.ownPick = { address, name, accountId };
     setRecipientText(address);
   };
   /** Reserved once and given again until a send uses it, so picking it and leaving uses nothing up. */
@@ -730,7 +735,7 @@ export function showSend(opts) {
       if (problem) { problem.textContent = "Couldn't reach the network. Try again in a moment."; problem.hidden = false; }
       return;
     }
-    pickOwn(fresh.address, "Fresh Address");
+    pickOwn(fresh.address, "Fresh Address", fresh.accountId);
   };
   const bindOwnAddresses = (root) => {
     const pill = root.querySelector("#own-addresses");
@@ -773,6 +778,8 @@ export function showSend(opts) {
     const to = String(state.recipient?.address || "").trim().toLowerCase();
     // one picked for a request: the Chatting Address to start with
     if (!several && state.picks.length !== 1) state.picks = opts.fromAddress && !opts.chooseFrom ? [{ kind: isChattingSource() ? "main" : "spending", index: isChattingSource() ? null : opts.source.index, address: opts.fromAddress, label: state.sourceLabel, balanceSompi: 0n }] : [];
+    // left without its coins by several ticked before (a request pasted since)
+    if (state.picks.length === 1 && state.coins == null && !state.coinsUnread && loadingAddress !== opts.fromAddress) load();
     fromList = mountMultiPickList(step.body.querySelector("#from-list"), {
       single: !several,
       picks: state.picks,
@@ -794,7 +801,8 @@ export function showSend(opts) {
     state.picks = picks;
     if (picks.length === 1) {
       const pick = picks[0];
-      const same = !wasMulti && String(opts.fromAddress || "").toLowerCase() === pick.address.toLowerCase();
+      // ticking two let the last address's coins go: back on it, they're read again
+      const same = !wasMulti && String(opts.fromAddress || "").toLowerCase() === pick.address.toLowerCase() && (state.coins != null || loadingAddress === pick.address);
       if (!same) {
         opts.source = pick.kind === "spending" ? { kind: "spending", index: pick.index } : { kind: "main" };
         opts.fromAddress = pick.address;
@@ -1094,6 +1102,10 @@ export function showSend(opts) {
   };
 
   // --- sending ---------------------------------------------------------------------------
+  /** Your own Fresh Address was paid, or may have been: the next one is another. */
+  const noteOwnUsed = () => {
+    if (!opts.compound && state.ownPick?.accountId) wallet.noteSelfSendUsed(state.recipient.address, state.ownPick.accountId).catch(() => {});
+  };
   const doSend = async () => {
     const swipe = handle?.swipe;
     if (!canSend()) {
@@ -1128,7 +1140,7 @@ export function showSend(opts) {
         // several addresses, one transaction (K iOS 5.6): built again from the coins of now, refused when it would pay
         // more than the Review or spend from other addresses
         result = await wallet.sendMulti({
-          picks: state.picks, recipient: state.recipient.address, amountSompi: multi.amount, extraFeeSompi: multi.extraSompi,
+          picks: state.picks, recipient: state.recipient.address, amountSompi: multi.amount, max: state.maxMode, extraFeeSompi: multi.extraSompi,
           expectedFeeSompi: multi.feeSompi, expectedFrom: new Set(multi.leaving.map((leave) => leave.address)),
         });
       } else if (state.maxMode) {
@@ -1159,7 +1171,7 @@ export function showSend(opts) {
       const txid = (result?.txids || [])[result?.txids?.length - 1] || "";
       // the payment is out: whatever the caller does next can't turn it into "Failed"
       try { opts.onSent?.({ txid }); } catch (error) { logWarn("[KaPay] after a send:", error); }
-      if (!opts.compound) wallet.noteSelfSendUsed(state.recipient.address).catch(() => {});
+      noteOwnUsed();
       const sent = {
         txid,
         amountSompi: result?.amountSompi ?? result?.result?.summary?.amountSompi ?? amountSompi(),
@@ -1188,10 +1200,10 @@ export function showSend(opts) {
       if (error?.code === wallet.SEND_CANCELLED) { swipe?.returnToForm(); return; }
       if (error?.code === MAX_AMOUNT_CHANGED && opts.compound) { compoundChanged(swipe); return; }
       if (error?.code === MAX_AMOUNT_CHANGED) { maxChanged(error, swipe); return; }
-      if (error?.code === SEND_FEE_CHANGED) { feeChanged(error, swipe); return; }
+      if (error?.code === SEND_FEE_CHANGED || error?.code === wallet.MULTI_CHANGED) { feeChanged(error, swipe); return; }
       // it went out but the network's answer was lost: it may land, so the caller treats it as
       // sent (K iOS d88891ea onOutcomeUnknown: Swap's deposit isn't paid twice)
-      if (error?.code === SEND_OUTCOME_UNKNOWN) { try { opts.onOutcomeUnknown?.({ txid: error.txid || error.txId || "" }); } catch { /* the caller's */ } }
+      if (error?.code === SEND_OUTCOME_UNKNOWN) { noteOwnUsed(); try { opts.onOutcomeUnknown?.({ txid: error.txid || error.txId || "" }); } catch { /* the caller's */ } }
       logWarn("[KaPay] send failed:", error);
       state.error = friendlySendError(error);
       swipe?.setBusy(false);
