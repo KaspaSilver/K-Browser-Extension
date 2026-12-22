@@ -24,7 +24,7 @@ import * as wallet from "./wallet.js";
 import * as vault from "./vault.js";
 import {
   app, esc, render, $, toast, copyText, copySecret, ICONS, navHeader, showQr, showSheet, showAlert,
-  passwordGate, groupedKas8, RECEIVE_NOTES, balanceCardHtml, settings, pageCycleHtml,
+  passwordGate, groupedKas, groupedKas8, RECEIVE_NOTES, balanceCardHtml, settings, pageCycleHtml,
 } from "./ui.js";
 import { IS_TESTNET } from "./net.js";
 
@@ -730,7 +730,7 @@ function sortRows(rows, usedMap) {
  *  "Manage Addresses' total shows Chatting / Spending"): "--" for any part not known (caf31b5). */
 function totalBalanceCardHtml({ totals, loading = false, fiatText = "" }) {
   const part = (sompi) => (sompi == null ? "--" : `${wallet.formatKas(sompi, 8)} KAS`);
-  const amount = totals.total != null ? `${esc(groupedKas8(totals.total))} KAS` : loading ? '<span class="spinner small-spin"></span>' : "-- KAS";
+  const amount = totals.total != null ? `${esc(groupedKas(totals.total))} KAS` : loading ? '<span class="spinner small-spin"></span>' : "-- KAS";
   return `
     <div class="bal-card">
       <div class="bal-card-label">Total Balance</div>

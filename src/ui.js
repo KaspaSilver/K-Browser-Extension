@@ -488,7 +488,7 @@ export function groupedKas8(sompi) {
  */
 export function balanceCardHtml({ label, sompi, fiatText = "", unknown = false, address = "" }) {
   // `unknown`: it couldn't be read - a dash, never 0 KAS
-  const amount = unknown ? '<span class="muted">—</span>' : sompi == null ? '<span class="spinner small-spin"></span>' : `${esc(groupedKas8(sompi))} KAS`;
+  const amount = unknown ? '<span class="muted">—</span>' : sompi == null ? '<span class="spinner small-spin"></span>' : `${esc(groupedKas(sompi))} KAS`;
   // `address`: an address's history page shows it in full on its card (K iOS 824a30bb: it isn't on
   // Manage Addresses' card)
   return `

@@ -91,13 +91,13 @@ export function recipientStatusHtml({ input = "", status = {}, extraHtml = "" })
     ${extraHtml}`;
 }
 
-/** iOS AddressResolutionCard: the person avatar, the name (or "No domain") over the address. */
+/** iOS AddressResolutionCard: the person avatar, the name (or "No username found") over the address. */
 export function addressResolutionHtml({ address, name = null }) {
   return `
     <div class="sk-resolution">
       <span class="sk-avatar">${PERSON}</span>
       <span class="tx-meta">
-        <span class="small strong ${name ? "" : "muted"}">${esc(name || "No domain")}</span>
+        <span class="small strong ${name ? "" : "muted"}">${esc(name || "No username found")}</span>
         <span class="mono tiny muted ellipsis">${esc(address)}</span>
       </span>
     </div>`;

@@ -11,7 +11,7 @@
   --line: var(--w10);
   --kaspa: #70c7ba;
   --kaspa-ink: #70c7ba;
-  --on-accent: #ffffff;
+  --on-accent: #000000; /* black on the accent, as everywhere in K iOS (audit 2026-12-21) */
   --kaspa-dim: rgba(112, 199, 186, .18);
   /* OnboardingView.pageBackground / rowBackground - the brand's near-black with a green cast. */
   --onboard-bg: #070d0e;
@@ -607,7 +607,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .km-chevron { color: var(--grab); display: inline-flex; }
 .km-chevron svg { width: 12px; height: 12px; }
 .km-icon { width: 28px; display: inline-flex; justify-content: center; flex: none; }
-.km-prominent { background: var(--kaspa); color: #fff; border-radius: 12px; padding: 14px; font-weight: 700; font-size: 14px; }
+.km-prominent { background: var(--kaspa); color: var(--on-accent); border-radius: 12px; padding: 14px; font-weight: 700; font-size: 14px; }
 .km-bordered { background: rgba(112,199,186,.15); color: var(--kaspa); border-radius: 12px; padding: 14px; font-weight: 700; font-size: 14px; }
 .km-prominent:disabled, .km-bordered:disabled { background: rgba(120,120,128,.24) !important; color: rgba(235,235,245,.3) !important; opacity: 1; }
 .km-page > .km-bordered { margin: 0 16px; }
@@ -948,7 +948,7 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
    full-width buttons in the Generate Account style - the chosen one filled, the other outlined. */
 .step-title { margin: 0; font-size: 20px; font-weight: 700; }
 .length-choice { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; background: transparent; color: var(--kaspa); border: 1.5px solid var(--kaspa); font-weight: 600; }
-.length-choice.chosen { background: var(--kaspa); color: #fff; }
+.length-choice.chosen { background: var(--kaspa); color: var(--on-accent); }
 
 /* Notifications, the dock tab (iOS GlobalNotificationListView). */
 
