@@ -13,7 +13,7 @@
 // screens ("book:...") are the Wallet tab's (a card there). The tab ids stay as they were
 // ("profile" is the Wallet tab).
 
-import { esc, toast, onRender } from "./ui.js";
+import { esc, toast, onRender, copyChattingAddress } from "./ui.js";
 import { backupBannerHtml, bindBackupBanner } from "./account-backup.js";
 
 const ICON = {
@@ -106,12 +106,13 @@ onRender((screen) => {
 // --- the toolbar every tab's first screen shares (the chatting wallet's balance in the middle; the
 // connection's status dot on Settings only) and its large title --------------------------------
 
-const status = { connection: "busy", balanceText: null, nodeUrl: "" };
+// `chatting`: the address a click on the balance copies (K 5.6 c0c4ee64)
+const status = { connection: "busy", balanceText: null, nodeUrl: "", chatting: null };
 
 export function setStatus(patch) { Object.assign(status, patch); }
 
 /** Lock, log out, delete or an account switch: no account's balance stays in the toolbar. */
-export function resetStatus() { Object.assign(status, { connection: "busy", balanceText: null, nodeUrl: "" }); health = null; }
+export function resetStatus() { Object.assign(status, { connection: "busy", balanceText: null, nodeUrl: "", chatting: null }); health = null; }
 
 /** The toolbar and the large title. Settings alone carries the connection's status dot and, while
  *  the backup is owed, the backup banner (owner, 2026-12-10: no other screen shows them). */
@@ -122,7 +123,7 @@ export function tabTopHtml(title, { rightHtml = "", statusDot = false, backupBan
   return `
     <header class="tab-toolbar">
       ${statusDot ? `<button class="dot-button" id="tab-dot" aria-label="${esc(dotLabel(cls))}" title="${esc(dotLabel(cls))}"><span class="dot ${cls}"></span></button>` : "<span></span>"}
-      <div class="toolbar-balance"><img src="icons/kaspa-logo.png" alt="" /><span>${status.balanceText != null ? esc(status.balanceText) : "--"} KAS</span></div>
+      <button type="button" class="toolbar-balance" id="tab-balance" aria-label="Copy your Chatting Address"><img src="icons/kaspa-logo.png" alt="" /><span>${status.balanceText != null ? esc(status.balanceText) : "--"} KAS</span></button>
       <div class="toolbar-right">${rightHtml}</div>
     </header>
     ${backupBanner ? backupBannerHtml() : ""}
@@ -160,6 +161,8 @@ export function paintStatusDot(next) {
 export function bindTabTop({ onDot = null } = {}) {
   const dot = document.getElementById("tab-dot");
   if (dot) dot.onclick = () => { toast(healthText()); onDot?.(); };
+  const balance = document.getElementById("tab-balance");
+  if (balance) balance.onclick = () => copyChattingAddress(status.chatting);
   // the steps come back to this tab's first screen, the banner gone once they're finished
   bindBackupBanner(() => roots[current]?.());
 }

@@ -517,15 +517,21 @@ await check("a send built from the Review's coins pays what the Review showed an
   assert.equal(result.txids.length, 1);
   assert.equal(node.submitted.length, 1);
 });
-await check("coins that changed after the Review make the send pay more: nothing is sent (KaPay iOS 1652437)", async () => {
+await check("coins that changed after the Review so the send pays more: nothing is sent (KaPay iOS 1652437); new small coins change nothing", async () => {
   const node = pretendNode([coin(23, 1e8), coin(24, 3e8)]);
   const fee = await reviewFee(node, "1.5");
-  // two small coins arrived: the generator (smallest first) now spends them too, and pays for them
+  // small coins that arrived change nothing: the fewest coins, largest first (K-Desktop 7dc8499)
   node.coins.unshift(coin(25, 2e7), coin(26, 3e7));
-  const error = await sendAt(node, "1.5", fee).catch((e) => e);
+  const same = await sendAt(node, "1.5", fee);
+  assert.equal(same.txids.length, 1);
+  // the large coin went (spent elsewhere) and small ones came: the send needs more of them, and pays for them
+  const moved = pretendNode([coin(32, 1e8), coin(33, 3e8)]);
+  const movedFee = await reviewFee(moved, "1.5");
+  moved.coins.splice(0, moved.coins.length, coin(34, 4e7), coin(35, 4e7), coin(36, 4e7), coin(37, 4e7), coin(38, 4e7));
+  const error = await sendAt(moved, "1.5", movedFee).catch((e) => e);
   assert.equal(error.code, SEND_FEE_CHANGED);
-  assert.ok(error.feeSompi > fee + REVIEW_FEE_MARGIN_SOMPI);
-  assert.equal(node.submitted.length, 0);
+  assert.ok(error.feeSompi > movedFee + REVIEW_FEE_MARGIN_SOMPI);
+  assert.equal(moved.submitted.length, 0);
   // a quantum-safe (KIP-22) source's transaction is built by hand: the engine checks its fee, and the
   // error is the extension's own
   const redeem = quantumRedeemScript(String(privateKey.toPublicKey().toXOnlyPublicKey().toString()));

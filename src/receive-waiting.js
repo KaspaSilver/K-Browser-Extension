@@ -132,11 +132,17 @@ export const FUND_BUTTON_TEXT = "Tap To Fund Your Chatting Address";
  *  again, the Fresh Address / Chatting Address buttons gone), its choices, and how long a fresh address
  *  is on screen before it counts as handed out (copying it counts at once). */
 export const RECEIVE_CHOICES = Object.freeze([
-  Object.freeze({ id: "kaspa", icon: "kaspa", title: "Kaspa", subtitle: "A fresh quantum-resistant address, for Kaspa only." }),
+  Object.freeze({ id: "kaspa-where", icon: "kaspa", title: "Kaspa", subtitle: "Your Chatting Address, or a fresh quantum-resistant address." }),
   Object.freeze({ id: "kusdt", icon: "kusdt", title: "kUSDT", subtitle: "A fresh regular address, for kUSDT and Kaspa." }),
+]);
+/** Receive > Kaspa's second question (K iOS 1b1327c7; K-Desktop 7be647d WALLET_RECEIVE_KASPA_TEXT). */
+export const RECEIVE_KASPA_CHOICES = Object.freeze([
+  Object.freeze({ id: "chatting", icon: "chatting", title: "Chatting Address", subtitle: "The address you chat from. It's the same every time." }),
+  Object.freeze({ id: "kaspa", icon: "quantum", title: "Fresh Quantum-Resistant Address", subtitle: "A new address each time, for Kaspa only." }),
 ]);
 export const RECEIVE_TEXT = Object.freeze({
   question: "What do you want to receive?",
+  kaspaQuestion: "Where should your Kaspa land?",
   preparing: "Preparing a fresh address",
   kaspaFailed: "Couldn't prepare the next address. Try again.",
   kusdtFailed: "Couldn't work out a fresh address. Try again.",

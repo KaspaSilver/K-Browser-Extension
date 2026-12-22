@@ -1729,6 +1729,18 @@ export async function tidyEmptyUsedOnce(accountId, rows, keep = new Set()) {
   });
 }
 
+/** Hides these addresses of `accountId` at once (Manage Addresses' Hide Empty Used Addresses, K iOS 5.6
+ *  01fb2214), never the primary. False when the account is gone. */
+export async function hideSpendingIndices(accountId, indices) {
+  return withSpendingLock(accountId, async () => {
+    if (!(await accountStillExists(accountId))) return false;
+    const state = await spendingState(accountId);
+    const adding = (indices || []).map(Number).filter((i) => Number.isInteger(i) && i !== state.activeIndex);
+    await writeSpendingState(accountId, { hidden: [...new Set([...state.hidden, ...adding])] });
+    return true;
+  });
+}
+
 export async function setSpendingHidden(index, hidden, accountId = null) {
   const { account, state } = accountId ? { account: { id: accountId }, state: await spendingState(accountId) } : await editableState();
   // every address toggles both ways, funded ones too (iOS 245a5d2); totals count hidden ones
@@ -2067,6 +2079,22 @@ async function releaseFundedWaitingSlots(accountId, kasOf) {
     if (!next.released.length && !auto.released.length) return [];
     await writeSpendingState(accountId, { receiveWaiting: next.waiting, hidden: auto.hidden, autoHidden: auto.waiting });
     return [...next.released, ...auto.released];
+  });
+}
+
+/** Addresses K hid by itself that now hold a username come back to the list (K iOS 47463893 isAutoHidden with the
+ *  owners lookup; K-Desktop 65c3ef9 showAutoHiddenFunded): one the person hid stays hidden. Returns the released. */
+export async function releaseAutoHiddenNamed(accountId, indices) {
+  return withSpendingLock(accountId, async () => {
+    const state = await spendingState(accountId);
+    const named = new Set((indices || []).map(Number));
+    const released = state.autoHidden.filter((i) => named.has(i));
+    if (!released.length) return [];
+    await writeSpendingState(accountId, {
+      hidden: state.hidden.filter((i) => !released.includes(i)),
+      autoHidden: state.autoHidden.filter((i) => !released.includes(i)),
+    });
+    return released;
   });
 }
 

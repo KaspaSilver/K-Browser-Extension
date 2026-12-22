@@ -29,6 +29,7 @@ import {
 } from "./send-steps.js";
 import {
   PAYMENT_REQUEST_MEMO_LIMIT, makePaymentRequest, signPaymentRequest, paymentRequestUniversalLink, clampMemoText, memoCharacters,
+  paymentRequestAmountLabel,
 } from "../shared/engine/payment-request.js";
 
 const short = (a) => `${a.slice(0, 14)}...${a.slice(-6)}`;
@@ -48,6 +49,7 @@ export function showRequestPayment(opts = {}) {
     chatting: null,
     accountId: null,      // the account the screen opened on: the request is that account's
     amountText: "",
+    anyAmount: false,     // Any Amount (K 5.6 c0c4ee64): no amount in the link, whoever pays picks it
     memo: "",
     copied: false,
     working: false,
@@ -61,7 +63,9 @@ export function showRequestPayment(opts = {}) {
 
   const address = () => (state.destination === "fresh" ? (state.fresh || state.nextFresh)?.address : state.chosen?.address) || null;
   const amountSompi = () => { const v = sompiFromUserText(state.amountText); return v != null && v > 0n ? v : null; };
-  const canMake = () => amountSompi() != null && Boolean(address());
+  // Any Amount asks for 0n, the link without `amount`
+  const requestedSompi = () => (state.anyAmount ? 0n : amountSompi());
+  const canMake = () => requestedSompi() != null && Boolean(address());
   const price = () => state.price?.price || 0;
   const here = () => Boolean(handle?.el?.isConnected);
 
@@ -156,11 +160,16 @@ export function showRequestPayment(opts = {}) {
       className: "ss-keypad-step",
       bodyHtml: `
         ${to ? `<div class="ss-chips start"><span class="ss-chip"><span class="ss-chip-label">Paid to</span><span class="ss-chip-value mono">${esc(short(to))}</span></span></div>` : ""}
-        ${keypadAmountEntryHtml(entryOptions())}`,
+        <div id="req-kind">${kindPillsHtml()}</div>
+        <div class="ss-review-amount req-any" id="req-any" ${state.anyAmount ? "" : "hidden"}>
+          <strong class="ss-review-big">Any Amount</strong>
+          <span class="ss-review-fiat">Whoever pays picks the amount.</span>
+        </div>
+        <div class="req-exact" id="req-exact" ${state.anyAmount ? "hidden" : ""}>${keypadAmountEntryHtml(entryOptions())}</div>`,
       onBack: () => flow.go("destination"),
       onCancel: onClose,
       continueTitle: "Review",
-      canContinue: () => amountSompi() != null,
+      canContinue: () => requestedSompi() != null,
       onContinue: () => flow.go("review"),
       direction,
     });
@@ -173,6 +182,26 @@ export function showRequestPayment(opts = {}) {
       return true;
     });
     bindSwitch();
+    bindKind();
+  };
+  // Exact Amount (the keypad) or Any Amount (K 5.6 c0c4ee64 RequestAmountKind)
+  const kindPillsHtml = () => choicePillsHtml([
+    { id: "req-kind-exact", title: "Exact Amount", on: !state.anyAmount },
+    { id: "req-kind-any", title: "Any Amount", on: state.anyAmount },
+  ]);
+  const bindKind = () => {
+    const pick = (any) => {
+      if (state.anyAmount === any) return;
+      state.anyAmount = any;
+      state.copied = false;
+      handle.el.querySelector("#req-kind").innerHTML = kindPillsHtml();
+      handle.el.querySelector("#req-any").hidden = !any;
+      handle.el.querySelector("#req-exact").hidden = any;
+      bindKind();
+      handle.refresh();
+    };
+    handle.el.querySelector("#req-kind-exact").onclick = () => pick(false);
+    handle.el.querySelector("#req-kind-any").onclick = () => pick(true);
   };
   const bindSwitch = () => {
     const unitSwitch = handle.el.querySelector("#unit-switch");
@@ -191,11 +220,14 @@ export function showRequestPayment(opts = {}) {
     : "The memo shows to whoever pays, but doesn't travel with the payment.");
   const drawReview = (direction) => {
     const sompi = amountSompi();
+    const amountHtml = state.anyAmount
+      ? reviewAmountHtml({ eyebrow: "You're requesting", amountText: "Any Amount", fiatText: "Whoever pays picks the amount." })
+      : reviewAmountHtml({ eyebrow: "You're requesting", amountText: `${trimmedKas(sompi ?? 0n)} ${KAS_UNIT}`, fiatText: sompi != null && price() ? wallet.formatFiat(sompi, state.price) : "" });
     handle = showStep({
       screen: "request-review",
       title: "Review",
       bodyHtml: `
-        ${reviewAmountHtml({ eyebrow: "You're requesting", amountText: `${trimmedKas(sompi ?? 0n)} ${KAS_UNIT}`, fiatText: sompi != null && price() ? wallet.formatFiat(sompi, state.price) : "" })}
+        ${amountHtml}
         <div class="ss-review-stack">
           <div class="ss-label">Paid to</div>
           <div id="req-paid-to">${addressResolutionHtml({ address: address() || "" })}</div>
@@ -246,7 +278,7 @@ export function showRequestPayment(opts = {}) {
    *  now: the address cached when the screen opened next to whichever key is active at copy time
    *  made a signature receivers reject (or a link signed for "null"). */
   const makeRequest = async () => {
-    const sompi = amountSompi();
+    const sompi = requestedSompi();
     if (sompi == null) return null;
     let signer = null;
     try { signer = await wallet.chattingSigner(); } catch { signer = null; }
@@ -324,7 +356,7 @@ export function showRequestPayment(opts = {}) {
       title: "Payment Request", trailing: "Done", stack: true,
       body: `
         <div class="req-qr">
-          <div class="req-qr-amount">${esc(`${trimmedKas(request.amountSompi ?? amountSompi() ?? 0n)} ${KAS_UNIT}`)}</div>
+          <div class="req-qr-amount">${esc(paymentRequestAmountLabel(request, KAS_UNIT))}</div>
           ${memo ? `<p class="muted center-text req-qr-memo">${esc(memo)}</p>` : ""}
           <canvas class="req-qr-code" aria-label="Payment request QR code"></canvas>
           <p class="muted small center-text">Scan it with an iPhone's camera to pay in K, with everything filled in.</p>

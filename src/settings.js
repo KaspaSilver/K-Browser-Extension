@@ -20,6 +20,8 @@
 // Storage) are left out. "App Settings" - the gear on the accounts screen -
 // keeps only the pages that need no account, as on iOS.
 
+import { FAUCET_URL } from "./faucet.js";
+import { showAccountKpub } from "./account-kpub.js";
 import { appVersionLabel, appVersionText } from "./version.js";
 import { THEMES, themePreference, setThemePreference, themeLabel } from "./theme.js";
 import * as vault from "./vault.js";
@@ -208,6 +210,7 @@ async function showAccountPage({ onBack, onDelete, onSwitch = null }) {
           <span class="settings-label"><span class="warn-icon">${ICONS.warning}</span><span>Complete Your Backup</span></span>${ICONS.chevron}
         </button>` : ""}
         ${rowHtml("seed", ICONS.key, "View 12 or 24 Words")}
+        ${rowHtml("account-kpub", ICONS.eye, "Extended Public Key")}
       </div>
       <div class="section-header">Security</div>
       <div class="glass list">
@@ -230,6 +233,11 @@ async function showAccountPage({ onBack, onDelete, onSwitch = null }) {
   const complete = $("#complete");
   if (complete) complete.onclick = () => openAccountBackup({ onClose: again });
   $("#seed").onclick = () => gateSeedPhrase(again);
+  // the account's kpub, to watch it elsewhere (K iOS 5.6 f17b8a63)
+  $("#account-kpub").onclick = async () => {
+    const account = await thisAccount();
+    if (account) showAccountKpub({ accountId: account.id, onBack: again });
+  };
   $("#autolock").onclick = () => showAutoLockPicker({ current: minutes, onBack: again });
   $("#password").onclick = () => showChangePassword({ onBack: again });
   const remove = $("#delete-account");
@@ -464,7 +472,7 @@ function showAdvanced({ onBack }) {
           <span class="toggle testnet-toggle ${IS_TESTNET ? "on" : ""}"></span>
         </button>
         ${IS_TESTNET ? `
-          <a class="list-row settings-row" href="https://faucet-tn10.kaspanet.io" target="_blank" rel="noopener noreferrer">
+          <a class="list-row settings-row" href="${FAUCET_URL}" target="_blank" rel="noopener noreferrer">
             <span class="settings-label"><span class="testnet-icon">${DROP}</span><span>TN10 Faucet</span></span>
             <span class="settings-value">${ICONS.chevron}</span>
           </a>` : ""}
@@ -911,7 +919,9 @@ async function showSeedPhrase({ password, onBack }) {
       hideTimer = setTimeout(() => { revealed = false; if (shown?.isConnected) paint(); }, 20_000);
     };
     const copySeed = $("#copy-seed");
-    if (copySeed) copySeed.onclick = () => copySecret(secrets.mnemonic, "Words copied. Clipboard will clear in 30s.");
+    // one per line with its place, "1. spirit" (K iOS 47463893 SeedPhrase.numbered, owner 2026-12-17); Import's
+    // Paste leaves the numbers out again
+    if (copySeed) copySeed.onclick = () => copySecret(words.map((word, i) => `${i + 1}. ${word}`).join("\n"), "Words copied. Clipboard will clear in 30s.");
     const copyKey = $("#copy-key");
     if (copyKey) copyKey.onclick = async () => {
       try {

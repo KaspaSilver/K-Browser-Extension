@@ -62,6 +62,7 @@
 .swap-start-row { padding: 14px 12px; }
 .swap-start-icon { flex: 0 0 34px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; }
 .swap-start-icon > img { width: 34px; height: 34px; object-fit: contain; }
+.swap-start-icon > svg { width: 30px; height: 30px; color: var(--kaspa); }
 .swap-start-row .swap-choice-copy { gap: 2px; white-space: normal; }
 .swap-start-note { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
 

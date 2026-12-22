@@ -184,6 +184,21 @@ function encryptedHexFromIndexerPayload(messagePayloadHex) {
   return { encryptedHex: clean, base64Body: null };
 }
 
+/** Whether an indexer row carries a quantum-safe setup: the message a chat's key comes in. From its size and first bytes
+ *  only: a whole photo or voice part held in the chat was decoded on every poll (K audit 2026-12-21 B2). A setup is over
+ *  1,230 bytes, so anything under 2,400 hex is passed over. */
+export function rowCarriesSetup(row) {
+  try {
+    const clean = String(row?.message_payload || "").replace(/^0x/i, "").trim();
+    if (clean.length < 2_400) return false;
+    const head = clean.slice(0, 64);
+    if (!/^[0-9a-f]+$/i.test(head)) return false;
+    if (head.slice(0, 8).toLowerCase() === "ff4b5101") return true;
+    const base64 = fromHex(head).replace(/\s+/g, "").slice(0, 8);
+    return base64.length === 8 && /^[A-Za-z0-9+/]+$/.test(base64) && String(base64ToHex(base64) || "").toLowerCase().startsWith("ff4b5101");
+  } catch { return false; }
+}
+
 // How far behind a cursor every fetch starts (iOS ChatService's live-tail rewind buffer).
 export const SYNC_REWIND_MS = 90 * 1000;
 export function rewoundCursor(cursor) {
@@ -384,17 +399,25 @@ export async function syncConversationFromIndexer({
   const messages = [];
   let decryptFailures = 0;
   let nextCursor = plan.cursor;
+  // the earliest quantum-safe message whose chat key isn't here yet (its setup not read yet, K 4e2f96c6): the app fetches
+  // it again once the key comes in
+  let quantumSafeWaitingAt = null;
 
   const ordered = [...rows].sort((a, b) => Number(a.block_time || 0) - Number(b.block_time || 0));
   for (const row of ordered) {
     const txid = String(row.tx_id || "");
     const blockTime = Number(row.block_time || 0);
     if (blockTime > nextCursor) nextCursor = blockTime;
-    if (!txid || known.has(txid)) continue;
+    if (!txid) continue;
+    if (known.has(txid)) {
+      // already in the chat (an archive brought it), its chat key maybe not: a setup is opened for its key all the same
+      if (rowCarriesSetup(row)) { try { await decryptMessage(encryptedHexFromIndexerPayload(row.message_payload).encryptedHex, privateKeyHex, { counterpart: contact.address, txid }); } catch { /* not ours */ } }
+      continue;
+    }
 
     try {
       const payload = encryptedHexFromIndexerPayload(row.message_payload);
-      const clearText = await decryptMessage(payload.encryptedHex, privateKeyHex);
+      const clearText = await decryptMessage(payload.encryptedHex, privateKeyHex, { counterpart: contact.address, txid });
       if (typeof clearText !== "string" || !clearText.length) throw new Error("Decrypted message was empty.");
 
       const createdAt = blockTime > 0 ? blockTime : Date.now();
@@ -432,7 +455,8 @@ export async function syncConversationFromIndexer({
         acceptingBlock: row.accepting_block || null,
       });
       known.add(txid);
-    } catch {
+    } catch (error) {
+      if (error?.quantumSafeWaiting) quantumSafeWaitingAt = quantumSafeWaitingAt == null ? blockTime : Math.min(quantumSafeWaitingAt, blockTime);
       // The sender+alias endpoint can contain messages encrypted to another
       // recipient. Decryption failure is therefore a normal filtering signal.
       decryptFailures += 1;
@@ -441,6 +465,7 @@ export async function syncConversationFromIndexer({
 
   return {
     plan,
+    quantumSafeWaitingAt,
     cursor: plan.cursor,
     nextCursor,
     scanned: true,
@@ -495,17 +520,25 @@ export async function syncSentMessagesFromIndexer({
   const known = new Set(knownTxids);
   const messages = [];
   let nextCursor = Number(cursor) || 0;
+  let quantumSafeWaitingAt = null;
   for (const row of [...paged.rows].sort((a, b) => Number(a.block_time || 0) - Number(b.block_time || 0))) {
     const txid = String(row.tx_id || "");
     const blockTime = Number(row.block_time || 0);
     if (blockTime > nextCursor) nextCursor = blockTime;
-    if (!txid || known.has(txid)) continue;
+    if (!txid) continue;
+    if (known.has(txid)) {
+      if (rowCarriesSetup(row)) { try { await decryptSent(encryptedHexFromIndexerPayload(row.message_payload).encryptedHex, contact.address, { txid }); } catch { /* not ours */ } }
+      continue;
+    }
     let clearText = "";
     let encryptedHex = "";
     try {
       ({ encryptedHex } = encryptedHexFromIndexerPayload(row.message_payload));
-      clearText = await decryptSent(encryptedHex, contact.address);
-    } catch { continue; }
+      clearText = await decryptSent(encryptedHex, contact.address, { txid });
+    } catch (error) {
+      if (error?.quantumSafeWaiting) quantumSafeWaitingAt = quantumSafeWaitingAt == null ? blockTime : Math.min(quantumSafeWaitingAt, blockTime);
+      continue;
+    }
     if (typeof clearText !== "string" || !clearText.length) continue;
     known.add(txid);
     messages.push({
@@ -518,7 +551,7 @@ export async function syncSentMessagesFromIndexer({
       createdAt: blockTime > 0 ? blockTime : Date.now(), updatedAt: Date.now(), acceptingBlock: row.accepting_block || null,
     });
   }
-  return { messages, nextCursor };
+  return { messages, nextCursor, quantumSafeWaitingAt };
 }
 
 export function isUsableWireAlias(alias) {
@@ -1416,12 +1449,12 @@ export async function fetchHeldPaymentRows(walletAddress, presentTxids = new Set
 
 // The memo an incoming payment carries (iOS PaymentPayload.message), decrypted from its
 // kchat:1:pay: payload; "" when there is no payload, no memo, or it can't be read.
-async function paymentMemoFromPayload(payloadHex, decryptMessage) {
+async function paymentMemoFromPayload(payloadHex, decryptMessage, { txid = null, counterpart = null } = {}) {
   if (typeof decryptMessage !== "function") return "";
   const encryptedHex = paymentPayloadEncryptedHex(payloadHex);
   if (!encryptedHex) return "";
   try {
-    const parsed = JSON.parse(String(await decryptMessage(encryptedHex) || ""));
+    const parsed = JSON.parse(String(await decryptMessage(encryptedHex, undefined, { txid, counterpart }) || ""));
     if (parsed?.type && parsed.type !== "payment") return "";
     return typeof parsed?.message === "string" ? parsed.message.replace(/\s*\n\s*/g, " ").trim() : "";
   } catch {
@@ -1431,8 +1464,8 @@ async function paymentMemoFromPayload(payloadHex, decryptMessage) {
 
 /** The memo of a chat payment this wallet sent, read back with the seed (iOS bfe9f022
  *  decryptSentPayment); "" when it has none or was sent before memos were recoverable. */
-export async function sentPaymentMemoFromPayload(payloadHex, recipientAddress, decryptSent) {
-  return paymentMemoFromPayload(payloadHex, (encryptedHex) => decryptSent(encryptedHex, recipientAddress));
+export async function sentPaymentMemoFromPayload(payloadHex, recipientAddress, decryptSent, { txid = null } = {}) {
+  return paymentMemoFromPayload(payloadHex, (encryptedHex, _key, options = {}) => decryptSent(encryptedHex, recipientAddress, options), { txid });
 }
 
 /**
@@ -1448,7 +1481,10 @@ const SENT_PAYMENT_PAYLOAD_PREFIXES = ["kchat:1:pay:", "ciph_msg:1:pay:", "ciph_
 /** Any other KaChat or Kasia payload: a message's own transaction, never a payment row. */
 const SENT_MESSAGE_PAYLOAD_PREFIXES = ["kchat:", "ciph_msg:"].map((value) => textToHex(value));
 
-export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, decryptSent = null, includeSent = false, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null } = {}) {
+/** `memoSince` (ms) and `memoTxids`: the quantum-safe catch-up's payments filed without a memo. The history is read back to
+ *  then, a page at a time (at most 10,000 transactions), and from past the first page only those come back; a page that
+ *  can't be read throws, never a short list taken for the whole (K audit 2026-12-21 M8). */
+export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, decryptSent = null, includeSent = false, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null, memoSince = 0, memoTxids = null } = {}) {
   if (!conversationId) throw new Error("conversationId is required for payment sync.");
   if (!contact?.address?.startsWith(ADDRESS_PREFIX)) throw new Error("A kaspa: contact address is required for payment sync.");
   if (!walletAddress?.startsWith(ADDRESS_PREFIX)) throw new Error("Load a wallet before syncing payments.");
@@ -1469,16 +1505,15 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
   const known = new Set((knownTxids || []).map(String));
   // The page is the WALLET's, not the contact's: one sweep asks for it once per contact with the
   // same URL, so a page fetched within the last few seconds is reused (iOS reads its own copy).
-  const url = new URL(`${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(walletAddress)}/full-transactions`);
-  url.searchParams.set("limit", String(Math.max(1, Math.min(100, Number(limit) || 100))));
-  url.searchParams.set("offset", "0");
-  url.searchParams.set("resolve_previous_outpoints", "light");
-  const pageKey = url.href;
-  const cachedPage = paymentPageCache.get(pageKey);
-  let transactions;
-  if (cachedPage && Date.now() - cachedPage.at < PAYMENT_PAGE_TTL_MS) {
-    transactions = await cachedPage.promise;
-  } else {
+  const pageSize = Math.max(1, Math.min(100, Number(limit) || 100));
+  const readPage = async (offset) => {
+    const url = new URL(`${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(walletAddress)}/full-transactions`);
+    url.searchParams.set("limit", String(pageSize));
+    url.searchParams.set("offset", String(offset));
+    url.searchParams.set("resolve_previous_outpoints", "light");
+    const pageKey = url.href;
+    const cachedPage = paymentPageCache.get(pageKey);
+    if (cachedPage && Date.now() - cachedPage.at < PAYMENT_PAGE_TTL_MS) return cachedPage.promise;
     const promise = (async () => {
       const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
       if (!response.ok) throw new Error(`Kaspa REST payment scan failed (${response.status}).`);
@@ -1486,7 +1521,20 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     })();
     paymentPageCache.set(pageKey, { at: Date.now(), promise });
     promise.catch(() => paymentPageCache.delete(pageKey));
-    transactions = await promise;
+    return promise;
+  };
+  let transactions = await readPage(0);
+  const memoWanted = new Set([...(memoTxids || [])].map((txid) => String(txid).toLowerCase()));
+  if (Number(memoSince) > 0 && memoWanted.size) {
+    const msOf = (tx) => { const raw = Number(tx?.block_time || tx?.blockTime || tx?.accepting_block_time || tx?.acceptingBlockTime || 0); return raw > 1e12 ? raw : raw * 1000; };
+    let page = transactions, read = transactions.length;
+    while (page.length >= pageSize && read < 10_000) {
+      const times = page.map(msOf).filter((at) => at > 0);
+      if (times.length && Math.min(...times) <= Number(memoSince)) break;
+      page = await readPage(read);
+      read += page.length;
+      transactions = [...transactions, ...page.filter((tx) => memoWanted.has(String(tx?.transaction_id || tx?.transactionId || "").toLowerCase()))];
+    }
   }
   // Held payments are read again by id: the page may already be past them. Every held txid is due
   // on every sync, whether it is on this page or read by id, and whatever the known set says
@@ -1529,7 +1577,7 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
       if (sentSompi > 0n && !message && !isHeld) {
         const amountKas = kasTextFromSompi(sentSompi);
         let memo = "";
-        if (chatPayment && decryptSent) { try { memo = await sentPaymentMemoFromPayload(tx?.payload, contact.address, decryptSent); } catch { memo = ""; } }
+        if (chatPayment && decryptSent) { try { memo = await sentPaymentMemoFromPayload(tx?.payload, contact.address, decryptSent, { txid }); } catch { memo = ""; } }
         messages.push({
           id: `payment-${txid}`, conversationId, contactId: contact.id, direction: "outgoing",
           text: memo ? `Sent ${amountKas} ${KAS_UNIT} — ${memo}` : `Sent ${amountKas} ${KAS_UNIT}`, sender: walletAddress, receiver: contact.address,
@@ -1566,7 +1614,7 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     // only: the amount is proven, a memo from the REST answer is not (the payload is part of what
     // could not be checked), so it is filed without one, as a plain payment (iOS 8116ab9 files it
     // with no payload).
-    const memo = confirmedByNodeOnly ? "" : await paymentMemoFromPayload(tx?.payload, decryptMessage);
+    const memo = confirmedByNodeOnly ? "" : await paymentMemoFromPayload(tx?.payload, decryptMessage, { txid, counterpart: contact.address });
     messages.push({
       id: `payment-${txid}`, conversationId, contactId: contact.id, direction: "incoming",
       text: memo ? `Received ${amountKas} ${KAS_UNIT} — ${memo}` : `Received ${amountKas} ${KAS_UNIT}`, sender: contact.address, receiver: walletAddress,

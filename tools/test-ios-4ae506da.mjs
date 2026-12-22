@@ -1,6 +1,6 @@
-// K iOS 4ae506da, 95e4fc40 (K-Desktop 12ff9d5, 2db383c): Receive asks first - Kaspa (a fresh
-// quantum-resistant address, its own pointer, shown at once) or kUSDT (a fresh regular one) - then
-// that QR with Back to the choice; the Chatting Address isn't a choice. Kaspa Gift isn't in the
+// K iOS 4ae506da, 95e4fc40, 1b1327c7 (K-Desktop 12ff9d5, 2db383c, 7be647d): Receive asks first - Kaspa
+// (then where: the Chatting Address, or a fresh quantum-resistant address with its own pointer, shown at
+// once) or kUSDT (a fresh regular one) - then that QR with Back to the choice before it. Kaspa Gift isn't in the
 // extension. Account Name already saves only to the account it was opened for, and Send's amount
 // already asks for a fresh price as it opens.
 // Run: node tools/test-ios-4ae506da.mjs
@@ -42,23 +42,49 @@ const { RECEIVE_CHOICES, RECEIVE_TEXT } = await import("../src/receive-waiting.j
 const app = document.querySelector("#app");
 const text = () => app.textContent.replace(/\s+/g, " ");
 const choose = (id) => app.querySelector(`[data-start-choice="${id}"]`).click();
+// Receive > Kaspa asks which address first (K iOS 1b1327c7): its fresh one is the second choice
+const chooseKaspa = () => {
+  if (app.querySelector('[data-start-choice="kaspa-where"]')) choose("kaspa-where");
+  choose("kaspa");
+};
 
-await check("Receive asks first: Kaspa (quantum-resistant, Kaspa only) or kUSDT (regular); no Chatting Address", () => {
+await check("Receive asks first: Kaspa (the Chatting Address or a fresh quantum-resistant one) or kUSDT (regular)", () => {
   calls.length = 0;
   showReceive({ accountId: "acc", main: "kaspa:qmain", onClose: () => calls.push("closed") });
   assert.match(text(), /What do you want to receive\?/);
-  assert.deepEqual([...app.querySelectorAll("[data-start-choice]")].map((b) => b.dataset.startChoice), ["kaspa", "kusdt"]);
-  assert.match(text(), /A fresh quantum-resistant address, for Kaspa only\./);
+  assert.deepEqual([...app.querySelectorAll("[data-start-choice]")].map((b) => b.dataset.startChoice), ["kaspa-where", "kusdt"]);
+  assert.match(text(), /Your Chatting Address, or a fresh quantum-resistant address\./);
   assert.match(text(), /A fresh regular address, for kUSDT and Kaspa\./);
-  assert.doesNotMatch(text(), /Chatting Address/);
   assert.equal(app.querySelector("#rcv-back"), null, "no Back on the choice");
   assert.deepEqual(calls, [], "nothing worked out before a choice");
   assert.equal(RECEIVE_CHOICES.length, 2);
 });
 
+await check("Kaspa asks where it should land: the Chatting Address (same every time, nothing handed out) or a fresh one", async () => {
+  calls.length = 0;
+  choose("kaspa-where");
+  assert.match(text(), /Where should your Kaspa land\?/);
+  assert.deepEqual([...app.querySelectorAll("[data-start-choice]")].map((b) => b.dataset.startChoice), ["chatting", "kaspa"]);
+  assert.match(text(), /The address you chat from\. It's the same every time\./);
+  assert.match(text(), /Fresh Quantum-Resistant Address/);
+  assert.match(text(), /A new address each time, for Kaspa only\./);
+  assert.ok(app.querySelector("#rcv-back"), "Back to the first choice");
+  choose("chatting");
+  await settle();
+  assert.match(text(), /kaspa:qmain/);
+  assert.match(text(), /Chatting Address/);
+  assert.match(text(), /Use for chatting and acquiring usernames\./);
+  await settle(1100);
+  assert.ok(!calls.some((c) => c.startsWith("handOut") || c.startsWith("fresh")), "the Chatting Address is never handed out");
+  app.querySelector("#rcv-back").click();
+  assert.match(text(), /Where should your Kaspa land\?/);
+  app.querySelector("#rcv-back").click();
+  assert.match(text(), /What do you want to receive\?/);
+});
+
 await check("Kaspa: its address at once, handed out after a second on screen, with the quantum notes", async () => {
   calls.length = 0;
-  choose("kaspa");
+  chooseKaspa();
   await settle();
   assert.match(text(), /kaspa:qquantumfour/);
   assert.match(text(), /quantum-resistant address: its key stays hidden until it spends/);
@@ -72,13 +98,14 @@ await check("Kaspa: its address at once, handed out after a second on screen, wi
 await check("Back before a second hands out nothing; kUSDT is the regular address, held then revealed", async () => {
   calls.length = 0;
   app.querySelector("#rcv-back").click();
-  assert.match(text(), /What do you want to receive\?/);
-  choose("kaspa");
+  assert.match(text(), /Where should your Kaspa land\?/);
+  chooseKaspa();
   await settle(50);
   app.querySelector("#rcv-back").click();
   await settle(1100);
   assert.ok(!calls.some((c) => c.startsWith("handOut")), "left in time: nothing handed out");
   calls.length = 0;
+  app.querySelector("#rcv-back").click();
   choose("kusdt");
   await settle();
   assert.match(text(), /kaspa:qregularseven/);
@@ -94,13 +121,13 @@ await check("Back before a second hands out nothing; kUSDT is the regular addres
 
 await check("Kaspa: another address handed out in its place changes the QR; one lost leaves the screen, with Try Again", async () => {
   fake.handOut = { status: "handedOut", address: "kaspa:qquantumfive", index: 1_000_000_005 };
-  choose("kaspa");
+  chooseKaspa();
   await settle(1150);
   assert.match(text(), /kaspa:qquantumfive/);
   assert.doesNotMatch(text(), /kaspa:qquantumfour/);
   app.querySelector("#rcv-back").click();
   fake.handOut = { status: "shownLost" };
-  choose("kaspa");
+  chooseKaspa();
   await settle(1150);
   assert.doesNotMatch(text(), /kaspa:qquantumfour/, "never left to be scanned");
   assert.match(text(), new RegExp(RECEIVE_TEXT.kaspaFailed.replace(/[.?]/g, "\\$&")));

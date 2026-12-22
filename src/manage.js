@@ -859,11 +859,20 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
   };
 
   const probeDomains = async () => {
-    // the addresses holding a .kachat name (K iOS 518fdc8c: the only name service)
+    // the addresses holding a .kachat name (K iOS 518fdc8c: the only name service), and the ones K hid
+    // by itself: one that holds a username now comes back (K iOS 47463893, K-Desktop 65c3ef9)
+    const list = state.list;
+    const autoHidden = new Set((list?.state?.autoHidden || []).map(Number));
+    const autoRows = (list?.rows || []).filter((r) => r.hidden && autoHidden.has(r.index));
+    let back = [];
     try {
-      const owners = await kachatRegistry()?.ownersOfNames([...visibleRows().map((r) => r.address), ...(state.chatting?.address ? [state.chatting.address] : [])]);
+      const owners = await kachatRegistry()?.ownersOfNames([...visibleRows().map((r) => r.address), ...autoRows.map((r) => r.address), ...(state.chatting?.address ? [state.chatting.address] : [])]);
+      const lowered = new Set([...(owners || [])].map((a) => String(a).toLowerCase()));
       for (const address of owners || []) domainOwners.set(address, true);
+      const named = autoRows.filter((r) => lowered.has(r.address.toLowerCase())).map((r) => r.index);
+      if (named.length && state.list === list) back = await wallet.releaseAutoHiddenNamed(list.accountId, named);
     } catch { /* not tagged */ }
+    if (back.length && here()) { load(); return; }
     if (here()) paint();
   };
 
@@ -986,8 +995,55 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
       rows: [
         { label: "Regular Address", subtitle: "Like Receive gives you. Works with everything, kUSDT included.", icon: SF.plusCircle, onClick: () => generate({ quantum: false }) },
         { label: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends. kUSDT can't be sent to or received on it.", icon: SF.shield, onClick: () => generate({ quantum: true }) },
+        // K iOS 5.6 01fb2214, K-Desktop 46afccf: the once-per-account tidy, on demand
+        { label: "Hide Empty Used Addresses", subtitle: "Takes every used address with nothing on it off this list.", icon: SF.eyeSlash, onClick: () => hideEmptyNow() },
       ],
     });
+  };
+
+  // Hide Empty Used Addresses (K iOS 5.6 01fb2214; K-Desktop 46afccf hideEmptyUsedNow): every used address
+  // on the list that holds nothing, at once. Kept: one holding Kaspa (a node's answer now, not the list's),
+  // kUSDT or a username, one whose use or balance isn't known yet, and the primary. Address Visibility
+  // brings any back.
+  let hidingEmpty = false;
+  const hideEmptyNow = async () => {
+    const list = state.list;
+    if (hidingEmpty || !list?.accountId) return;
+    hidingEmpty = true;
+    try {
+      const shown = list.rows.filter((r) => !r.hidden);
+      const known = (r) => typeof usedOf(r) === "boolean" && r.balanceSompi != null;
+      const checking = shown.some((r) => !known(r));
+      const keep = new Set([...kusdtListedIndices()].map(Number));
+      if (Number.isInteger(list.state?.activeIndex)) keep.add(list.state.activeIndex);
+      let targets = shown.filter((r) => known(r) && usedOf(r) === true && BigInt(r.balanceSompi) === 0n && !keep.has(r.index));
+      if (targets.length) {
+        let balances = null;
+        let names = null;
+        try {
+          balances = await wallet.balancesFor(targets.map((r) => r.address));
+          const registry = kachatRegistry();
+          names = registry ? await registry.readOwnersOfNames(targets.map((r) => r.address)) : { owners: new Set(), complete: true };
+        } catch { balances = null; }
+        if (state.list?.accountId !== list.accountId) return;
+        if (!balances || !names?.complete) { toast("Couldn't reach the network. Try again in a moment."); return; }
+        const held = new Set([...names.owners].map((a) => String(a).toLowerCase()));
+        // one the node gave no figure for stays
+        targets = targets.filter((r) => balances[r.address] != null && BigInt(balances[r.address]) === 0n && !held.has(r.address.toLowerCase()));
+        if (targets.length && !(await wallet.hideSpendingIndices(list.accountId, targets.map((r) => r.index)))) {
+          toast(SWITCHED_ELSEWHERE);
+          return;
+        }
+      }
+      if (!targets.length) {
+        toast(checking ? "Still checking which addresses are used. Try again in a moment." : "No empty used addresses to hide.");
+        return;
+      }
+      toast(checking ? `Addresses hidden: ${targets.length}. Some are still being checked.` : `Addresses hidden: ${targets.length}.`);
+      await load();
+    } finally {
+      hidingEmpty = false;
+    }
   };
 
   const discoveryHtml = () => {

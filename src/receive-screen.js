@@ -1,12 +1,12 @@
-// The Wallet tab's Receive (K iOS 4ae506da, 95e4fc40 ReceiveSwitcherSheet; K-Desktop 12ff9d5, 2db383c;
-// owner 2026-12-12): "What do you want to receive?" first, then that address's QR with Back to the
-// choice, Done at the bottom.
-//   - Kaspa: a fresh quantum-resistant address, for Kaspa only (wallet.freshQuantumReceive, its own
-//     pointer), shown at once while last time's is unused;
+// The Wallet tab's Receive (K iOS 4ae506da, 95e4fc40, 1b1327c7 ReceiveSwitcherSheet; K-Desktop 12ff9d5,
+// 2db383c, 7be647d; owner 2026-12-12): "What do you want to receive?" first, then that address's QR with
+// Back to the choice before it, Done at the bottom.
+//   - Kaspa asks "Where should your Kaspa land?":
+//     - Chatting Address: the same address every time, with its balance;
+//     - Fresh Quantum-Resistant Address: for Kaspa only (wallet.freshQuantumReceive, its own pointer),
+//       shown at once while last time's is unused;
 //   - kUSDT: a fresh regular address, which takes Kaspa too (wallet.freshReceive).
-// The Chatting Address isn't a choice (iOS shows it only for an account with no spending keys, and every
-// account here has its words); the fund button's Receive Kaspa still shows it. Kaspa Gift isn't in the
-// extension.
+// Kaspa Gift isn't in the extension.
 //
 // A fresh address is worked out once per page, and only counts as handed out - watched for payments,
 // off Manage Addresses until it's paid, never offered again elsewhere - once it has been on screen for a
@@ -17,7 +17,7 @@ import { esc, render, $, app, ICONS, copyText, groupedKas, toast, RECEIVE_NOTES,
 import { stepQuestionHtml } from "./send-steps.js";
 import { startChoicesHtml } from "./buy-kaspa.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
-import { RECEIVE_CHOICES, RECEIVE_TEXT, RECEIVE_REVEAL_MS } from "./receive-waiting.js";
+import { RECEIVE_CHOICES, RECEIVE_KASPA_CHOICES, RECEIVE_TEXT, RECEIVE_REVEAL_MS } from "./receive-waiting.js";
 import { noteFreshAddress } from "./bell.js";
 
 let openSeq = 0;
@@ -25,8 +25,9 @@ let openSeq = 0;
 /** `main`: the chatting address (the bell's feed). */
 export function showReceive({ accountId, main, onClose }) {
   const mine = ++openSeq;
-  // page: null (the choice), "kaspa" or "kusdt"; `pageSeq` drops answers for a page that was left
-  const state = { page: null, pageSeq: 0, fresh: null, failed: false, freshBalance: null, revealTimer: null };
+  // page: null (the choice), "kaspa-where" (Kaspa's choice), "chatting", "kaspa" or "kusdt"; `pageSeq`
+  // drops answers for a page that was left
+  const state = { page: null, pageSeq: 0, fresh: null, failed: false, freshBalance: null, chattingBalance: null, revealTimer: null };
   const here = () => mine === openSeq && app.dataset.screen === "receive";
   const onPage = (page, seq) => here() && state.page === page && state.pageSeq === seq;
   const releaseRegular = () => wallet.releaseFreshSlot(wallet.FRESH_SLOT_PURPOSE.receive, accountId);
@@ -38,6 +39,12 @@ export function showReceive({ accountId, main, onClose }) {
   };
 
   const shown = () => {
+    if (state.page === "chatting") {
+      return {
+        label: "Chatting Address", address: main, balance: state.chattingBalance,
+        privacy: RECEIVE_NOTES.chatting, notes: [RECEIVE_NOTES.kaspaAndKusdt, RECEIVE_NOTES.chattingUse],
+      };
+    }
     if (!state.fresh) return null;
     const kaspa = state.page === "kaspa";
     return {
@@ -47,10 +54,12 @@ export function showReceive({ accountId, main, onClose }) {
     };
   };
 
+  const kaspaChoices = () => RECEIVE_KASPA_CHOICES.map((c) => ({ ...c, iconHtml: c.icon === "quantum" ? ICONS.lockShieldSmall : '<img src="icons/kaspa-logo.png" alt="" />' }));
   const choiceHtml = () => `<section class="rcv rcv-choice swap-step">
-      ${stepQuestionHtml(RECEIVE_TEXT.question)}
-      ${startChoicesHtml(RECEIVE_CHOICES)}
+      ${state.page === "kaspa-where" ? stepQuestionHtml(RECEIVE_TEXT.kaspaQuestion) : stepQuestionHtml(RECEIVE_TEXT.question)}
+      ${startChoicesHtml(state.page === "kaspa-where" ? kaspaChoices() : RECEIVE_CHOICES)}
     </section>`;
+  const isChoice = () => state.page == null || state.page === "kaspa-where";
 
   const addressHtml = (page) => (page ? `<section class="rcv rcv-fit" id="qr-page" title="Click anywhere to copy">
       ${page.label || page.balance != null ? `<div class="rcv-name">
@@ -79,7 +88,7 @@ export function showReceive({ accountId, main, onClose }) {
           ${state.page ? `<button type="button" class="receive-back" id="rcv-back" aria-label="Back">${ICONS.back}</button>` : ""}
           <h2>Receive</h2>
         </header>
-        ${state.page ? addressHtml(page) : choiceHtml()}
+        ${isChoice() ? choiceHtml() : addressHtml(page)}
         <div class="receive-foot"><button type="button" class="ss-continue" id="rcv-done">Done</button></div>
       </div>`, "receive");
     $("#rcv-done").onclick = close;
@@ -92,17 +101,18 @@ export function showReceive({ accountId, main, onClose }) {
     if (body) body.onclick = (event) => {
       // a selection of the address being made isn't a click to copy
       if (String(window.getSelection?.() || "").trim() || event.target.closest("button, a")) return;
-      copyShown(page.address);
+      if (state.page === "chatting") copyText(page.address);
+      else copyShown(page.address);
     };
     if (page) drawKaspaQr($("#qr"), page.address, { dark: "#000000", light: "#ffffff" }).catch(() => { /* the address text is still there */ });
     scheduleReveal();
   };
 
-  /** Back to the choice: nothing on the page left is handed out. */
+  /** Back to the choice before it: nothing on the page left is handed out. */
   const leavePage = () => {
     clearTimeout(state.revealTimer);
     if (state.page === "kusdt") releaseRegular();
-    state.page = null;
+    state.page = state.page === "kaspa" || state.page === "chatting" ? "kaspa-where" : null;
     state.pageSeq += 1;
     state.fresh = null;
     state.failed = false;
@@ -111,6 +121,16 @@ export function showReceive({ accountId, main, onClose }) {
   };
 
   const openPage = (page) => {
+    if (page === "kaspa-where" || page === "chatting") {
+      clearTimeout(state.revealTimer);
+      state.page = page;
+      state.pageSeq += 1;
+      state.fresh = null;
+      state.failed = false;
+      paint();
+      if (page === "chatting") loadChattingBalance(state.pageSeq);
+      return;
+    }
     if (page !== "kaspa" && page !== "kusdt") return;
     clearTimeout(state.revealTimer);
     state.page = page;
@@ -188,6 +208,14 @@ export function showReceive({ accountId, main, onClose }) {
     // another window handed it out: a QR nobody should be paid on goes, and a new one is worked out
     if (onPage(page, pageSeq) && state.fresh === picked) { state.fresh = null; paint(); loadFresh(page, pageSeq); }
     return null;
+  };
+
+  const loadChattingBalance = async (pageSeq) => {
+    if (!main) return;
+    let balance = null;
+    try { balance = (await wallet.balancesFor([main]))[main] ?? null; } catch { return; }
+    state.chattingBalance = balance;
+    if (onPage("chatting", pageSeq)) paint();
   };
 
   const loadFresh = async (page, pageSeq) => {

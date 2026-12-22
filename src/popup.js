@@ -10,7 +10,7 @@ import "./kachat-label.js";
 import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import {
-  app, isTab, esc, render, $, toast, copyText, settings, noteActivity, ICONS, navHeader, showQr, showSheet, closeDialogs, RECEIVE_NOTES,
+  app, isTab, esc, render, $, toast, copyText, copyChattingAddress, settings, noteActivity, ICONS, navHeader, showQr, showSheet, closeDialogs, RECEIVE_NOTES,
 } from "./ui.js";
 import { showSend } from "./send.js";
 import { showRequestPayment } from "./request-payment.js";
@@ -30,7 +30,7 @@ installGroupedAmountInputs();
 import { startKachatNamesNotifier } from "./kachat-notifier.js";
 import { kachatLive, kachatNames, kachatRegistry, forgetKachatSigner } from "./kachat-names.js";
 import { KachatNamesRegistry } from "../shared/engine/kachat-names/registry.js";
-import { faucetCardHtml, startFaucetClaim, noteFaucetBalance, faucetPending } from "./faucet.js";
+import { faucetMenuItem, startFaucetClaim, noteFaucetBalance, faucetPending } from "./faucet.js";
 import { showSettings, K_DONATION_ADDRESS } from "./settings.js";
 import { setBackupContext, hygieneCardHtml, bindHygieneCard, clearBackupFlow, remindBackup } from "./account-backup.js";
 import { showApproval, followOwedConnections } from "./approve.js";
@@ -287,7 +287,7 @@ async function showHome() {
     error: "",
   };
   noteBackupContext(homeState);
-  if (homeState.balances?.total != null) dock.setStatus({ balanceText: wallet.formatKas(homeState.balances.total, 8) });
+  if (homeState.balances?.total != null) dock.setStatus({ balanceText: wallet.formatKas(homeState.balances.total, 8), chatting: homeState.addresses?.main || null });
   paintHome();
   refreshHome();
   scheduleBackupReminder();
@@ -410,7 +410,7 @@ function paintHome() {
         ${fund ? `<button class="toolbar-balance toolbar-fund" id="fund" title="${esc(FUND_BUTTON_TEXT)}">
           <img src="icons/kaspa-logo.png" alt="" />
           <span>${esc(FUND_BUTTON_TEXT)}</span>
-        </button>` : `<button class="toolbar-balance" id="balance" aria-label="Copy balance">
+        </button>` : `<button class="toolbar-balance" id="balance" aria-label="Copy your Chatting Address">
           <img src="icons/kaspa-logo.png" alt="" />
           <span>${walletValuesHidden() ? WALLET_MASKED : `${totalSompi != null ? esc(wallet.formatKas(totalSompi, 8)) : "--"} KAS`}</span>
         </button>`}
@@ -427,7 +427,6 @@ function paintHome() {
         ${assetsRowHtml(assetsWorth(s))}
         ${s.scanning ? '<p class="muted small center-text wallet-scanning"><span class="spinner small-spin"></span> Scanning your addresses for balances…</p>' : ""}
         ${hygieneCardHtml()}
-        ${IS_TESTNET && main ? faucetCardHtml(main) : ""}
         <div class="wallet-squares">
           ${squareHtml({ id: "address-book", title: "Contacts", icon: addressBook.CONTACTS_ICON, detail: String(addressBook.addressBookEntries().length) })}
           ${squareHtml({ id: "domains", title: "Your Usernames", icon: ICONS.at, detail: String(domainCount), badge: expiredCount ? `<span class="nav-row-expired">${ICONS.warning}${esc(`${expiredCount} Expired`)}</span>` : "" })}
@@ -436,9 +435,9 @@ function paintHome() {
       ${transactPillHtml()}
     </div>`, "home");
 
-  const copyBalance = () => { if (totalSompi != null) copyText(wallet.formatKas(totalSompi, 8), "Balance"); };
+  // a click on the balance copies the Chatting Address (K 5.6 c0c4ee64)
   const balanceButton = $("#balance");
-  if (balanceButton) balanceButton.onclick = copyBalance;
+  if (balanceButton) balanceButton.onclick = () => copyChattingAddress(main);
   const fundButton = $("#fund");
   if (fundButton) fundButton.onclick = () => openFundChattingAddress(s);
   $("#lock").onclick = lockWallet;
@@ -460,6 +459,8 @@ function paintHome() {
       { title: "Request Payment", icon: HOME_ICONS.request, action: () => showRequestPayment() },
       { title: "Swap", icon: HOME_ICONS.swap, action: () => import("./swaps.js").then((m) => m.showSwapStart({ onClose: back })) },
       { title: "Buy with Debit Card", icon: HOME_ICONS.card, action: () => import("./buy-kaspa.js").then((m) => m.showBuyStart({ onClose: back })) },
+      // Claim Testnet Kaspa, last, on testnet (K iOS 1b1327c7: off the Wallet, into Transact)
+      ...(IS_TESTNET && main ? [{ ...faucetMenuItem(main), action: claimFaucet }] : []),
     ],
   });
   bindWalletPriceCard({ onBack: showHome });
@@ -469,19 +470,21 @@ function paintHome() {
   $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
   $("#address-book").onclick = () => addressBook.showAddressBook({ onBack: showHome });
   $("#domains").onclick = () => { if (main) showDomains({ address: main, onBack: showHome }); };
-  // Claim Testnet Kaspa (testnet only): the faucet opens in a tab; a wallet open in its own tab
-  // watches the chatting balance for a minute, the popup checks it next time it opens.
-  const faucet = $("#faucet");
-  if (faucet) faucet.onclick = async () => {
-    await startFaucetClaim(main, s.balances?.main ?? 0n);
-    paintHomeIfShowing(s);
-    for (let i = 0; i < 12 && isTab; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 5000));
-      if (homeState !== s) return;
-      await refreshHome();
-      if (!faucetPending(main)) return;
-    }
-  };
+}
+
+/** Claim Testnet Kaspa (testnet only): the faucet opens in a tab; a wallet open in its own tab watches the
+ *  chatting balance for a minute, the popup checks it next time it opens. */
+async function claimFaucet() {
+  const s = homeState;
+  const main = s?.addresses?.main;
+  if (!main) return;
+  await startFaucetClaim(main, s.balances?.main ?? 0n);
+  for (let i = 0; i < 12 && isTab; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    if (homeState !== s) return;
+    await refreshHome();
+    if (!faucetPending(main)) return;
+  }
 }
 
 // The fund sheet's row icons (bitcoinsign.circle / creditcard)
@@ -740,10 +743,10 @@ async function refreshHome() {
       // "Your own address" on every To field (iOS 56f004f)
       loadOwnAddresses();
       // A faucet visit's payment landed: Claim Testnet Kaspa locks for 24 hours.
-      if (IS_TESTNET) noteFaucetBalance(s.addresses.main, s.balances.main);
+      if (IS_TESTNET && noteFaucetBalance(s.addresses.main, s.balances.main)) toast("Testnet Kaspa received.");
       // Every tab's toolbar shows the whole hot wallet: the chatting address and every spending
       // address, hidden ones too (KaPay iOS 953b255 HotWalletBalance).
-      dock.setStatus({ balanceText: wallet.formatKas(s.balances.total, 8) });
+      dock.setStatus({ balanceText: wallet.formatKas(s.balances.total, 8), chatting: s.addresses.main || null });
       noteBackupContext(s);
     } catch (error) {
       if (stale()) return;

@@ -44,7 +44,7 @@ export function cardBuyOffered() {
  *  does. A click finds its choice in `data-start-choice`. */
 export function startChoicesHtml(choices) {
   return `<div class="swap-choice-list">${choices.map((c) => `<button type="button" class="glass swap-choice-row swap-start-row" data-start-choice="${esc(c.id)}">
-      <span class="swap-start-icon">${c.icon === "kusdt" ? kusdtCoinIconHtml(34) : '<img src="icons/kaspa-logo.png" alt="" />'}</span>
+      <span class="swap-start-icon">${c.iconHtml || (c.icon === "kusdt" ? kusdtCoinIconHtml(34) : '<img src="icons/kaspa-logo.png" alt="" />')}</span>
       <span class="tx-meta swap-choice-copy"><span class="strong">${esc(c.title)}</span><span class="muted small">${esc(c.subtitle)}</span></span>
       <span class="muted">${ICONS.chevron}</span>
     </button>`).join("")}</div>`;

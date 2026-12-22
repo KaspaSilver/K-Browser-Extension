@@ -623,7 +623,8 @@ export const hub = {
     if (!this.isLive) return;
     const reg = registry();
     try {
-      this.listings = await reg.listings();
+      // cheapest first, then by name (K-Desktop f960e87, K iOS 47463893)
+      this.listings = sortListingsCheapestFirst(await reg.listings());
       this.lapsed = await reg.lapsed();
       // a failed read keeps what's on screen (KaPay iOS 2da5f4b)
       this.grace = await reg.inGrace().catch(() => this.grace);
@@ -1127,11 +1128,28 @@ export function livePageHtml(page) {
         : emptyCard(hub.loaded ? "Nothing yet." : null)}
       ${loadErrorHtml()}`;
   }
+  const shown = marketOrder === "highToLow" ? [...hub.listings].reverse() : hub.listings;
   return `
     ${sectionHeader("For sale")}
-    ${hub.listings.length ? nameGridHtml(hub.listings.map(listingTileHtml).join("")) : emptyCard(hub.loaded ? "No names are listed right now." : null)}
+    ${hub.listings.length > 1 ? pageCycleHtml(MARKET_ORDERS.map((o) => [o.id, o.title]), marketOrder, { attr: "data-kl-market-order", className: "kl-market-order" }) : ""}
+    ${hub.listings.length ? nameGridHtml(shown.map(listingTileHtml).join("")) : emptyCard(hub.loaded ? "No names are listed right now." : null)}
     ${loadErrorHtml()}`;
 }
+
+/** Names for sale, cheapest first, then by name (K-Desktop f960e87 sortListingsCheapestFirst). */
+export function sortListingsCheapestFirst(listings) {
+  return [...(listings || [])].sort((a, b) => {
+    const pa = BigInt(a?.price ?? 0n), pb = BigInt(b?.price ?? 0n);
+    if (pa !== pb) return pa < pb ? -1 : 1;
+    return String(a?.display ?? a?.name ?? "").localeCompare(String(b?.display ?? b?.name ?? ""));
+  });
+}
+/** See All's order: cheapest first to start with, as the row it was opened from; the switch turns it round. */
+export const MARKET_ORDERS = Object.freeze([
+  Object.freeze({ id: "lowToHigh", title: "Price: Low to High" }),
+  Object.freeze({ id: "highToLow", title: "Price: High to Low" }),
+]);
+let marketOrder = "lowToHigh";
 
 // --- Hub: the .kachat screen under the search (KaPay iOS 5848fb0 liveSections) -------------------
 
@@ -1194,6 +1212,12 @@ async function claimExpired(info) {
 }
 
 export function bindLivePage(container, nav) {
+  const order = container.querySelector("[data-kl-market-order]");
+  if (order) order.onclick = () => {
+    marketOrder = order.dataset.klMarketOrder === "highToLow" ? "highToLow" : "lowToHigh";
+    container.innerHTML = livePageHtml("market");
+    bindLivePage(container, nav);
+  };
   for (const row of container.querySelectorAll("[data-name]")) {
     row.onclick = () => {
       const name = row.dataset.name;

@@ -4,7 +4,7 @@ import { getEndpoint, ENDPOINT_DEFAULTS } from "./endpoints.js";
 import { KAS_UNIT } from "./network.js";
 import { hex } from "./kachat-names/codec.js";
 import { isRpcConnectionError } from "./rpc.js";
-import { isP2shScript, quantumScriptPublicKey, quantumAddressForRedeem, kip22SignatureScript, sdkTransactionKip22ExtraMass, signedSdkTransactionComputeMass, verifyKip22Spend, QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
+import { isP2shScript, quantumScriptPublicKey, quantumAddressForRedeem, kip22SignatureScript, sdkTransactionKip22ExtraMass, signedSdkTransactionComputeMass, verifyKip22Spend, QUANTUM_CHANGE_UNAVAILABLE, txComputeMass, estimatedTxSize, signedShapeOfSdkTransaction } from "./quantum.js";
 
 // Every real send (messages, handshakes, self-stash, KAS payments, KNS
 // commits) funnels through sendKaspa()'s UTXO-fetch-then-spend window below.
@@ -164,6 +164,11 @@ function holdForSubmit(keys, now = Date.now()) {
 }
 function releaseHeld(keys) {
   for (const key of keys || []) justSpent.delete(key);
+}
+/** Frees coins a send held back (a slow send the network dropped, K audit 2026-12-17-2 H1): the next pick may lead with
+ *  them again, so a resend spends the same coins and both can't land. */
+export function releaseSpentOutpoints(keys) {
+  for (const key of keys || []) { justSpent.delete(String(key)); justSpent.delete(String(key).toLowerCase()); }
 }
 /** "txid:index" keys of the outpoints a node's message names: a 64-hex id then its index, as
  *  "(txid, 1)", "(txid: 1)" or "txid:1" (KaPay iOS 3d126db outpointsNamed). */
@@ -527,6 +532,58 @@ async function submitConfirmingAcceptanceNow({ rpc, withRpc, submit, txid, label
     throw error;
   }
   return checked(sent);
+}
+
+// --- What a send from here put on the network, kept a little while (K 5.6 SlowSends) -----------------------------
+//
+// A payment that isn't in a block after a while can have its fee raised: the same coins, the same outputs, a higher fee
+// (submitTransactionReplacement). That needs the transaction as it went out, so each money-moving submit notes it here,
+// as plain data, by its id. The newest 40 are kept, in memory only.
+const submittedSnapshots = new Map();
+const SUBMITTED_KEPT = 40;
+const bigText = (value) => { try { return BigInt(value ?? 0).toString(); } catch { return "0"; } };
+const scriptHexOf = (spk) => String(typeof spk === "string" ? spk : spk?.script ?? "").toLowerCase();
+/** An SDK transaction whose inputs carry their UTXO entries, as plain JSON-safe data; null when anything is missing. */
+export function snapshotSdkTransaction(tx) {
+  try {
+    const inputs = [...(tx?.inputs || [])].map((input) => {
+      const utxo = input?.utxo;
+      const outpoint = input?.previousOutpoint;
+      const address = utxo?.address ? String(utxo.address.toString ? utxo.address.toString() : utxo.address) : "";
+      if (!utxo || !outpoint || !address) return null;
+      return {
+        txId: String(outpoint.transactionId).toLowerCase(), index: Number(outpoint.index),
+        sompi: bigText(utxo.amount), address,
+        script: scriptHexOf(utxo.scriptPublicKey), scriptVersion: Number(utxo.scriptPublicKey?.version ?? 0),
+        blockDaaScore: bigText(utxo.blockDaaScore), isCoinbase: Boolean(utxo.isCoinbase),
+      };
+    });
+    if (!inputs.length || inputs.some((input) => !input)) return null;
+    const outputs = [...(tx?.outputs || [])].map((output) => ({ sompi: bigText(output?.value), script: scriptHexOf(output?.scriptPublicKey), scriptVersion: Number(output?.scriptPublicKey?.version ?? 0) }));
+    const payload = tx?.payload;
+    return {
+      id: String(tx.id).toLowerCase(), version: Number(tx.version ?? 0),
+      subnetworkId: String(tx.subnetworkId ?? "").toLowerCase(),
+      payload: typeof payload === "string" ? payload.toLowerCase() : (payload ? hex(payload) : ""),
+      inputs, outputs,
+    };
+  } catch { return null; }
+}
+/** Notes a transaction a send from here is submitting (before the submit: its answer may be lost). */
+export function noteSubmittedTransaction(tx) {
+  const snapshot = snapshotSdkTransaction(tx);
+  if (!snapshot?.id) return;
+  submittedSnapshots.delete(snapshot.id);
+  submittedSnapshots.set(snapshot.id, snapshot);
+  while (submittedSnapshots.size > SUBMITTED_KEPT) submittedSnapshots.delete(submittedSnapshots.keys().next().value);
+  for (const listener of submittedListeners) { try { listener(snapshot); } catch { /* the listener's own problem */ } }
+}
+const submittedListeners = new Set();
+/** Told of each noted transaction (the slow sends see one spending what a waiting one left over). */
+export function onSubmittedTransaction(listener) { submittedListeners.add(listener); return () => submittedListeners.delete(listener); }
+/** The noted transaction with this id, or null. */
+export function submittedTransactionSnapshot(txid) {
+  return submittedSnapshots.get(String(txid || "").toLowerCase()) || null;
 }
 
 // Coins reserved by scheduled KaPosts (KAPOSTS_INDEXER.md §5.10): a signed transaction waiting
@@ -914,6 +971,7 @@ async function sendMaxKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceA
   if (finalFloor == null) throw new Error(TOO_MANY_COINS_FOR_MAX);
   if (finalFloor > feeSompi) throw new Error("Balance too low after network fees.");
   const signed = signSdkTransaction(kaspa, tx, privateKey, redeemScript);
+  noteSubmittedTransaction(signed);
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
   // Max to its own address (a Compound) moves nothing out: an unknown outcome never marks its coins (K 46bde0ad L3;
   // K Extension audit 2026-12-05)
@@ -1070,23 +1128,38 @@ function describeKey(privateKey) {
 // more, so every floor and estimate here adds that mass (iOS kip22SignatureScriptSize = 66 + 35) at
 // the SDK's own rate.
 
-/** The SDK's fee rate: its generator and calculateTransactionFee charge 100 sompi per gram of
- *  compute mass (pinned by tools/test-quantum-addresses.mjs). */
+/** K's fee rate (KaspaFeePolicy.minimumRelayFeePerGramSompi): 100 sompi a gram of fee mass, and the SDK generator's. */
 const SDK_FEE_SOMPI_PER_GRAM = 100n;
 const STANDARD_MASS_LIMIT = 100_000n;
 
-/** The network floor fee of an unsigned SDK transaction, KIP-22 inputs priced with their bigger
- *  signature script; null when the mass is over the standard limit. */
+/** The fee mass of an unsigned SDK transaction as K prices it (KaspaFeePolicy.minimumStandardFee): the heavier of compute
+ *  mass and transient mass, never storage mass. Storage mass only has to fit under the standard limit; the SDK's
+ *  calculateTransactionFee / calculateTransactionMass count it, so a 0.27 KAS output priced ~37,000 grams there against
+ *  ~2,000 here, about 17 times K's fee (audit 2026-12-18). KIP-22 inputs at their bigger signature script. */
+export function feeMassOfSdkTransaction(tx) {
+  const { shape } = signedShapeOfSdkTransaction(tx);
+  // the SDK's compute mass weighs each payload byte once more than its size does (measured: 1,624 grams with no payload,
+  // +2 a byte), and the network takes that; the transient mass is twice the size
+  const compute = txComputeMass(shape) + BigInt(shape.payloadLength || 0);
+  const transient = estimatedTxSize(shape) * 2n;
+  return (compute > transient ? compute : transient) + sdkTransactionKip22ExtraMass(tx);
+}
+
+/** The floor fee of an unsigned SDK transaction, as K iPhone pays it: 100 sompi a gram of its fee mass, never under the
+ *  network's own floor (a sompi a gram of everything it weighs); null when its mass is over the standard limit. */
 export function floorFeeSompiFor(kaspa, tx) {
   const raw = kaspa.calculateTransactionFee(NETWORK_ID, tx, 1);
   if (raw == null) return null;
   const extra = sdkTransactionKip22ExtraMass(tx);
-  if (extra > 0n) {
-    let mass = null;
-    try { mass = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, tx, 1)); } catch { mass = null; }
-    if (mass == null || mass + extra > STANDARD_MASS_LIMIT) return null;
-  }
-  return BigInt(raw) + extra * SDK_FEE_SOMPI_PER_GRAM;
+  let mass = null;
+  try { mass = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, tx, 1)); } catch { mass = null; }
+  if (mass == null) return BigInt(raw) + extra * SDK_FEE_SOMPI_PER_GRAM; // can't weigh it: as the SDK prices it
+  if (mass + extra > STANDARD_MASS_LIMIT) return null;
+  let feeMass = null;
+  try { feeMass = feeMassOfSdkTransaction(tx); } catch { feeMass = null; }
+  if (feeMass == null) return BigInt(raw) + extra * SDK_FEE_SOMPI_PER_GRAM;
+  const fee = feeMass * SDK_FEE_SOMPI_PER_GRAM, networkFloor = mass + extra;
+  return fee > networkFloor ? fee : networkFloor;
 }
 
 /** Coins at a P2SH address can only be spent with its redeem script, and a redeem script only
@@ -1235,9 +1308,11 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       prioritySompi, useAll: Boolean(selectedOutpoints?.length), log,
     });
   }
-  // The generator takes the coins in this order: a coin of an earlier send whose outcome is unknown
-  // goes in first, so this send and that one conflict and at most one lands (K 5d9bb760, M1).
-  entries = ledByUnknownOutcome(entries.sort(bySompiAsc));
+  // The generator takes the coins in this order: largest first, as K's selectUtxosForPayment, so a send
+  // spends as few coins as it can (audit 2026-12-18: a 1 TKAS gift took two small coins, ~1,100 grams more
+  // than K); a coin of an earlier send whose outcome is unknown goes in first, so this send and that one
+  // conflict and at most one lands (K 5d9bb760, M1).
+  entries = ledByUnknownOutcome(entries.sort(bySompiDesc));
 
   if (payload) {
     const payloadKind = payload instanceof Uint8Array ? "Uint8Array" : typeof payload;
@@ -1265,6 +1340,7 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
         log(`Balance holds the amount but not the fee; sending ${reduced} sompi as one output (total minus fee).`);
         const tx = kaspa.createTransaction(entries, [{ address: to, amount: reduced }], 0n, payload || undefined);
         const signed = signSdkTransaction(kaspa, tx, privateKey, redeemScript);
+        noteSubmittedTransaction(signed);
         const submitReduced = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
         const txid = await submitConfirmingAcceptance({ rpc, withRpc, submit: submitReduced, txid: signed.id, spends: entries.map(outpointKeyOf), label: "Transaction broadcast", log, escalateOrphan, marksUnknownOutcome: movesMoneyOut });
         log("Broadcast txid:", txid);
@@ -1279,9 +1355,9 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
   // QUANTUM_CHANGE_UNAVAILABLE first (iOS da2c8e2, IOS-104).
   let changeTo = changeAddress ? validateMainnetAddress(changeAddress) : sourceAddress;
   log("Creating transaction from", sourceAddress, "to", to, "amount", amount, "KAS", changeTo !== sourceAddress ? `(change to ${changeTo})` : "");
-  const build = (change) => {
+  const buildWith = (list, change) => {
     const settings = {
-      entries,
+      entries: list,
       outputs: [{ address: to, amount: amountSompi }],
       changeAddress: change,
       networkId: NETWORK_ID,
@@ -1291,6 +1367,11 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       ? createKip22Transactions(kaspa, settings, prioritySompi)
       : kaspa.createTransactions({ ...settings, priorityFee: prioritySompi });
   };
+  // the fewest coins that pay it, largest first (K selectUtxosForPayment, withFewestCoins); coin control and a
+  // quantum-safe source spend every coin given
+  const build = (change) => (redeemScript || selectedOutpoints?.length
+    ? buildWith(entries, change)
+    : withFewestCoins(entries, amountSompi + prioritySompi, (list) => buildWith(list, change)).then((picked) => picked.result));
   let result;
   try {
     result = await build(changeTo);
@@ -1366,6 +1447,7 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       : pending.submit(activeRpc));
     let localId = null;
     try { localId = pending.id ? String(pending.id) : null; } catch { localId = null; }
+    noteSubmittedTransaction(pending.transaction);
     // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
     if (changeElsewhere && changeLanded !== false) tellOwnChange(localId, changeElsewhere);
     let txid;
@@ -1510,6 +1592,7 @@ async function sendStorageSafeNow({ kaspa, rpc, withRpc, privateKey, sourceAddre
     log("Signing failed:", describeKey(privateKey), String(error));
     throw tag(error);
   }
+  noteSubmittedTransaction(signed);
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
   // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
   if (changeElsewhere && changeLanded !== false) tellOwnChange(signed.id, changeElsewhere);
@@ -1557,10 +1640,9 @@ export function planQuantumSourceSend({ kaspa, entries, destinationAddress, amou
   const total = totalUtxoSompi(coins);
   if (total < amount) throw new Error("Insufficient funds");
   const payloadArg = payload && payload.length ? payload : undefined;
+  // the fee mass K prices (compute or transient, never storage: feeMassOfSdkTransaction)
   const massOf = (tx) => {
-    let mass = 0n;
-    try { mass = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, tx, 1)); } catch { mass = 0n; }
-    return mass + sdkTransactionKip22ExtraMass(tx);
+    try { return feeMassOfSdkTransaction(tx); } catch { return 0n; }
   };
   // With change: its fee depends on the change itself (a smaller output weighs more in storage
   // mass), so it settles over a few passes.
@@ -1609,6 +1691,7 @@ async function sendQuantumSourceNow({ kaspa, rpc, withRpc, privateKey, sourceAdd
     if (error && typeof error === "object" && error.changeLanded === undefined) error.changeLanded = changeLanded;
     throw error;
   }
+  noteSubmittedTransaction(signed);
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
   // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
   if (changeTo !== sourceAddress && changeLanded !== false) tellOwnChange(signed.id, changeTo);
@@ -1710,6 +1793,25 @@ function quantumChangeStandInAddress() {
 // unless the send empties it, then it goes to a fresh quantum-safe slot - the same choice the send
 // makes (sendKaspa changeIfEmptied), so the fee shown is the fee paid. Priced with the change on the
 // source first; when that spends every coin listed there, priced again with the stand-in.
+/**
+ * K's selectUtxosForPayment: the fewest coins that pay a send, largest first (`entries` already in that order, an
+ * unknown-outcome send's coin leading). The SDK's generator takes a second coin even when the first covers the send
+ * (a 0.2 KAS payment from a 5,000 KAS coin spent two, ~1,100 grams more than K; audit 2026-12-18), so it is handed only
+ * as many as it needs: from the least that add up to `needSompi`, one more each time it answers "Insufficient funds".
+ * Returns `{ result, entries }`: what `build(list)` built, and the coins it was given.
+ */
+export async function withFewestCoins(entries, needSompi, build) {
+  let count = 1, sum = 0n;
+  for (const entry of entries) { sum += BigInt(entry?.amount ?? 0n); if (sum >= needSompi || count >= entries.length) break; count += 1; }
+  for (; count < entries.length; count += 1) {
+    const list = entries.slice(0, count);
+    try { return { result: await build(list), entries: list }; } catch (error) {
+      if (!/insufficient funds/i.test(String(error?.message || error))) throw error;
+    }
+  }
+  return { result: await build(entries), entries };
+}
+
 export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sourceAddress, destinationAddress = null, amountKas = "0.2", payloadBytes = 0, selectedOutpoints = null, singleInput = false, quantumChange = false }) {
   // An amount that isn't one (or is past the supply) has no estimate, rather than a WASM panic.
   const amountSompi = kasToSompi(amountKas);
@@ -1754,20 +1856,25 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
     const one = singleInputFor(entries, amountSompi);
     if (one) entries = one;
   }
-  entries.sort(bySompiAsc);
+  // largest first, as the send takes them (K selectUtxosForPayment)
+  entries = ledByUnknownOutcome(entries.sort(bySompiDesc));
 
   let to = sourceAddress;
   if (destinationAddress) {
     try { to = validateMainnetAddress(destinationAddress); } catch { to = sourceAddress; }
   }
-  const priced = (changeAddress) => kaspa.createTransactions({
-    entries,
+  const pricedWith = (list, changeAddress) => kaspa.createTransactions({
+    entries: list,
     outputs: [{ address: to, amount: amountSompi }],
     priorityFee: 0n,
     changeAddress,
     networkId: NETWORK_ID,
     payload: new Uint8Array(Math.max(0, payloadBytes)),
   });
+  // the fewest coins, as the send takes them (withFewestCoins); coin control prices exactly what was picked
+  const priced = (changeAddress) => (selectedOutpoints?.length
+    ? pricedWith(entries, changeAddress)
+    : withFewestCoins(entries, amountSompi, (list) => pricedWith(list, changeAddress)).then((picked) => picked.result));
   const ifEmptied = quantumChange === "ifEmptied";
   let result;
   try {
@@ -1792,7 +1899,6 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
   }
   const feesSompi = result.summary?.fees;
   if (feesSompi == null) return null;
-  const massGrams = result.summary?.mass;
   // A quantum-safe (KIP-22) source's inputs carry 35 more signature-script bytes each than the
   // generator priced (iOS estimatePaymentFee(signatureScriptSize:)); the send pays that on top
   // (engine createKip22Transactions), so the estimate shows it too.
@@ -1800,9 +1906,14 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
   if (entries.some((entry) => isP2shScript(entry?.scriptPublicKey))) {
     for (const pending of result.transactions || []) extraMass += sdkTransactionKip22ExtraMass(pending.transaction);
   }
+  // The fee mass K prices, not the generator's summary.mass, which counts storage mass: a small output priced from it
+  // paid up to ~17 times K's fee (audit 2026-12-18). The generator's own fee is already this.
+  let massGrams = 0n;
+  try { for (const pending of result.transactions || []) massGrams += feeMassOfSdkTransaction(pending.transaction); }
+  catch { massGrams = result.summary?.mass != null ? BigInt(result.summary.mass) + extraMass : 0n; }
   return {
     feeSompi: BigInt(feesSompi) + extraMass * SDK_FEE_SOMPI_PER_GRAM,
-    massGrams: (massGrams != null ? BigInt(massGrams) : 0n) + extraMass,
+    massGrams,
   };
 }
 
@@ -1811,9 +1922,8 @@ export async function estimateOnchainFee(opts) {
   return detail ? sompiToKaspaDisplay(opts.kaspa, detail.feeSompi) : null;
 }
 
-// Fee-rate policy matching iOS's KaspaFeePolicy.minimumRelayFeePerGramSompi (100 sompi per gram).
-// The WASM SDK's own `summary.fees` uses the ~1 sompi/gram network floor, which is ~100x lower
-// than what iOS/kassigner charge, so a fee estimate needs to apply this policy explicitly.
+// Fee-rate policy matching iOS's KaspaFeePolicy.minimumRelayFeePerGramSompi (100 sompi a gram of fee mass: compute or
+// transient, never storage). `massGrams` is that fee mass (estimateOnchainFeeDetail), so this is K's fee.
 const POLICY_SOMPI_PER_GRAM = 100n;
 
 // Estimate for the Send screen: returns the SDK's own base fee AND the policy fee (mass * 100),
@@ -1868,4 +1978,175 @@ export async function sendPayloadTransaction({
     singleInput,
     log,
   });
+}
+
+// --- Multi Send (K 5.6 01fb2214 / 47463893 ChatService+MultiSend, KasiaTransactionBuilder.planMultiSend) -------------
+// Kaspa from several of your own addresses to one place, in one transaction. Only as many of the picked addresses as the
+// amount needs: quantum-protected ones first, each whole (its first spend puts its key on chain), then regular ones coin
+// by coin, the Chatting Address last so it stays funded. The change is what's left of the last address, and goes back
+// to it; a quantum one's goes to a fresh quantum slot (`changeGoesToFresh`). A coin of an earlier send whose outcome is
+// unknown goes in first, so at most one of the two lands. The Review prices this plan and the swipe builds it again from
+// the coins of that moment, refused when it would pay more.
+
+/**
+ * `sources`: `[{ address, isQuantum, isChatting, entries, unspendable }]` (each address's spendable coins now).
+ * `amountSompi` null is Max. Returns `{ amount, coins: [{ entry, address }], change, changeOwner, changeGoesToFresh,
+ * feeSompi (inputs - outputs), foldedSompi, isCapped, coinsLeftBehind, spentOutpoints }`.
+ * `freshChangeAddress`: an address shaped as the fresh quantum slot, for pricing before one is claimed.
+ */
+export function planMultiSend({ kaspa, sources, amountSompi = null, recipientAddress, extraFeeSompi = 0n, freshChangeAddress }) {
+  const sum = (entries) => entries.reduce((all, entry) => all + (utxoAmountSompi(entry) ?? 0n), 0n);
+  const funded = (sources || []).filter((source) => source.entries?.length);
+  if (!funded.length) throw new Error("No spendable UTXOs available");
+  const extra = BigInt(extraFeeSompi || 0n);
+  const amount = amountSompi == null ? null : BigInt(amountSompi);
+  if (amount != null && amount <= 0n) throw new Error("Amount must be greater than 0.");
+  const quantum = funded.filter((s) => s.isQuantum).sort((a, b) => (sum(b.entries) > sum(a.entries) ? 1 : sum(b.entries) < sum(a.entries) ? -1 : 0));
+  const regular = funded.filter((s) => !s.isQuantum).sort((a, b) => (a.isChatting ? 1 : 0) - (b.isChatting ? 1 : 0) || (sum(b.entries) > sum(a.entries) ? 1 : sum(b.entries) < sum(a.entries) ? -1 : 0));
+  let units = quantum.map((source) => ({ source, entries: quantumSourceEntries(source.entries) }));
+  for (const source of regular) units.push(...[...source.entries].sort(bySompiDesc).map((entry) => ({ source, entries: [entry] })));
+  const lead = unknownOutcomeLead(funded.flatMap((s) => s.entries));
+  if (lead) {
+    const at = units.findIndex((unit) => unit.entries.some((entry) => outpointKeyOf(entry).toLowerCase() === lead.toLowerCase()));
+    if (at > 0) units.unshift(...units.splice(at, 1));
+  }
+
+  const used = [];
+  let coinCount = 0;
+  let total = 0n;
+  let leftOut = false;
+  const allEntries = () => used.flatMap((unit) => unit.entries);
+  const feeFor = (amountOut, changeAddress) => {
+    const outputs = [{ address: recipientAddress, amount: PRICING_OUTPUT_SOMPI }];
+    if (changeAddress) outputs.push({ address: changeAddress, amount: PRICING_OUTPUT_SOMPI });
+    const draft = kaspa.createTransaction(allEntries(), outputs, 0n, undefined);
+    const floor = floorFeeSompiFor(kaspa, draft);
+    return floor == null ? null : floor + extra;
+  };
+  // Whose the change is: the last address spent from, or, when the change is more than that one put in, one that put in
+  // enough.
+  const ownerOf = (change) => {
+    const spent = new Map();
+    for (const unit of used) spent.set(unit.source.address, (spent.get(unit.source.address) ?? 0n) + sum(unit.entries));
+    const covers = (source) => (spent.get(source.address) ?? 0n) >= change;
+    const last = used.at(-1)?.source;
+    if (last && covers(last)) return last;
+    const sourcesUsed = used.map((unit) => unit.source);
+    return [...sourcesUsed].reverse().find((s) => !s.isQuantum && covers(s)) || [...sourcesUsed].reverse().find(covers) || null;
+  };
+  const changeAddressOf = (owner) => (owner && !owner.isQuantum ? owner.address : freshChangeAddress);
+  const plan = (amountOut, change, owner, fee, folded) => {
+    const quantumUsed = new Map(used.filter((u) => u.source.isQuantum).map((u) => [u.source.address, u.source]));
+    const quantumSpent = used.filter((u) => u.source.isQuantum).reduce((n, u) => n + u.entries.length, 0);
+    const behind = [...quantumUsed.values()].reduce((n, s) => n + s.entries.length + (s.unspendable || 0), 0) - quantumSpent;
+    const coins = used.flatMap((unit) => unit.entries.map((entry) => ({ entry, address: unit.source.address })));
+    return {
+      amount: amountOut, coins, change,
+      changeOwner: change > 0n ? owner?.address ?? null : null,
+      changeGoesToFresh: change > 0n && owner?.isQuantum !== false,
+      feeSompi: fee + folded, foldedSompi: folded, isCapped: leftOut,
+      coinsLeftBehind: Math.max(0, behind),
+      spentOutpoints: coins.map((coin) => outpointKeyOf(coin.entry)),
+    };
+  };
+
+  let folded = null;
+  let blockedByMass = false;
+  for (const unit of units) {
+    // enough already but for a little dust: never another quantum key on chain just to keep that
+    if (folded && unit.source.isQuantum) continue;
+    if (coinCount + unit.entries.length > MAX_SEND_INPUT_LIMIT) { leftOut = true; continue; }
+    used.push(unit);
+    coinCount += unit.entries.length;
+    total += sum(unit.entries);
+    if (amount == null || total <= amount) continue;
+    const inputs = allEntries().map((entry) => utxoAmountSompi(entry) ?? 0n);
+    // the change kept, whenever the network allows it
+    const payer = ownerOf(total - amount) || used.at(-1)?.source;
+    const withChange = feeFor(amount, changeAddressOf(payer));
+    if (withChange != null && total - amount >= withChange) {
+      const change = total - amount - withChange;
+      if (change > 0n && fitsStorageMassOf(inputs, [amount, change])) {
+        if (folded && folded.feeSompi <= withChange) return folded;
+        return plan(amount, change, payer, withChange, 0n);
+      }
+    }
+    // else only dust goes to the fee: another coin is tried first
+    const noChange = feeFor(amount, null);
+    if (noChange != null && total - amount >= noChange) {
+      const rest = total - amount - noChange;
+      if (rest <= QUANTUM_MAX_FOLDED_CHANGE_SOMPI && fitsStorageMassOf(inputs, [amount])) folded ??= plan(amount, 0n, null, noChange, rest);
+      else blockedByMass = true;
+    }
+  }
+  if (amount == null) {
+    const fee = feeFor(0n, null);
+    if (fee == null || total <= fee) throw new Error("Balance too low to cover fee");
+    return plan(total - fee, 0n, null, fee, 0n);
+  }
+  if (folded) return folded;
+  if (blockedByMass) throw new Error(SMALL_SEND_MASS_MESSAGE);
+  if (leftOut) throw new Error(`One transaction can carry ${MAX_SEND_INPUT_LIMIT} coins, and this needs more. Send a smaller amount, then send again for the rest.`);
+  if (total > amount) throw new Error("The addresses you picked don't hold enough for this and its network fee.");
+  throw new Error("This is more than the addresses you picked hold.");
+}
+
+/** What leaves each address, fee included, in the order they're spent: adds up to the amount plus the fee. */
+export function multiSendLeaving(plan) {
+  const order = [];
+  const sums = new Map();
+  for (const coin of plan.coins) {
+    if (!sums.has(coin.address)) order.push(coin.address);
+    sums.set(coin.address, (sums.get(coin.address) ?? 0n) + (utxoAmountSompi(coin.entry) ?? 0n));
+  }
+  return order.map((address) => {
+    const spent = sums.get(address) ?? 0n;
+    return { address, sompi: address === plan.changeOwner ? spent - (plan.change < spent ? plan.change : spent) : spent };
+  });
+}
+
+/**
+ * The signed transaction of a plan. `signers`: `{ [address]: { privateKey, redeemScript } }`, a quantum address's redeem
+ * script with it. A coin is only ever signed as the address it sits on.
+ */
+export function buildMultiSendTx(kaspa, plan, { recipientAddress, changeAddress = null, signers }) {
+  const outputs = [{ address: recipientAddress, amount: plan.amount }];
+  if (plan.change > 0n) {
+    if (!changeAddress) throw new Error("Couldn't prepare the next address. Try again.");
+    outputs.push({ address: changeAddress, amount: plan.change });
+  }
+  return signCoinsTransaction(kaspa, plan.coins, outputs, undefined, signers);
+}
+
+/** A transaction spending `coins` (`[{ address, entry }]`, in this order) into `outputs` (`[{ address, amount }]`), each
+ *  coin signed by its address's signer (`signers[address]`: `{ privateKey, redeemScript? }`). A quantum-safe address's
+ *  inputs are checked offline against its own script. Multi Send's build, and a slow send's raised fee (engine/slow-sends.js). */
+export function signCoinsTransaction(kaspa, coins, outputs, payload, signers) {
+  const entries = coins.map((coin) => coin.entry);
+  const tx = kaspa.createTransaction(entries, outputs, 0n, payload && payload.length ? payload : undefined);
+  const scripts = coins.map((coin, i) => {
+    const signer = signers?.[coin.address];
+    if (!signer) throw new Error("Could not derive this spending address");
+    const spk = coin.entry?.scriptPublicKey;
+    const script = String(typeof spk === "string" ? spk : spk?.script ?? "").toLowerCase();
+    const key = sdkPrivateKey(kaspa, signer.privateKey);
+    if (signer.redeemScript) {
+      if (script !== hex(quantumScriptPublicKey(signer.redeemScript))) throw new Error("A coin at this address does not belong to its quantum-safe script.");
+      return hex(kip22SignatureScript(kaspa.createInputSignature(tx, i, key, kaspa.SighashType.All), signer.redeemScript));
+    }
+    let own = "";
+    try { const p = kaspa.payToAddressScript(coin.address); own = String(typeof p === "string" ? p : p?.script ?? "").toLowerCase(); } catch { own = ""; }
+    if (!own || script !== own) throw new Error("A coin isn't on the address it was picked from.");
+    return String(kaspa.createInputSignature(tx, i, key, kaspa.SighashType.All));
+  });
+  tx.inputs = [...tx.inputs].map((input, i) => { input.signatureScript = scripts[i]; return input; });
+  if (typeof tx.finalize === "function") tx.finalize();
+  // the quantum inputs checked offline, each against its own address's script, as a single quantum source's are
+  for (const [address, signer] of Object.entries(signers || {})) {
+    if (!signer.redeemScript) continue;
+    const only = coins.map((coin, i) => (coin.address === address ? i : -1)).filter((i) => i >= 0);
+    if (only.length) verifyKip22Spend(tx, signer.redeemScript, { only });
+  }
+  if (coins.some((coin) => signers?.[coin.address]?.redeemScript)) assertKip22FeeCovers(tx);
+  return tx;
 }

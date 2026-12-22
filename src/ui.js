@@ -88,6 +88,21 @@ export async function copyText(text, what = "Address") {
   }
 }
 
+/** A click on the balance copies the Chatting Address, wherever the balance shows (K 5.6 c0c4ee64 FundOrBalance,
+ *  K-Desktop 7be647d): "Chatting Address copied kaspa:xxxx...xxxx". */
+export async function copyChattingAddress(address) {
+  const full = String(address || "");
+  if (!full) return;
+  const [prefix, body = ""] = full.split(":");
+  const short = body.length > 8 ? `${prefix}:${body.slice(0, 4)}...${body.slice(-4)}` : full;
+  try {
+    await navigator.clipboard.writeText(full);
+    toast(`Chatting Address copied ${short}`);
+  } catch {
+    toast("Couldn't copy - select and copy it instead");
+  }
+}
+
 export async function settings() {
   return (await getLocal(SETTINGS_KEY)) || {};
 }

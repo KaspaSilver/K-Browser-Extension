@@ -13,7 +13,8 @@
 import { esc, toast } from "./ui.js";
 import { ext } from "./browser.js";
 
-export const FAUCET_URL = "https://faucet-tn10.kaspanet.io";
+// faucet-tn10.kaspa.stream since K 5.6 (K iOS 1b1327c7, K-Desktop 7be647d)
+export const FAUCET_URL = "https://faucet-tn10.kaspa.stream";
 const LOCK_MS = 24 * 60 * 60 * 1000;
 /** How long after a visit a balance rise still counts as the faucet's payment. */
 const PENDING_MS = 10 * 60 * 1000;
@@ -49,29 +50,20 @@ export function faucetPending(address, now = Date.now()) {
   return Boolean(p && p.address === String(address).toLowerCase() && now - p.at < PENDING_MS);
 }
 
-const DROP = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5s-6.5 7.3-6.5 12a6.5 6.5 0 0 0 13 0c0-4.7-6.5-12-6.5-12z"/></svg>';
-const HOURGLASS = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12M6 22h12M7 2v4l5 6-5 6v4M17 2v4l-5 6 5 6v4"/></svg>';
-const CHECK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.4l3 3 6-6.3" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const OPEN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10 14L17 7M11 7h6v6"/></svg>';
+const DROP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5s-6.5 7.3-6.5 12a6.5 6.5 0 0 0 13 0c0-4.7-6.5-12-6.5-12z"/></svg>';
 
-/** The card for `address` (its kaspatest: form). */
-export function faucetCardHtml(address, now = Date.now()) {
+/** Transact's last choice on testnet (K iOS 1b1327c7, K-Desktop 7be647d testnetFaucet.menuItems): off, with
+ *  when it's back, for a day after a claim, and while a visit waits for its payment. `action` is the caller's. */
+export function faucetMenuItem(address, now = Date.now()) {
   const until = faucetUnlockAt(address, now);
   const checking = !until && faucetPending(address, now);
-  const subtitle = checking
-    ? "Waiting for the faucet's payment..."
-    : until
-      ? `Claimed. You can claim again in ${remaining(until, now)}.`
-      : "Copies your chatting address and opens the TN10 faucet: paste it, pass the check and claim the most it offers.";
-  return `
-    <button class="faucet-card ${until ? "locked" : ""}" id="faucet" ${until ? "disabled" : ""}>
-      <span class="faucet-icon">${checking ? HOURGLASS : until ? CHECK : DROP}</span>
-      <span class="faucet-text">
-        <span class="faucet-title">Claim Testnet Kaspa</span>
-        <span class="muted tiny">${esc(subtitle)}</span>
-      </span>
-      ${until || checking ? "" : `<span class="muted faucet-open">${OPEN}</span>`}
-    </button>`;
+  return {
+    title: "Claim Testnet Kaspa",
+    icon: DROP,
+    hint: checking ? "Waiting for the faucet's payment..." : until ? `Claimed. You can claim again in ${remaining(until, now)}.` : "",
+    disabled: Boolean(until || checking),
+    startsGroup: true,
+  };
 }
 
 /** Copies the address, remembers the visit with the balance before it, and opens the faucet. */

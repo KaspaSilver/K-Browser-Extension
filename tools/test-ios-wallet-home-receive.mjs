@@ -88,7 +88,8 @@ await check("the fund button: a chatting balance known to be 0, or its sheet sti
 });
 
 await check("Receive asks Kaspa or kUSDT first; a second on screen hands its address out (K 4ae506da, 95e4fc40)", () => {
-  assert.deepEqual(RECEIVE_CHOICES.map((p) => [p.id, p.title]), [["kaspa", "Kaspa"], ["kusdt", "kUSDT"]]);
+  // Kaspa asks where it lands first (K iOS 1b1327c7)
+  assert.deepEqual(RECEIVE_CHOICES.map((p) => [p.id, p.title]), [["kaspa-where", "Kaspa"], ["kusdt", "kUSDT"]]);
   assert.equal(RECEIVE_REVEAL_MS, 1000);
   assert.match(receive, /page: null/, "the choice first");
   assert.match(receive, /fresh = await wallet\.freshReceive\(\{ reveal: false \}\)/, "kUSDT's found without being handed out");

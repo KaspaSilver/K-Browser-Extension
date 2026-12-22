@@ -255,3 +255,10 @@ body.tab .ss-key { height: 54px; }
 .ss-review-party-name { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .ss-review-party-name[hidden] { display: none; }
 .ss-review-party-address { font-size: 12px; line-height: 1.35; color: var(--muted); white-space: normal; word-break: break-all; }
+
+/* Request Payment's Exact Amount / Any Amount (K iOS 5.6 c0c4ee64): the wrapper leaves the keypad's own
+   layout alone */
+#req-kind { margin-top: 10px; }
+.req-exact { display: contents; }
+.req-exact[hidden], .req-any[hidden] { display: none; }
+.req-any { margin-top: 28px; }

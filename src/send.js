@@ -24,7 +24,7 @@ import { scanQr } from "./camera.js";
 import { loadOwnAddresses, isOwnPaymentRequest, ownAddressLabel } from "./own-addresses.js";
 import { openPanel } from "./kachat-ui.js";
 import { KAS_UNIT } from "./net.js";
-import { parsePaymentRequestLink, paymentRequestAmountText, paymentRequestUniversalLink } from "../shared/engine/payment-request.js";
+import { parsePaymentRequestLink, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink } from "../shared/engine/payment-request.js";
 import { SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT } from "../shared/engine/transactions.js";
 import { maxPinCurrent, selectionKey, lockedSourceMismatch, LOCKED_SOURCE_NOT_IN_ACCOUNT } from "./send-guards.js";
 import { oneTransactionChunk, SEND_FEE_CHANGED } from "./send-coins.js";
@@ -365,8 +365,8 @@ export function showSend(opts) {
   // (KaChat-Desktop sendKaspaPinnedMax). Compound keeps every coin and has no pin.
   let maxSeq = 0;
   const fillMax = async () => {
-    // a request's amount is fixed: Max can't replace it (KaPay iOS 2da5f4b)
-    if (state.request) return;
+    // a request's amount is fixed: Max can't replace it (KaPay iOS 2da5f4b); an Any Amount one's isn't
+    if (fixedRequest()) return;
     // what Max can spend: past 80 coins, the largest 80
     const coins = maxCoins();
     if (coins == null) return;
@@ -442,10 +442,14 @@ export function showSend(opts) {
     read: () => state.recipientInput,
     resolve: (text) => wallet.resolveRecipient(text),
     onChange: (found) => {
+      const before = state.recipient?.address || null;
       state.recipient = found.recipient;
       state.recipientError = found.error;
       state.resolving = found.resolving;
       paint();
+      // Max follows the recipient (K audit 2026-12-17, K-Desktop f8c8dd7 refillSendKaspaMaxIfActive): its
+      // output script is priced again, rather than the swipe bouncing once on a changed Max
+      if (state.maxMode && !opts.compound && found.recipient?.address && found.recipient.address !== before) fillMax().then(() => paint()).catch(() => {});
     },
   });
   const recipientStatus = () => ({
@@ -496,9 +500,10 @@ export function showSend(opts) {
     state.recipientInput = request.address;
     const input = handle?.el?.querySelector("#recipient");
     if (input) input.value = request.address;
-    // the exact amount is what's sent: the field goes back to KAS for it
+    // the exact amount is what's sent: the field goes back to KAS for it; Any Amount (K 5.6 c0c4ee64)
+    // leaves the keypad empty for the payer
     amountField.fiat = false;
-    setAmountKas(paymentRequestAmountText(request));
+    if (isAnyAmountRequest(request)) { amountField.reset(); state.amountText = ""; } else setAmountKas(paymentRequestAmountText(request));
     // an earlier Max, finished or still being worked out, must not recalculate over it (KaPay iOS 2da5f4b)
     maxSeq += 1;
     state.fillingMax = false;
@@ -510,6 +515,8 @@ export function showSend(opts) {
     scheduleEstimate();
     return true;
   };
+  /** The request being paid when its amount is fixed; null for none or Any Amount (K 5.6 c0c4ee64). */
+  const fixedRequest = () => (state.request && !isAnyAmountRequest(state.request) ? state.request : null);
   const clearRequest = () => {
     state.request = null;
     state.recipientInput = "";
@@ -534,7 +541,7 @@ export function showSend(opts) {
     return `
       <div class="sk-card pay-request">
         <div class="sk-label">Requested</div>
-        <div class="strong">${esc(`${paymentRequestAmountText(r)} ${KAS_UNIT}`)}</div>
+        <div class="strong">${esc(paymentRequestAmountLabel(r, KAS_UNIT))}</div>
         ${r.memo ? `<div class="small">${esc(r.memo)}</div>` : ""}
         <div class="muted tiny">${r.toChattingAddress ? "Sent as a plain payment: the memo is for you only." : "Paid to their spending address."}</div>
         ${maker}
@@ -764,10 +771,10 @@ export function showSend(opts) {
     const step = showStep({
       screen: "send-amount",
       title: screenTitle(),
-      // A request's amount is fixed: no keypad, the request itself instead.
-      className: state.request ? "ss-amount-step" : "ss-keypad-step ss-amount-step",
+      // A request's amount is fixed: no keypad, the request itself instead. Any Amount keeps the keypad.
+      className: fixedRequest() ? "ss-amount-step" : "ss-keypad-step ss-amount-step",
       bodyHtml: `<div id="amount-chips">${chipsHtml()}</div>
-        ${state.request ? `<div class="ss-review-stack" id="amount-request">${requestAmountHtml()}</div>` : keypadAmountEntryHtml(amountEntryOptions())}`,
+        ${fixedRequest() ? `<div class="ss-review-stack" id="amount-request">${requestAmountHtml()}</div>` : keypadAmountEntryHtml(amountEntryOptions())}`,
       onBack: back ? () => go(back) : null,
       onCancel: () => opts.onClose?.(),
       continueTitle: "Review",
@@ -776,9 +783,9 @@ export function showSend(opts) {
       direction,
     });
     handle = step;
-    if (!state.request) {
+    if (!fixedRequest()) {
       bindKeypad(step.body, (key) => {
-        if (state.request || state.sending) return false;
+        if (fixedRequest() || state.sending) return false;
         const next = applyKeypadKey(key, amountField.display, amountField.fiat ? 2 : 8);
         if (next === amountField.display) return false;
         // A key press stops treating the amount as Max (iOS onKeyTyped), and a Max still being
@@ -1144,6 +1151,8 @@ function friendlySendError(error) {
   const message = String(error?.message || error || "");
   if (/storage mass/i.test(message)) return "This amount can't be sent from these coins without leaving a tiny change output the network rejects. Try a slightly different amount, or Compound UTXOs first.";
   if (/insufficient/i.test(message)) return NOT_ENOUGH_FOR_FEE;
+  // the node's "already spent by transaction ... in the mempool" (K audit 2026-12-17, K-Desktop 65c3ef9)
+  if (/already spent by transaction/i.test(message) && /mempool/i.test(message)) return "An earlier payment from this address is still waiting for the network, so it can't pay again yet. Try again later, or pay from another address.";
   if (/not connected|timed out|timeout/i.test(message)) return "Couldn't reach the Kaspa network. Try again in a moment.";
   return message || "Send failed.";
 }
@@ -1220,7 +1229,7 @@ function showOwnPaymentRequest(request) {
     title: "Your Payment Request", trailing: "Done", stack: true,
     body: `
       <div class="own-request">
-        <div class="req-qr-amount">${esc(`${paymentRequestAmountText(request)} ${KAS_UNIT}`)}</div>
+        <div class="req-qr-amount">${esc(paymentRequestAmountLabel(request, KAS_UNIT))}</div>
         ${memo ? `<p class="muted center-text own-request-memo">${esc(memo)}</p>` : ""}
         <div class="ss-label own-request-label">${request.toChattingAddress ? "Paid to your chatting address" : "Paid to your spending address"}</div>
         ${addressResolutionHtml({ address: request.address, name: ownAddressLabel(request.address) })}

@@ -226,6 +226,19 @@ async function preparedPhoto(file) {
   return canvas.toDataURL("image/jpeg", 0.8);
 }
 
+/** An imported contact's photo (base64 JPEG) as the one an entry keeps: shrunk to 384 px like a picked one (K
+ *  audit 2026-12-20 M9, K-Desktop writeIncomingPhoto: a file can carry a photo of any size). One that can't be
+ *  read is dropped. */
+async function importedPhoto(base64) {
+  if (typeof base64 !== "string" || !base64) return null;
+  try {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    return await preparedPhoto(new Blob([bytes], { type: "image/jpeg" }));
+  } catch {
+    return null;
+  }
+}
+
 const shortAddress = (a) => (a.length > 22 ? `${a.slice(0, 14)}...${a.slice(-6)}` : a);
 
 // --- The tab: list with search ----------------------------------------------------------------
@@ -694,10 +707,15 @@ async function importText(text) {
   const skipped = addressed.length - valid.length;
   let added = 0;
   let updated = 0;
+  // shrunk before anything is merged: another window's edit can land while they are
+  const key = walletKey;
+  const incomingPhotos = new Map();
+  for (const incoming of valid) if (incoming.photo) incomingPhotos.set(incoming, await importedPhoto(incoming.photo));
+  if (walletKey !== key) throw new Error("You switched accounts. Import the file again.");
   for (const incoming of valid) {
     const address = asSaved(incoming);
     const updatedAt = fromIso(incoming.updatedAt);
-    const photo = typeof incoming.photo === "string" && incoming.photo ? `data:image/jpeg;base64,${incoming.photo}` : null;
+    const photo = incomingPhotos.get(incoming) || null;
     const existing = entries.find((e) => e.address === address);
     if (existing) {
       if (!(updatedAt > Number(existing.updatedAt || 0))) continue;
