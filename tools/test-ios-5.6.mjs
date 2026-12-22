@@ -107,7 +107,7 @@ await check("Extended Public Key: each kpub checked against the account's own ad
 
 await check("Manage Addresses: Hide Empty Used Addresses; an address K hid comes back once it holds a username", () => {
   const manage = read("src/manage.js");
-  assert.match(manage, /label: "Hide Empty Used Addresses", subtitle: "Takes every used address with nothing on it off this list\."/);
+  assert.match(manage, /title: "Hide Empty Used Addresses", hint: "Takes every used address with nothing on it off this list\."/);
   for (const words of ["Couldn't reach the network. Try again in a moment.", "Still checking which addresses are used. Try again in a moment.", "No empty used addresses to hide.", "Some are still being checked."]) {
     assert.ok(manage.includes(words), words);
   }

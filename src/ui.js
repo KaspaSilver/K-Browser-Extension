@@ -20,7 +20,7 @@ export function esc(value) {
 }
 
 // Screens drawn on the sign-in look (iOS OnboardingView): the green-cast near-black page.
-const ONBOARDING_SCREENS = new Set(["welcome", "unlock", "accounts"]);
+const ONBOARDING_SCREENS = new Set(["welcome", "unlock", "accounts", "saved-accounts"]);
 
 const renderHooks = [];
 /** Called with the screen name after every render (the dock follows the screen this way). */

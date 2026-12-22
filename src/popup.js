@@ -158,11 +158,11 @@ ext?.storage?.onChanged?.addListener((changes, area) => {
   }
   if (changes[LOGGED_OUT_KEY]?.newValue && shownAccount().id) leaveAccount().then(() => showWelcome());
   // signed in from another window while this one sits on the accounts screen: it follows in too
-  else if (LOGGED_OUT_KEY in changes && !changes[LOGGED_OUT_KEY].newValue && app.dataset.screen === "accounts") {
+  else if (LOGGED_OUT_KEY in changes && !changes[LOGGED_OUT_KEY].newValue && ["accounts", "saved-accounts"].includes(app.dataset.screen)) {
     // a moment later, so this window's own sign-in (which fires this too) has already moved on
     setTimeout(() => {
-      if (app.dataset.screen !== "accounts" || shownAccount().id) return;
-      vault.isUnlocked().then((open) => { if (open && app.dataset.screen === "accounts") enterApp(); }).catch(() => {});
+      if (!["accounts", "saved-accounts"].includes(app.dataset.screen) || shownAccount().id) return;
+      vault.isUnlocked().then((open) => { if (open && ["accounts", "saved-accounts"].includes(app.dataset.screen)) enterApp(); }).catch(() => {});
     }, 600);
   }
 });
@@ -260,6 +260,8 @@ async function showHome() {
   const account = accounts.accounts.find((a) => a.id === accounts.activeAccountId) || accounts.accounts[0];
   const currency = (await settings()).currency || "usd";
   const cached = await wallet.cachedAddresses(account.id);
+  // Manage Addresses starts with just the Chatting Address (K iOS 5.6), once per account
+  await wallet.hideFirstAddressOnce(account.id).catch(() => {});
   const spending = await wallet.spendingState(account.id);
   const loggedOut = await isLoggedOut();
   // the last figures known, until a read works: a failed one is not an empty wallet (KaPay iOS 2da5f4b)

@@ -72,7 +72,7 @@ await check("a slot that may hold kUSDT is never handed out; nothing is recycled
   assert.match(kusdtJs, /wallet\.setKusdtHoldingIndices\(kusdtPossibleIndices\);/);
   assert.match(kusdtJs, /if \(held == null \|\| !instance\.lastRefreshed\) return null;/);
   assert.match(kusdtJs, /indexOfHoldingId\(row\.holdingId\)/, "slots its activity names too");
-  assert.match(wallet, /const candidates = kusdtHeld == null \? \[\] :/);
+  assert.match(wallet, /i === 0 \? unseenFirst && !kusdtHeld\?\.has\(0\) : kusdtHeld != null && i !== state\.activeIndex && !kusdtHeld\.has\(i\)/);
   // and while kUSDT isn't known yet (audit 2026-12-13 money L3)
   assert.match(wallet, /kusdtHeldNow != null && !kusdtHeldNow\.has\(state\.receiveIndex\)/, "Receive's pointer moves on");
 });

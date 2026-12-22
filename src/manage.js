@@ -2,8 +2,8 @@
 //
 //   ChattingAddressManageView   Balance, History | UTXOs | Usernames on the cycle button,
 //                               Receive / Send; the options button opens Address Actions
-//   ManageAddressesView         Total Balance, Discover Addresses and Address Visibility at the top
-//                               right, the floating + (Regular or Quantum-Protected Address), and
+//   ManageAddressesView         Total Balance, Discover Addresses at the top right, the Address Actions pill
+//                               (a new address of either kind, tidying, Address Visibility), and
 //                               one card per address (K iOS 824a30bb ManagedAddressCard): Copy,
 //                               Send, Receive, Rename, Tap to View History; the ⋮ keeps Send to
 //                               Chatting Address and Hide
@@ -986,17 +986,19 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     }
   };
 
-  // The floating + (K iOS 824a30bb, owner 2026-11-26: the Address Actions sheet is gone): a Regular
-  // or a Quantum-Protected address, saying kUSDT can't use a quantum one. Address Visibility and
-  // Discover Addresses are the buttons at the top right.
+  // Address Actions, a pill at the bottom centre (K iOS 5.6 47463893, owner 2026-12-17; a + in the corner before): which
+  // kind of address, saying plainly that kUSDT can't go to or from a quantum-protected one, then tidying the list and
+  // Address Visibility. Discover Addresses is the button at the top right.
   const openNewAddress = () => {
-    showMenuPanel($("#new-address"), {
-      label: "New Address",
-      rows: [
-        { label: "Regular Address", subtitle: "Like Receive gives you. Works with everything, kUSDT included.", icon: SF.plusCircle, onClick: () => generate({ quantum: false }) },
-        { label: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends. kUSDT can't be sent to or received on it.", icon: SF.shield, onClick: () => generate({ quantum: true }) },
-        // K iOS 5.6 01fb2214, K-Desktop 46afccf: the once-per-account tidy, on demand
-        { label: "Hide Empty Used Addresses", subtitle: "Takes every used address with nothing on it off this list.", icon: SF.eyeSlash, onClick: () => hideEmptyNow() },
+    openActionPanel($("#new-address"), {
+      label: "Address Actions",
+      warning: "kUSDT can't be sent to or received on a quantum-protected address.",
+      items: () => [
+        { title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT.", icon: SF.plusCircle, action: () => generate({ quantum: false }) },
+        { title: "Quantum-Protected Address", hint: "Keeps its key hidden until it spends. Kaspa only.", icon: SF.shield, action: () => generate({ quantum: true }) },
+        // the once-per-account tidy, on demand (K iOS 01fb2214, K-Desktop 46afccf)
+        { title: "Hide Empty Used Addresses", hint: "Takes every used address with nothing on it off this list.", icon: SF.eyeSlash, startsGroup: true, action: () => hideEmptyNow() },
+        { title: "Address Visibility", hint: "Choose which addresses show on this list.", icon: SF.checklistSmall, disabled: Boolean(state.discovery), action: () => showVisibility({ onBack: back }) },
       ],
     });
   };
@@ -1151,7 +1153,6 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
         <div class="nav-title">Manage Addresses</div>
         <div class="nav-right bar-circles">
           <button class="bar-circle" id="discover" aria-label="Discover Addresses" title="Discover Addresses">${state.discovery ? '<span class="spinner small-spin"></span>' : SF.discover}</button>
-          <button class="bar-circle" id="visibility" aria-label="Address Visibility" title="Address Visibility" ${state.discovery ? "disabled" : ""}>${SF.checklistSmall}</button>
         </div>
       </header>
       <div class="manage-scroll">
@@ -1190,14 +1191,13 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
           </div>`).join("")}
         <div class="fab-room"></div>
       </div>
-      <button class="fab" id="new-address" aria-label="New Address" title="New Address" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : SF.plus}</button>`, "manage-list");
+      <button class="fab-pill" id="new-address" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : SF.plus}<span>Address Actions</span></button>`, "manage-list");
     remember(() => paint());
     const scroller = app.querySelector(".manage-scroll");
     if (scroller) scroller.scrollTop = scroll;
     $("#back").onclick = onBack;
     $("#new-address").onclick = openNewAddress;
     $("#discover").onclick = openDiscover;
-    $("#visibility").onclick = () => { if (!state.discovery) showVisibility({ onBack: back }); };
     const chattingEl = $("#open-chatting");
     if (chattingEl) {
       chattingEl.onclick = (event) => {

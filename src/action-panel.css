@@ -32,3 +32,5 @@
 .action-panel-note { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-line; }
 .action-row.starts-group { margin-top: 5px; position: relative; }
 .action-row.starts-group::before { content: ""; position: absolute; left: 8px; right: 8px; top: -4px; height: .5px; background: rgba(142, 142, 147, .35); }
+/* a line under the choices (K iOS FloatingActionMenu warning) */
+.action-panel-warning { margin: 4px 8px 6px; padding-top: 8px; border-top: .5px solid rgba(142, 142, 147, .35); color: var(--orange, #ff9f0a); font-size: 12px; line-height: 1.35; }

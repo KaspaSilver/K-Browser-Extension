@@ -64,7 +64,7 @@ check("address menus and New Address open in the panel beside them (K iOS e36493
   assert.match(manage, /return rows\.map\(\(row\) => \(\{ title: row\.label, hint: row\.subtitle \|\| "", icon: row\.icon, action: row\.onClick, disabled: Boolean\(row\.disabled\), tint: row\.danger \? "danger" : row\.tint \|\| null \}\)\);/);
   assert.match(manage, /openActionPanel\(anchor, \{ label, align, below: "auto", items: \(\) => panelItems\(rows\) \}\);/);
   assert.match(manage, /showMenuPanel\(anchor, \{\n\s+label: "Address Actions",/);
-  assert.match(manage, /showMenuPanel\(\$\("#new-address"\), \{\n\s+label: "New Address",/);
+  assert.match(manage, /openActionPanel\(\$\("#new-address"\), \{\n\s+label: "Address Actions",/);
   const panel = read("src/action-panel.js");
   assert.match(panel, /export function openActionPanel\(button, config\) \{/);
   assert.match(panel, /if \(!middle && below === "auto"\) \{ const r = button\.getBoundingClientRect\(\); below = r\.top \+ r\.height \/ 2 < window\.innerHeight \/ 2; \}/);

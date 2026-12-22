@@ -179,12 +179,16 @@ html:has(body.onboarding), body.onboarding, body.onboarding #app { background: v
 /* The K globe on the sign-in screen (K iOS 58cfbf6f): the icon's teal glow around it, and a soft
    glow behind it on the page. */
 .k-logo { width: 132px; height: 132px; filter: drop-shadow(0 0 28px rgba(107, 237, 204, .45)); }
-.k-logo.compact { width: 76px; height: 76px; filter: drop-shadow(0 0 16px rgba(107, 237, 204, .45)); }
+.k-logo.compact { width: 112px; height: 112px; filter: drop-shadow(0 0 24px rgba(107, 237, 204, .45)); }
 body.onboarding .onboard { background: radial-gradient(circle at 50% 28%, rgba(107, 237, 204, .16), transparent 60%); }
 .tagline { color: var(--muted); font-size: 15px; }
 .onboard .buttons { display: flex; flex-direction: column; gap: 14px; }
 .onboard .buttons button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; font-size: 16px; border-radius: 12px; }
 .onboard .buttons button.secondary { background: #2c2c2e; border: 0; color: #fff; }
+/* the sign-in page's buttons, all in one dark teal with white text (K iOS 5.6, owner 2026-12-16) */
+.onboard .sign-in-buttons { gap: 12px; }
+.onboard .sign-in-buttons button { background: #0f6e65; color: #fff; }
+.sign-in-count { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .22); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .onboard form { display: flex; flex-direction: column; gap: 12px; }
 .onboard input { background: var(--onboard-row); border-color: var(--w08); padding: 14px; font-size: 15px; }
 
@@ -433,9 +437,7 @@ textarea.recipient { background: transparent; border: 0; border-radius: 0; min-h
 .onboard { position: relative; }
 .onboard-gear { position: absolute; top: 12px; right: 12px; color: #fff; }
 .onboard-version { margin: 16px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
-.saved { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
-.saved-header { color: var(--muted); font-size: 13px; font-weight: 600; padding-left: 4px; }
-.saved-list { display: flex; flex-direction: column; gap: 10px; max-height: calc(64px * 4 + 30px); overflow-y: auto; }
+.saved-list { display: flex; flex-direction: column; gap: 10px; }
 .saved-row { display: flex; align-items: center; min-height: 64px; background: var(--onboard-row); border-radius: 14px; padding-right: 6px; flex-shrink: 0; }
 .saved-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: transparent; color: #fff; padding: 10px 12px; text-align: left; font-weight: 400; }
 .saved-icon { color: var(--kaspa); flex: none; display: inline-flex; }
@@ -1162,7 +1164,15 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 }
 .fab:hover { background: rgba(58, 58, 60, .86); }
 .fab:disabled { opacity: .45; }
-.fab-room { height: 64px; flex: none; }
+/* a named action pill at the bottom centre, as the Wallet's Transact (K iOS 5.6 FloatingActionMenu pillTitle) */
+.fab-pill {
+  position: absolute; left: 50%; translate: -50% 0; bottom: calc(var(--dock-h, 0px) + 12px); z-index: 20;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 190px; height: 50px; padding: 0 24px; white-space: nowrap;
+  border-radius: 999px; background: var(--kaspa); color: #000; font-size: 16px; font-weight: 650; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); touch-action: none;
+}
+.fab-pill svg { width: 20px; height: 20px; flex: none; }
+.fab-pill:disabled { opacity: .45; }
+.fab-room { height: 72px; flex: none; }
 /* Contacts and the Settings tab's pages fill the popup and scroll inside, so the dock and the +
    stay put. */
 #app[data-screen="book:home"], body.dock-on #app[data-screen="settings"], body.dock-on #app[data-screen="notifications"] { height: calc(600px - var(--dock-h, 0px)); min-height: 0; flex: none; }
@@ -1207,7 +1217,6 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .wallet-action-circle { width: 56px; height: 56px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--kaspa); color: #000; }
 
 /* --- Onboarding: Advanced create; the passphrase preview's balance and found addresses --------- */
-.advanced-create { font-size: 13px; padding: 6px; }
 .preview-balance { display: flex; align-items: center; gap: 6px; padding-top: 4px; }
 .good-text { color: #30d158; }
 .warn-text { color: var(--orange); }

@@ -23,7 +23,7 @@ import { isBip39Word, bip39Matches } from "../shared/ui/bip39-english.js";
 import { removeConnectionsFor } from "./approve.js";
 import { backupStatus } from "./account-backup.js";
 import { showDeleteAccountSheet } from "./delete-account.js";
-import { openActionPanel } from "./action-panel.js";
+import { openActionPanel, askInPanel } from "./action-panel.js";
 import { nextDefaultAccountName } from "../shared/ui/account-backup-status.js";
 import { forgetWallet as forgetAddressBook } from "./address-book.js";
 import { forgetAccount as forgetBell } from "./bell.js";
@@ -87,52 +87,73 @@ function wordmarkHtml(tagline = K_MOTTO, { compact = false } = {}) {
     </div>`;
 }
 
+/** The accounts kept here, last used first; none while the vault is locked - names never sit unencrypted. */
+async function savedAccounts() {
+  if (!(await vault.hasVault()) || !(await vault.isUnlocked())) return [];
+  const view = await vault.readAccounts().catch(() => null);
+  if (!view) return [];
+  const used = (await getLocal(LAST_USED_KEY)) || {};
+  const saved = await Promise.all(view.accounts.map(async (account) => ({
+    ...account,
+    address: (await wallet.cachedAddresses(account.id))?.main || null,
+    lastUsed: used[account.id] || account.createdAt || 0,
+  })));
+  return saved.sort((a, b) => b.lastUsed - a.lastUsed);
+}
+
+const PEOPLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="8.5" cy="8" r="3.6"/><path d="M1.5 19c0-3.4 3.1-5.6 7-5.6s7 2.2 7 5.6a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1z"/><circle cx="16.5" cy="8.5" r="2.9"/><path d="M17.5 20h4a1 1 0 0 0 1-1c0-2.9-2.5-4.9-5.700-5 1.200 1.300 1.900 3 1.900 5 0 .4-.4.8-1.200 1z"/></svg>';
+const SLIDERS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h9M18 18h3"/><circle cx="15" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="15" cy="18" r="2.2"/></svg>';
+
+/** The sign-in page (K iOS 5.6 8004db51 OnboardingView, K-Desktop 7a5cd17; owner 2026-12-16): the globe and motto, then
+ *  one-colour buttons - Saved Accounts with how many (they filled this page before), Create, Import, Advanced. */
 export async function showWelcome() {
   // The same version Settings > Help & About shows, with the build (K-Desktop "K 5.4 (385)")
   const appVersion = appVersionLabel();
-  // Saved accounts are listed only while the vault is open - names never sit unencrypted.
-  let saved = [];
-  if ((await vault.hasVault()) && (await vault.isUnlocked())) {
-    const view = await vault.readAccounts().catch(() => null);
-    const used = (await getLocal(LAST_USED_KEY)) || {};
-    if (view) {
-      saved = await Promise.all(view.accounts.map(async (account) => ({
-        ...account,
-        address: (await wallet.cachedAddresses(account.id))?.main || null,
-        lastUsed: used[account.id] || account.createdAt || 0,
-      })));
-      saved.sort((a, b) => b.lastUsed - a.lastUsed);
-    }
-  }
+  const saved = await savedAccounts();
   render(`
     <section class="onboard">
       <button class="icon onboard-gear" id="app-settings" aria-label="App Settings" title="App Settings">${ICONS.gearshape}</button>
       ${wordmarkHtml(K_MOTTO, { compact: saved.length > 0 })}
-      ${saved.length ? `
-        <div class="saved">
-          <div class="saved-header">Saved Accounts</div>
-          <div class="saved-list">
-            ${saved.map((account) => `
-              <div class="saved-row">
-                <button class="saved-main" data-sign-in="${esc(account.id)}">
-                  <span class="saved-icon">${ICONS.personCheck}</span>
-                  <span class="saved-text"><span class="saved-name">${esc(account.name)}</span><span class="saved-address" title="${esc(account.address || "")}">${esc(account.address ? middleTruncate(account.address) : "Address not derived yet")}</span></span>
-                </button>
-                <button class="icon plain saved-edit" data-edit="${esc(account.id)}" aria-label="Edit ${esc(account.name)}">${ICONS.pencilCircle}</button>
-              </div>`).join("")}
-          </div>
-        </div>` : ""}
-      <div class="buttons">
+      <div class="buttons sign-in-buttons">
+        ${saved.length ? `<button id="saved-accounts">${PEOPLE}<span>Saved Accounts</span><span class="sign-in-count">${saved.length}</span></button>` : ""}
         <button id="create">${ICONS.plusCircle}<span>Create New Account</span></button>
-        <button id="import" class="secondary">${ICONS.download}<span>Import Existing Account</span></button>
-        <button id="advanced" class="ghost advanced-create">Advanced: Create with a Passphrase</button>
+        <button id="import">${ICONS.download}<span>Import Existing Account</span></button>
+        <button id="advanced">${SLIDERS}<span>Advanced</span></button>
       </div>
       ${appVersion ? `<p class="onboard-version">${esc(appVersion)}</p>` : ""}
     </section>`, "accounts");
   $("#app-settings").onclick = () => goSettings({ appSettings: true, onBack: showWelcome });
+  const list = $("#saved-accounts");
+  if (list) list.onclick = showSavedAccounts;
   $("#create").onclick = createAccount;
-  $("#advanced").onclick = createWithPassphrase;
+  // Advanced asks which. K iOS's other choice, a wallet-only account, is what every account here is.
+  $("#advanced").onclick = () => askInPanel({
+    title: "Advanced",
+    choices: [{ title: "Create with a Passphrase", hint: "An extra secret on top of your words. Without it, they open a different account.", icon: ICONS.key, action: createWithPassphrase }],
+  });
   $("#import").onclick = () => { importDraft = null; showImportName(); };
+}
+
+/** The accounts saved here, behind the sign-in page's Saved Accounts (K iOS 5.6 SavedAccountsView): tap one to sign in,
+ *  the pencil renames or deletes it. With none left, the sign-in page. */
+export async function showSavedAccounts() {
+  const saved = await savedAccounts();
+  if (!saved.length) return showWelcome();
+  render(`
+    ${navHeader({ title: "Saved Accounts" })}
+    <section class="screen saved-accounts">
+      <div class="saved-list">
+        ${saved.map((account) => `
+          <div class="saved-row">
+            <button class="saved-main" data-sign-in="${esc(account.id)}">
+              <span class="saved-icon">${ICONS.personCheck}</span>
+              <span class="saved-text"><span class="saved-name">${esc(account.name)}</span><span class="saved-address" title="${esc(account.address || "")}">${esc(account.address ? middleTruncate(account.address) : "Address not derived yet")}</span></span>
+            </button>
+            <button class="icon plain saved-edit" data-edit="${esc(account.id)}" aria-label="Edit ${esc(account.name)}">${ICONS.pencilCircle}</button>
+          </div>`).join("")}
+      </div>
+    </section>`, "saved-accounts");
+  $("#back").onclick = showWelcome;
   for (const button of app.querySelectorAll("[data-sign-in]")) {
     button.onclick = () => runAccountAction(async () => {
       try {
@@ -169,7 +190,7 @@ function showRenameAccount(account) {
         <button type="submit" id="save">Save</button>
       </form>
     </section>`, "rename-account");
-  $("#back").onclick = showWelcome;
+  $("#back").onclick = showSavedAccounts;
   $("#name").select();
   $("#form").onsubmit = async (event) => {
     event.preventDefault();
@@ -178,7 +199,7 @@ function showRenameAccount(account) {
       await vault.renameAccount(account.id, name);
       toast("Account renamed.");
     }
-    showWelcome();
+    showSavedAccounts();
   };
 }
 
@@ -188,12 +209,12 @@ let accountActionRunning = false;
 async function runAccountAction(action) {
   if (accountActionRunning) return;
   accountActionRunning = true;
-  for (const button of app.querySelectorAll(".onboard button")) button.disabled = true;
+  for (const button of app.querySelectorAll(".onboard button, .saved-accounts button")) button.disabled = true;
   try {
     await action();
   } finally {
     accountActionRunning = false;
-    if (app.dataset.screen === "accounts") for (const button of app.querySelectorAll(".onboard button")) button.disabled = false;
+    if (["accounts", "saved-accounts"].includes(app.dataset.screen)) for (const button of app.querySelectorAll(".onboard button, .saved-accounts button")) button.disabled = false;
   }
 }
 
@@ -215,7 +236,7 @@ async function chattingAddressOf(accountId) {
  *  that still owes its backup says so. Signed out, there are no words open to show. */
 async function confirmRemoveAccount(account) {
   const address = account.address || await chattingAddressOf(account.id);
-  if (app.dataset.screen !== "accounts") return;
+  if (app.dataset.screen !== "saved-accounts") return;
   showDeleteAccountSheet({
     confirmSubtitle: `Deletes ${account.name}${address ? ` (${shortAddr(address)})` : ""} and its local data from this browser.`,
     notBackedUp: backupStatus.isPending(address),
@@ -224,7 +245,7 @@ async function confirmRemoveAccount(account) {
       title: "Delete Account",
       message: "Enter your wallet password to delete this account.",
       verify: (password) => vault.verifyPassword(password),
-      onBack: showWelcome,
+      onBack: showSavedAccounts,
       onUnlocked: () => runAccountAction(async () => {
         try {
           await deleteAccount(account.id, address);
@@ -232,7 +253,7 @@ async function confirmRemoveAccount(account) {
         } catch (error) {
           toast(error.message);
         }
-        showWelcome();
+        showSavedAccounts();
       }),
     }),
   });
@@ -328,6 +349,8 @@ async function savingAccount(account, save) {
     throw error;
   }
   if (address && account.imported) backupStatus.markConfirmed(address);
+  // nobody has seen its first address: it's the first one given out (K iOS 5.6 noteMadeHere)
+  if (!account.imported) await wallet.noteMadeHere(view.activeAccountId).catch(() => {});
   return view;
 }
 

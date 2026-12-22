@@ -7,7 +7,7 @@
 //     `icon`: trusted SVG markup. `align`: "center" (default) or "end" (a button at the right edge).
 //     `hint`: a line under the title; `checked`: ticked, the one in use (the charts' Compare Against,
 //     K iOS 7e0a520b); `tint`: "orange" or "danger". `below`: it opens under the button, for one near
-//     the top of the screen; "auto" picks the side with more room.
+//     the top of the screen; "auto" picks the side with more room. `warning`: a line under the choices, orange.
 //   openActionPanel(button, config)    the same, opened now (a ⋮ in a list, K iOS e36493c5: an
 //     address's menu and New Address open in the panel beside them). `question: { title, note }`:
 //     over the choices (Manage Name's "Renewal opens on ..."); `onClose`: called when it goes, before
@@ -35,7 +35,7 @@ export function onActionPanelClosed(hook) { closedHooks.push(hook); }
 // a screen drawn under it (lock, an account switch, a choice's own screen): it goes
 onRender(() => closeActionPanel());
 
-function openPanel(button, { label = "Actions", items, align = "center", below = false, question = null, middle = false, onClose = null }) {
+function openPanel(button, { label = "Actions", items, align = "center", below = false, question = null, middle = false, warning = "", onClose = null }) {
   if (!middle && below === "auto") { const r = button.getBoundingClientRect(); below = r.top + r.height / 2 < window.innerHeight / 2; }
   closeActionPanel();
   const rows = items();
@@ -47,7 +47,7 @@ function openPanel(button, { label = "Actions", items, align = "center", below =
   layer.innerHTML = `<div class="action-panel" role="${middle ? "dialog" : "menu"}" aria-label="${esc(question?.title || label)}">
     ${head}${rows.map((row, i) => `<button type="button" class="action-row${row.tint ? ` tint-${row.tint}` : ""}${row.startsGroup ? " starts-group" : ""}" role="${row.checked == null ? "menuitem" : "menuitemradio"}" data-i="${i}" ${row.checked == null ? "" : `aria-checked="${Boolean(row.checked)}"`} ${row.disabled ? "disabled" : ""}><span class="action-row-icon">${row.icon}</span>${row.hint
       ? `<span class="action-row-copy"><span>${esc(row.title)}</span><small>${esc(row.hint)}</small></span>`
-      : `<span class="action-row-copy"><span>${esc(row.title)}</span></span>`}${row.checked ? '<span class="action-row-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>' : ""}</button>`).join("")}
+      : `<span class="action-row-copy"><span>${esc(row.title)}</span></span>`}${row.checked ? '<span class="action-row-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>' : ""}</button>`).join("")}${warning ? `<p class="action-panel-warning">${esc(warning)}</p>` : ""}
   </div>`;
   document.body.appendChild(layer);
   const panel = layer.firstElementChild;

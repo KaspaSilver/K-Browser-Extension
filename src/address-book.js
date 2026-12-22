@@ -290,14 +290,15 @@ function paintList() {
         </div>`}
       <div class="fab-room"></div>
     </section>
-    <button class="fab" id="ab-actions" aria-label="Add, import or export" title="Add, import or export">${PLUS}</button>`, "book:home");
+    <button class="fab-pill" id="ab-actions">${PLUS}<span>Contact Actions</span></button>`, "book:home");
   $("#back").onclick = () => (backTo || (() => dock.returnToTab()))();
   bindActionPanel($("#ab-actions"), {
-    label: "Add, import or export", align: "end",
+    // a pill at the bottom centre (K iOS 5.6 47463893, owner 2026-12-17; a + in the corner before)
+    label: "Contact Actions",
     items: () => [
-      { title: "Add Contact", icon: PLUS, action: () => openEditor({ onSaved: (e) => showDetail(e.address) }) },
-      { title: "Import File", icon: IMPORT_FILE, action: importFile },
-      { title: "Export File", icon: SHARE, action: exportFile },
+      { title: "Add Contact", hint: "Save a Kaspa address with a name you'll recognize.", icon: PLUS, action: () => openEditor({ onSaved: (e) => showDetail(e.address) }) },
+      { title: "Import File", hint: "Add contacts from a contacts export.", startsGroup: true, icon: IMPORT_FILE, action: importFile },
+      { title: "Export File", hint: "Save your contacts, with their photos, to a file.", icon: SHARE, action: exportFile },
     ],
   });
   const empty = $("#ab-add-empty");

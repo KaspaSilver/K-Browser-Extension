@@ -71,10 +71,11 @@ check("Manage Addresses: Copy / Send / Receive / Rename on a spending card, no R
 
 check("Manage Addresses: Discover and Address Visibility at the top right; the + asks Regular or Quantum-Protected", () => {
   assert.match(manage, /id="discover" aria-label="Discover Addresses"/);
-  assert.match(manage, /id="visibility" aria-label="Address Visibility"/);
-  assert.match(manage, /id="new-address" aria-label="New Address"/);
-  assert.match(manage, /label: "Regular Address", subtitle: "Like Receive gives you\. Works with everything, kUSDT included\."/);
-  assert.match(manage, /label: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends\. kUSDT can't be sent to or received on it\."/);
+  // Address Actions, a pill, holds both since K iOS 5.6 (owner 2026-12-17)
+  assert.match(manage, /class="fab-pill" id="new-address"[^\n]*<span>Address Actions<\/span>/);
+  assert.match(manage, /title: "Address Visibility", hint: "Choose which addresses show on this list\."/);
+  assert.match(manage, /title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT\."/);
+  assert.match(manage, /title: "Quantum-Protected Address", hint: "Keeps its key hidden until it spends\. Kaspa only\."/);
   assert.doesNotMatch(manage, /title: "Address Actions",\n\s+cancel: false,\n\s+rows: state\.discovery/);
 });
 

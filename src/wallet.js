@@ -146,7 +146,7 @@ function stateFromStoredRecord(raw) {
   // The fresh receive addresses waiting off the list for their first payment, and every one ever
   // handed out to wait (K iOS 09c9e601 / e0ecf6ec receiveWaiting, receiveHandedOut): kept in the
   // account's spending record, so they go with the account. `tidied`: the one-time tidy ran (K 46bde0ad).
-  return { ...spendingStateFromRecord(raw), receiveIndex, quantumReceiveIndex, receiveWaiting: indexList(raw.receiveWaiting), receiveHandedOut: indexList(raw.receiveHandedOut), autoHidden: indexList(raw.autoHidden), tidied: raw.tidied === true };
+  return { ...spendingStateFromRecord(raw), receiveIndex, quantumReceiveIndex, receiveWaiting: indexList(raw.receiveWaiting), receiveHandedOut: indexList(raw.receiveHandedOut), autoHidden: indexList(raw.autoHidden), tidied: raw.tidied === true, firstHidden: raw.firstHidden === true, madeHere: raw.madeHere === true };
 }
 
 // The last spending state read or written per account, for the hand-outs that must answer at once
@@ -232,6 +232,9 @@ async function writeSpendingState(accountId, patch, { quantumEndBack = null } = 
     // they hold Kaspa, as waiting ones are (K audit 2026-12-08-4 L26); only ever hidden ones
     autoHidden: ((hidden) => indexList(next.autoHidden).filter((i) => hidden.has(i)))(new Set(indexList(next.hidden))),
     tidied: current.tidied || next.tidied === true,
+    // Address #1 was taken off the list once (hideFirstAddressOnce); the account was made in this browser
+    firstHidden: current.firstHidden || next.firstHidden === true,
+    madeHere: current.madeHere || next.madeHere === true,
   };
   // The one way back (releaseUnusedChangeSlot): the quantum end only grows (spendingRecordFromState),
   // except for a change slot whose send paid it nothing - one step, from the end it was claimed at,
@@ -1953,6 +1956,31 @@ export async function tidyEmptyUsedOnce(accountId, rows, keep = new Set()) {
   });
 }
 
+// --- Manage Addresses starts with just the Chatting Address (K iOS 5.6 47463893 hideFirstAddressOnce, owner 2026-12-17;
+// K-Desktop f960e87): the regular chain always covers its first slot, so every account listed one nobody had added.
+
+/** An account made in this browser: nobody has ever seen its Address #1. */
+export async function noteMadeHere(accountId) {
+  if (accountId) await saveSpendingState(accountId, { madeHere: true });
+}
+/** Address #1 hidden by K and never seen, on an account made here: the first regular address it gives out. */
+export function isUnseenFirst(state) { return state.madeHere && state.autoHidden.includes(0) && state.hidden.includes(0); }
+/** Once per account: Address #1 off the list until it holds something. Hidden by K, not the person, so Kaspa or a
+ *  username on it brings it back by itself. Left alone once it's been used, named, or holds Kaspa. */
+export async function hideFirstAddressOnce(accountId) {
+  if (!accountId || (await spendingState(accountId)).firstHidden) return false;
+  const address = (await cachedAddresses(accountId))?.spending?.[0] || null;
+  const held = (await cachedBalances(accountId))?.spending?.[0] ?? 0n;
+  const used = address ? (await knownUsedState(address)) === true : false;
+  return withSpendingLock(accountId, async () => {
+    const state = await spendingState(accountId);
+    if (state.firstHidden) return false;
+    const leave = state.hidden.includes(0) || state.labels?.[0] || used || held > 0n || Boolean(kusdtIndicesFor(accountId)?.has(0));
+    await writeSpendingState(accountId, leave ? { firstHidden: true } : { firstHidden: true, hidden: [...state.hidden, 0], autoHidden: [...state.autoHidden, 0] });
+    return !leave;
+  });
+}
+
 /** Hides these addresses of `accountId` at once (Manage Addresses' Hide Empty Used Addresses, K iOS 5.6
  *  01fb2214), never the primary. False when the account is gone. */
 export async function hideSpendingIndices(accountId, indices) {
@@ -2127,8 +2155,12 @@ async function lowestUnusedRegularIndex(account, { purpose = null, recycledOnly 
   // a slot that may hold kUSDT is used, though its own history is empty (kUSDT sits at the covenant's
   // address); while this account's kUSDT isn't known nothing is recycled (K audit 2026-12-08 M3, -4 L27)
   const kusdtHeld = kusdtIndicesFor(account.id);
-  const candidates = kusdtHeld == null ? [] : [...state.hidden].sort((a, b) => a - b)
-    .filter((i) => !isQuantumIndex(i) && i !== state.activeIndex && i <= state.maxIndex && !reserved.has(i) && !kusdtHeld.has(i));
+  // Address #1 only while nobody has ever seen it (isUnseenFirst); on an older or imported account it may have been
+  // shared, so it never is (K iOS 5.6, audit 2026-12-17 T-C)
+  const unseenFirst = isUnseenFirst(state);
+  const candidates = [...state.hidden].sort((a, b) => a - b)
+    .filter((i) => !isQuantumIndex(i) && i <= state.maxIndex && !reserved.has(i)
+      && (i === 0 ? unseenFirst && !kusdtHeld?.has(0) : kusdtHeld != null && i !== state.activeIndex && !kusdtHeld.has(i)));
   if (candidates.length) {
     const cached = (await cachedAddresses(account.id))?.spending || {};
     const addresses = { ...(await spendingAddressesAt(candidates, account)), ...cached };
