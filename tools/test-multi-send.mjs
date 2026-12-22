@@ -190,6 +190,24 @@ await check("Fresh Address for a send to yourself: quantum-protected, given agai
 });
 assert.ok(total() > 0n);
 
+await check("a faster fee that needs another coin costs more than the speed's own multiple; the fee its plan shows goes out (K-Desktop adfc843)", async () => {
+  // the first address covers the amount and the least fee, not the faster one: the Chatting Address's coin comes in too
+  const payer = await spending(7);
+  node.fund(payer, 3e8); node.fund(main, 3e8);
+  const picks = [pick(7, payer), pick(null, main)];
+  const ask = { picks, recipient: DEST, amountSompi: 250_000_000n };
+  const least = await wallet.planMulti(ask);
+  const extraFeeSompi = 50_000_000n;
+  const plan = await wallet.planMulti({ ...ask, extraFeeSompi });
+  assert.equal(least.leaving.length, 1);
+  assert.equal(plan.leaving.length, 2);
+  assert.ok(plan.feeSompi > least.feeSompi + extraFeeSompi, "more than the fee picked");
+  const had = node.balance(DEST);
+  await wallet.sendMulti({ ...ask, extraFeeSompi, expectedFeeSompi: plan.feeSompi, expectedFrom: new Set(plan.leaving.map((l) => l.address)) });
+  node.mine();
+  assert.equal(node.balance(DEST) - had, 250_000_000n);
+});
+
 console.log(`\n${passed} passed`);
 if (failures.length) console.error(`${failures.length} failed:\n${failures.join("\n\n")}`);
 process.exit(failures.length ? 1 : 0);

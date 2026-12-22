@@ -1086,13 +1086,17 @@ export function showSend(opts) {
 
   // --- the fee editor (iOS feeStep): the typed total, never under the Normal fee -------------
   const drawFee = (direction) => {
+    // the fee the Review shows (K iOS totalFeeSompi, what its plan pays): a Multi Send's can hold more than was picked
+    const shown = isMulti() ? shownFeeSompi() ?? totalFeeSompi() : totalFeeSompi();
     handle = showFeeEditor({
       screen: "send-fee",
-      feeSompi: totalFeeSompi(),
+      feeSompi: shown,
       minimumSompi: normalFeeSompi(),
       direction,
       onCancel: () => go("review"),
       onConfirm: async (sompi) => {
+        // given back unchanged, it stays as it was: taken as typed, a Multi Send's would grow at every Confirm
+        if (isMulti() && multiPlanNow() && BigInt(sompi) === shown) { go("review"); return; }
         state.customFeeKas = Number(sompi) / 1e8;
         go("review");
         if (state.maxMode || opts.compound) { await fillMax(); paint(); }
