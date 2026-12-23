@@ -22,6 +22,7 @@ import { noteFreshAddress } from "./bell.js";
 import { returnToTab } from "./dock.js";
 import { sompiFromUserText } from "./amounts.js";
 import { KAS_UNIT } from "./net.js";
+import { createPriceGuard } from "./price-age.js";
 import { amountState, addressResolutionHtml, trimmedKas } from "./send-pieces.js";
 import {
   createStepFlow, showStep, stepNoteHtml, choicePillsHtml, mountOwnAddressList, bindKeypad, applyKeypadKey,
@@ -68,6 +69,10 @@ export function showRequestPayment(opts = {}) {
   const canMake = () => requestedSompi() != null && Boolean(address());
   const price = () => state.price?.price || 0;
   const here = () => Boolean(handle?.el?.isConnected);
+  const priceGuard = createPriceGuard({
+    field: amountField, get: () => state.price, set: (p) => { state.price = p; },
+    refresh: () => wallet.price(state.currency, { force: true }), onChange: () => paintAmount(), alive: here,
+  });
 
   const flow = createStepFlow(ORDER, (id, direction) => {
     handle = null;
@@ -149,6 +154,7 @@ export function showRequestPayment(opts = {}) {
     conversion: amountField.conversion(price(), fiatText),
     switchText: amountField.fiat ? KAS_UNIT : state.currency.toUpperCase(),
     canSwitch: price() > 0,
+    stalePrice: priceGuard.stale(),
     showsMax: false,
   });
   const drawAmount = (direction) => {
@@ -174,6 +180,8 @@ export function showRequestPayment(opts = {}) {
       direction,
     });
     bindKeypad(handle.el, (key) => {
+      // the price went out of date since: this key was meant for your currency, so it isn't typed as KAS
+      if (priceGuard.backToKas()) { paintAmount(); return false; }
       const next = applyKeypadKey(key, amountField.display, amountField.fiat ? 2 : 8);
       if (next === amountField.display) return false;
       state.amountText = amountField.onInput(next, price());
@@ -183,6 +191,7 @@ export function showRequestPayment(opts = {}) {
     });
     bindSwitch();
     bindKind();
+    priceGuard.watch();
   };
   // Exact Amount (the keypad) or Any Amount (K 5.6 c0c4ee64 RequestAmountKind)
   const kindPillsHtml = () => choicePillsHtml([
@@ -205,7 +214,7 @@ export function showRequestPayment(opts = {}) {
   };
   const bindSwitch = () => {
     const unitSwitch = handle.el.querySelector("#unit-switch");
-    if (unitSwitch) unitSwitch.onclick = () => { amountField.toggle(price()); paintAmount(); };
+    if (unitSwitch) unitSwitch.onclick = () => { if (!priceGuard.stale()) amountField.toggle(price()); else priceGuard.backToKas(); paintAmount(); };
   };
   const paintAmount = () => {
     if (!here() || flow.current !== "amount") return;
@@ -383,5 +392,6 @@ export function showRequestPayment(opts = {}) {
     state.currency = (await settings()).currency || "usd";
     state.price = await wallet.price(state.currency).catch(() => null);
     paintAmount();
+    priceGuard.watch();
   })();
 }

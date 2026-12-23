@@ -299,8 +299,8 @@ function showKachatPage(id, { onBack, scroll = 0 }) {
 // --- How it works (sheet) ------------------------------------------------------------------
 
 // --- About .kachat (KaPay iOS e188209 KachatHelpView) -------------------------------------------
-// The .kachat tab's "?" and Settings > Help & About > .kachat Names Guide: two cards, How It Works and
-// Pricing, each its own page.
+// The .kachat tab's "?": two cards, How It Works and Pricing, each its own page. (Settings > Help & About >
+// .kachat Names Guide is the step-by-step guide, kachat-guide.js.)
 
 // leaf / network (SF Symbols)
 const ABOUT_ICONS = {
@@ -336,7 +336,7 @@ function showHowItWorks({ onBack, screen }) {
   const rows = [
     ["atPlus", "Claim", "Pick a free name and register it on Kaspa. It's yours: your name, your profile, your link."],
     ["renew", "Renew", "Renew before it expires to keep it. An expired name waits for its owner to renew it for a while before anyone else can claim it."],
-    ["tag", "List", "Set a price. The name waits in an on-chain covenant, not with KaChat or anyone else, until someone buys it or you take it back."],
+    ["tag", "List", "Set a price. The name waits in an on-chain covenant, not with K or anyone else, until someone buys it or you take it back."],
     ["cart", "Buy", "Pay the listed price. The payment reaches the seller and the name reaches you in the same transaction - both happen, or neither does."],
     ["hand", "Offer", "Name your own price. Your KAS waits on chain until the seller accepts, you withdraw the offer, or it expires."],
     ["shield", "Trustless", "No middleman and no escrow account: Kaspa's own rules enforce every sale."],
@@ -370,7 +370,7 @@ function showPricing({ onBack, screen }) {
         ${p.rows.map((r) => `<div class="about-price-row"><span>${esc(r.length)}</span><span class="mono-digits">${esc(r.claim)}</span><span class="mono-digits">${esc(r.renew)}</span></div>`).join("")}
         <p class="muted small about-price-note">${esc(`Claim pays for the first ${p.onePeriod}. Renew pays for each one after that.`)}</p>
       </div>
-      ${info(ABOUT_ICONS.leaf, "Where the price goes", "The price goes to the miners - KaChat takes nothing.")}
+      ${info(ABOUT_ICONS.leaf, "Where the price goes", "The price goes to the miners - K takes nothing.")}
       ${info(SYMBOLS.lock, "Locked, not spent", `${p.locked} stays locked with your name while you hold it (bond + registry deposit). You get it back when you release the name.`)}
       ${info(SYMBOLS.calendar, "Paying ahead", `You can pay for up to ${p.maxPeriods} at a time.`)}
       ${info(SYMBOLS.cart, "Buying and selling", "The seller gets the full listed price: there's no marketplace fee.")}

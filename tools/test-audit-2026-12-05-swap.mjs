@@ -146,7 +146,7 @@ globalThis.fetch = async (url, init = {}) => {
   // the quote: 20 of the other coin for each one sent
   if (/estimated-amount/.test(target)) { const amount = Number(new URL(target).searchParams.get("fromAmount")); return ok({ fromAmount: amount, toAmount: amount * 20, flow: "standard" }); }
   if (/min-amount/.test(target)) return ok({ minAmount: 0.1 });
-  if (/by-id/.test(target)) return ok({ status: "waiting" });
+  if (/by-id/.test(target)) { if (world.statusDown) throw new Error("offline"); return ok({ status: "waiting" }); }
   if ((init.method || "").toUpperCase() === "POST") return ok(await answerCreate(JSON.parse(init.body)));
   return ok({});
 };
@@ -325,6 +325,29 @@ await check("S4: a refund address answered that isn't the one sent: no deposit a
   await settle(700);
   assert.equal(history()[0].id, "refund-ok");
   assert.equal(calls.sends.length, sendsBefore + 1);
+});
+
+await check("the deposit screen: three checks unanswered say ChangeNOW can't be reached and when it last was, with Retry (K iOS 2026-12-10-5 M11)", async () => {
+  clear();
+  // the 10 s between checks, shortened
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...rest) => real(fn, ms === 10_000 ? 20 : ms, ...rest);
+  try {
+    answerCreate = answer("poll");
+    await saleOrder({ amount: "1.5" });
+    await click("[data-swap-create]");
+    await settle(60);
+    assert.ok(requests.some((r) => /by-id/.test(r.url)), "asked when the screen opens");
+    assert.doesNotMatch(text(), /Couldn't reach/);
+    world.statusDown = true;
+    await settle(200);
+    assert.match(text(), /Couldn't reach ChangeNOW\. Last checked \d+:\d\d/);
+    assert.ok($("[data-swap-retry-status]"));
+    world.statusDown = false;
+    await click("[data-swap-retry-status]");
+    await settle(60);
+    assert.doesNotMatch(text(), /Couldn't reach/, "answered again: the card goes");
+  } finally { globalThis.setTimeout = real; world.statusDown = false; }
 });
 
 await check("S4: ChangeNOW giving well under the quote: no Review by itself, its own figure on the deposit screen", async () => {

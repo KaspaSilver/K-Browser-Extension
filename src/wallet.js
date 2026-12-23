@@ -568,9 +568,9 @@ export function cachedPrice(currency = "usd") {
   return peekKasPrice(currency);
 }
 
-export async function price(currency = "usd") {
+export async function price(currency = "usd", { force = false } = {}) {
   try {
-    return await fetchKasPrice({ currency });
+    return await fetchKasPrice({ currency, force });
   } catch {
     return peekKasPrice(currency);
   }

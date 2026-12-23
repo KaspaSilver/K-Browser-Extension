@@ -72,3 +72,12 @@ export function noteChangeNowStatus(order, response) {
   }
   return moved;
 }
+
+/** "Couldn't reach ChangeNOW. Last checked 3:04 PM." (its day too when that isn't today), or the plain words when it
+ *  never answered (K iOS SwapDepositScreen unreachableText, audit 2026-12-10-5 M11). */
+export function changeNowUnreachableText(lastChecked, now = Date.now()) {
+  if (!lastChecked) return "Couldn't reach ChangeNOW - try again";
+  const at = new Date(lastChecked);
+  const today = at.toDateString() === new Date(now).toDateString();
+  return `Couldn't reach ChangeNOW. Last checked ${at.toLocaleString(undefined, { ...(today ? {} : { dateStyle: "medium" }), timeStyle: "short" })}.`;
+}

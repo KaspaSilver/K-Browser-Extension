@@ -71,6 +71,8 @@ body.tab #app:has(> .ss-screen) { height: calc(100vh - 48px - var(--dock-h, 0px)
 .ss-amount-actions:empty { display: none; }
 .ss-footnote { margin: 8px 0 0; min-height: 1.4em; padding: 0 12px; font-size: 12px; line-height: 1.4; text-align: center; color: var(--muted); }
 .ss-footnote.error { color: #ff453a; }
+.ss-price-note { margin-top: 2px; color: var(--orange, #ff9f0a); }
+.ss-price-note[hidden] { display: none; }
 .ss-footnote.warn { color: var(--orange, #ff9f0a); }
 
 /* iOS KaspaKeypad: 1-9, the point, 0 and delete; a soft round highlight while pressed. */

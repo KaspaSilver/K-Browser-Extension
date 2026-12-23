@@ -65,7 +65,7 @@ import {
   sameCoin, isTrestlyCoin, coinByKey, cleanSwapAmount, createChangeNowClient, createSwapQuoter, rateLine,
   displayTicker, kusdtSwapHistoryEntry, changeNowFromAmountText, recordDepositSend, swapAmountText,
 } from "../shared/ui/swap-quote.js";
-import { readSwapHistory, updateSwapHistory, onSwapHistoryChange, noteChangeNowStatus } from "./swap-history.js";
+import { readSwapHistory, updateSwapHistory, onSwapHistoryChange, noteChangeNowStatus, changeNowUnreachableText } from "./swap-history.js";
 import {
   WALLET_SWAP_TEXT, WALLET_SWAP_STARTS, walletSwapChoices, sideCoinPick, sideCoinQuestion, deleteSwapsTitle, DELETE_SWAPS_MESSAGE,
 } from "./swap-start.js";
@@ -1409,6 +1409,20 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
         <span class="tx-meta"><span class="strong small">${esc(title)}</span><span class="muted tiny">${esc(detail)}</span></span>
       </div>`;
   };
+  /** ChangeNOW reads that failed in a row on the deposit screen, and when it last answered: after three the screen says
+   *  it couldn't reach ChangeNOW, with Retry and its own page (K iOS audit 2026-12-10-5 M11). */
+  const polls = { id: null, failed: 0, lastChecked: null };
+  const notePoll = (id, status) => {
+    if (polls.id !== id) return; // another order's screen by now
+    if (status) { polls.failed = 0; polls.lastChecked = Date.now(); } else polls.failed += 1;
+  };
+  const changeNowUnreachable = (id) => polls.id === id && polls.failed >= 3;
+  const unreachableHtml = (swap) => `<div class="sk-card swap-deposit-card" role="status">
+      <span class="swap-unreachable"><span class="kl-orange">${ICONS.warning}</span><span class="strong small">${esc(changeNowUnreachableText(polls.lastChecked))}</span></span>
+      <div class="swap-links">
+        <button class="bar-text accent strong" data-swap-retry-status="${esc(swap.id)}">Retry</button>
+        <a class="bar-text accent strong" href="https://changenow.io/exchange/txs/${encodeURIComponent(swap.id)}" target="_blank" rel="noopener noreferrer">View on ChangeNOW</a>
+      </div></div>`;
   /** A ChangeNOW order's deposit (K SwapDepositScreen): what to send and where, the status, the
    *  transaction ID. Drawn from the exchange made, never the coins picked now (K audit 2026-11-24 #2). */
   const depositHtml = (id) => {
@@ -1424,6 +1438,7 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
           <div class="muted small">${esc(to.ticker === "kas" ? "to buy Kaspa" : `to sell it for ${to.displayName}`)}</div>
         </div>
         ${depositStatusHtml(swap, to)}
+        ${changeNowUnreachable(swap.id) ? unreachableHtml(swap) : ""}
         ${payin ? `<button class="swap-qr-button" data-swap-copy="${esc(payin)}" aria-label="Copy deposit address"><canvas class="swap-qr" data-swap-qr="${esc(payin)}" width="180" height="180"></canvas></button>` : ""}
         <div class="sk-card swap-deposit-card"><span class="muted tiny">Deposit Address</span><span class="mono tiny swap-mono">${esc(payin)}</span>
           <button class="bar-text accent strong" data-swap-copy="${esc(payin)}">Copy Address</button></div>
@@ -1770,15 +1785,22 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
   /** Checks ChangeNOW every 10 s while the deposit screen shows; a finished order becomes Complete,
    *  and any other end stops the checks (K d88891ea). */
   let depositTimer = null;
+  let pollNow = false; // Retry: asked again at once
   function syncDepositPolling(step) {
     const wanted = step.kind === "deposit" && handle?.isOpen() && !document.hidden;
     if (!wanted) { clearTimeout(depositTimer); depositTimer = null; return; }
     if (depositTimer) return;
     const id = step.id;
     if (SWAP_END_STATES.has(String(state.history.find((x) => x.id === id)?.status || "").toLowerCase())) return;
+    // asked at once when the screen opens, then every 10 s (K SwapDepositScreen's loop)
+    const first = polls.id !== id;
+    if (first) Object.assign(polls, { id, failed: 0, lastChecked: null });
+    const wait = first || pollNow ? 0 : 10_000;
+    pollNow = false;
     depositTimer = setTimeout(async () => {
       depositTimer = null;
       const status = await refreshStatus(id);
+      notePoll(id, status);
       const now = currentStep();
       if (!handle?.isOpen() || now.kind !== "deposit" || now.id !== id) return;
       if (String(status || "").toLowerCase() === "finished") state.flowPath[state.flowPath.length - 1] = { kind: "complete", id };
@@ -2184,6 +2206,14 @@ export async function showSwap({ start = "buy", coin = null, buying = false, dep
       return;
     }
     // the deposit screen
+    if (t.closest("[data-swap-retry-status]")) {
+      polls.failed = 0;
+      pollNow = true;
+      clearTimeout(depositTimer);
+      depositTimer = null;
+      paint();
+      return;
+    }
     const copyAmount = t.closest("[data-swap-copy-amount]");
     if (copyAmount) { try { await navigator.clipboard.writeText(copyAmount.dataset.swapCopyAmount); toast("Amount copied"); } catch { /* refused */ } return; }
     const copyTxid = t.closest("[data-swap-copy-txid]");

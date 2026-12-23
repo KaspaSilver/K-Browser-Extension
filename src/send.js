@@ -32,6 +32,7 @@ import { KAS_UNIT } from "./net.js";
 import { parsePaymentRequestLink, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink } from "../shared/engine/payment-request.js";
 import { SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT } from "../shared/engine/transactions.js";
 import { maxPinCurrent, selectionKey, lockedSourceMismatch, LOCKED_SOURCE_NOT_IN_ACCOUNT } from "./send-guards.js";
+import { createPriceGuard } from "./price-age.js";
 import { oneTransactionChunk, SEND_FEE_CHANGED } from "./send-coins.js";
 import { logWarn } from "./log.js";
 import { entryFor, entryName } from "./address-book.js";
@@ -139,6 +140,11 @@ export function showSend(opts) {
   let requestFromLink = false;
   // The amount field (KAS or your currency) - iOS KaspaFiatAmountState.
   const amountField = amountState();
+  // no amount typed in your currency on an old price (K iOS StalePriceFiatGuard)
+  const priceGuard = createPriceGuard({
+    field: amountField, get: () => state.price, set: (p) => { state.price = p; },
+    refresh: () => wallet.price(state.currency, { force: true }), onChange: () => paint(), alive: () => here(),
+  });
 
   // --- derived --------------------------------------------------------------------------
   /** Several addresses may be ticked on a plain send; a payment request, one (K allowsSeveral). */
@@ -320,7 +326,7 @@ export function showSend(opts) {
     }
     const currency = (await settings()).currency || "usd";
     state.currency = currency;
-    wallet.price(currency).then((p) => { state.price = p; paint(); }).catch(() => {});
+    wallet.price(currency).then((p) => { state.price = p; paint(); priceGuard.watch(); }).catch(() => {});
     if (opts.source?.kind === "spending" && !state.sourceLabel) {
       vault.readAccounts()
         .then((view) => wallet.spendingState(view.activeAccountId))
@@ -879,6 +885,7 @@ export function showSend(opts) {
     conversion: amountField.conversion(price(), fiatText),
     switchText: amountField.fiat ? KAS_UNIT : state.currency.toUpperCase(),
     canSwitch: price() > 0,
+    stalePrice: priceGuard.stale(),
     showsMax: true,
     maxEnabled: Boolean(state.recipient) && (isMulti() ? state.multiAvailable != null : state.coins != null),
     estimatingMax: state.fillingMax,
@@ -909,6 +916,8 @@ export function showSend(opts) {
     if (!fixedRequest()) {
       bindKeypad(step.body, (key) => {
         if (fixedRequest() || state.sending) return false;
+        // the price went out of date since: this key was meant for your currency, so it isn't typed as KAS
+        if (priceGuard.backToKas()) { paintAmount(); return false; }
         const next = applyKeypadKey(key, amountField.display, amountField.fiat ? 2 : 8);
         if (next === amountField.display) return false;
         // A key press stops treating the amount as Max (iOS onKeyTyped), and a Max still being
@@ -926,10 +935,11 @@ export function showSend(opts) {
       });
     }
     bindAmountActions();
+    priceGuard.watch();
   };
   const bindAmountActions = () => {
     const unitSwitch = handle.el.querySelector("#unit-switch");
-    if (unitSwitch) unitSwitch.onclick = () => { amountField.toggle(price()); paintAmount(); };
+    if (unitSwitch) unitSwitch.onclick = () => { if (!priceGuard.stale()) amountField.toggle(price()); else priceGuard.backToKas(); paintAmount(); };
     const max = handle.el.querySelector("#max");
     if (max) max.onclick = async () => { await fillMax(); paint(); };
   };
@@ -957,11 +967,14 @@ export function showSend(opts) {
     const plan = multiPlanNow();
     if (!plan) return reviewRowHtml("From", esc(sourceTitle()));
     const name = (address) => pickTitle(state.picks.find((pick) => pick.address === address));
-    const rest = plan.change <= 0n ? "" : plan.changeGoesToFresh ? "What's left goes to a fresh quantum-protected address of yours."
+    const rest = plan.change <= 0n ? "" : plan.changeGoesToFresh
+      ? `The other ${trimmedKas(plan.change)} ${KAS_UNIT} on ${name(plan.changeOwner)} moves to a new quantum-protected address of yours, because this send puts its key on chain.`
       : `What's left (${trimmedKas(plan.change)} ${KAS_UNIT}) goes back to ${name(plan.changeOwner)}.`;
+    const idle = state.picks.length - plan.leaving.length;
     return `<div class="ss-review-row ss-multi-row"><span class="ss-review-label">From</span>
       <span class="ss-multi-from">${plan.leaving.map((leave) => `<span class="ss-multi-from-row"><span><strong>${esc(name(leave.address))}</strong><span class="mono tiny muted">${esc(short(leave.address))}</span></span><span class="ss-multi-from-amount">${esc(`${trimmedKas(leave.sompi)} ${KAS_UNIT}`)}</span></span>`).join("")}</span>
-      ${rest ? `<span class="muted tiny">${esc(rest)}</span>` : ""}</div>`;
+      ${rest ? `<span class="muted tiny">${esc(rest)}</span>` : ""}
+      ${idle > 0 ? `<span class="muted tiny">${esc(`Addresses you picked that this amount doesn't need: ${idle}. Nothing leaves them.`)}</span>` : ""}</div>`;
   };
   const reviewHtml = () => {
     const sompi = amountSompi();

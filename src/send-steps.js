@@ -64,6 +64,7 @@ import { askInPanel } from "./action-panel.js";
 import { KAS_UNIT } from "./net.js";
 import { sompiFromUserText } from "./amounts.js";
 import { trimmedKas } from "./send-pieces.js";
+import { PRICE_STALE_TEXT } from "./price-age.js";
 import { applyKeypadKey, usesCommaDecimal, keypadKeyForKeyboard, keypadFontSize, keypadDisplayText } from "./keypad.js";
 import { swipeUpThreshold, swipeUpEnding, tapBarTitle, TAP_SLOP_PX, tapRiseMs, tapRiseLift } from "./swipe-up.js";
 import { ownAddressSpendingRows, ownAddressQuantumTagHtml, QUANTUM_NOT_USABLE_HERE } from "./own-address-rows.js";
@@ -286,13 +287,14 @@ export function keypadAmountEntryHtml(opts = {}) {
       ${keypadAmountHtml({ typed: opts.typed, unit: opts.unit })}
       <div class="sk-amount-actions ss-amount-actions">${amountActionsHtml(opts)}</div>
       <p class="ss-footnote ${opts.footnoteError ? "error" : ""}" id="ss-footnote">${esc(unitText(opts.footnote || "")) || "&nbsp;"}</p>
+      <p class="ss-footnote ss-price-note" id="ss-price-note" ${opts.stalePrice ? "" : "hidden"}>${esc(PRICE_STALE_TEXT)}</p>
     </div>
     ${keypadHtml()}`;
 }
 
-function amountActionsHtml({ conversion = null, canSwitch = false, switchText = "", showsMax = true, maxEnabled = true, estimatingMax = false }) {
+function amountActionsHtml({ conversion = null, canSwitch = false, switchText = "", showsMax = true, maxEnabled = true, estimatingMax = false, stalePrice = false }) {
   return `
-    ${canSwitch ? `<button type="button" class="sk-chip" id="unit-switch" aria-label="Switch between Kaspa and your currency">${ICON.swap}<span>${esc(unitText(conversion || switchText))}</span></button>` : ""}
+    ${canSwitch ? `<button type="button" class="sk-chip" id="unit-switch" ${stalePrice ? "disabled" : ""} aria-label="Switch between Kaspa and your currency">${ICON.swap}<span>${esc(unitText(conversion || switchText))}</span></button>` : ""}
     ${showsMax ? `<button type="button" class="sk-chip accent strong" id="max" ${maxEnabled && !estimatingMax ? "" : "disabled"}>${estimatingMax ? '<span class="spinner small-spin"></span>' : "Max"}</button>` : ""}`;
 }
 
@@ -307,6 +309,8 @@ export function paintKeypadAmountEntry(root, opts = {}) {
     note.textContent = unitText(opts.footnote || "") || " ";
     note.classList.toggle("error", Boolean(opts.footnoteError));
   }
+  const priceNote = root.querySelector("#ss-price-note");
+  if (priceNote) priceNote.hidden = !opts.stalePrice;
   return { unitSwitch: root.querySelector("#unit-switch"), max: root.querySelector("#max") };
 }
 

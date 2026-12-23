@@ -161,7 +161,7 @@ await check("wallet.js: Receive > Kaspa's own pointer, shown at once from what's
 await check("Account Name saves to the account it opened for; Send's amount asks for a fresh price", () => {
   const settings = read("src/settings.js");
   assert.match(settings, /if \(name && name !== account\.name\) await vault\.renameAccount\(account\.id, name\)/);
-  assert.match(read("src/send.js"), /wallet\.price\(currency\)\.then\(\(p\) => \{ state\.price = p; paint\(\); \}\)/);
+  assert.match(read("src/send.js"), /wallet\.price\(currency\)\.then\(\(p\) => \{ state\.price = p; paint\(\); priceGuard\.watch\(\); \}\)/);
 });
 
 if (failures.length) {

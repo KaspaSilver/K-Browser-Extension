@@ -180,7 +180,7 @@ async function showHelpAndAbout({ onBack, appSettings = false }) {
     </section>`, "settings");
   $("#back").onclick = onBack;
   $("#kusdt-guide").onclick = () => import("./kusdt-screens.js").then((m) => m.openKusdtGuide({ onBack: again }));
-  $("#kachat-guide").onclick = () => import("./market.js").then((m) => m.showAboutKachat({ onBack: again, screen: "settings" }));
+  $("#kachat-guide").onclick = () => import("./kachat-guide.js").then((m) => m.showKachatGuide({ onBack: again }));
   $("#licenses").onclick = () => showLicenses({ onBack: again });
 }
 

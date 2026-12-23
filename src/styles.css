@@ -901,7 +901,8 @@ html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background:
 .sk-amount-actions { display: flex; gap: 10px; }
 .sk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 14px; background: var(--panel); border: .8px solid var(--w12); color: var(--text); font-size: 12px; font-weight: 400; }
 .sk-chip.accent { color: var(--kaspa); font-weight: 650; padding: 7px 14px; }
-.sk-chip:disabled { opacity: .5; }
+.sk-chip:disabled { opacity: .5 !important; background: var(--panel) !important; color: var(--text); }
+.sk-chip.accent:disabled { color: var(--kaspa) !important; }
 .sk-pills { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .sk-pills:empty { display: none; }
 .sk-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 14px; background: var(--panel); border: .8px solid var(--w12); color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; max-width: 100%; overflow: hidden; }
@@ -1440,3 +1441,25 @@ body.tab #app:has(> .screen > .spacer) { height: calc(100vh - 48px - var(--dock-
 
 /* the version under everything on Settings (K iOS 5.6, owner 2026-12-14) */
 .settings-version { margin: 4px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
+
+/* The .kachat Names Guide (K iOS KachatSetupGuideView, kachat-guide.js) */
+.kachat-guide { gap: 20px; padding: 12px 24px 18px; }
+.guide-dots { display: flex; justify-content: center; gap: 6px; }
+.guide-dots span { width: 8px; height: 8px; border-radius: 4px; background: var(--grab); }
+.guide-dots .on { background: var(--kaspa); }
+.guide-dots .here { width: 22px; }
+.guide-head { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.guide-head h2, .guide-head p { margin: 0; }
+.guide-head h2 { font-size: 22px; }
+.guide-head p { font-size: 15px; line-height: 1.4; }
+.guide-icon { height: 64px; display: grid; place-items: center; color: var(--kaspa-ink); }
+.guide-icon svg { width: 52px; height: 52px; }
+.guide-card { padding: 14px; border-radius: 12px; background: var(--panel); font-size: 15px; line-height: 1.4; }
+.guide-caption { margin: 10px 0 0; }
+.guide-bullets { display: flex; flex-direction: column; gap: 12px; }
+.guide-bullets > div { display: flex; align-items: flex-start; gap: 10px; }
+.guide-bullets svg { flex: 0 0 auto; width: 20px; height: 20px; }
+.guide-bar { flex: 0 0 auto; display: flex; gap: 12px; padding: 8px 24px 16px; }
+.guide-bar button { flex: 1 1 0; }
+.guide-bar .ghost { background: var(--raised) !important; color: var(--text) !important; }
+.guide-bar button:disabled { opacity: .35; }
