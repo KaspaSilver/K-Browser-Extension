@@ -119,10 +119,8 @@ export function releaseFundedWaiting(waiting, hidden, kasOf) {
 }
 
 /** Whether the top bar shows Tap To Fund Your Chatting Address (K FundOrBalance): a chatting
- *  balance known to be exactly 0 (never "--" while it loads), or a fund flow still open from it
- *  (audit 2026-11-28 H1: the Kaspa arriving mustn't swap the button out under its own sheet). */
-export function showsFundButton(chattingSompi, flowOpen = false) {
-  if (flowOpen) return true;
+ *  balance known to be exactly 0 (never "--" while it loads). */
+export function showsFundButton(chattingSompi) {
   if (chattingSompi == null || chattingSompi === "") return false;
   try { return BigInt(chattingSompi) === 0n; } catch { return false; }
 }
@@ -149,11 +147,6 @@ export const RECEIVE_TEXT = Object.freeze({
   changed: "This address was taken meanwhile. The new one is shown: copy it again.",
 });
 export const RECEIVE_REVEAL_MS = 1000;
-
-/** The fund button's Buy half sheet row (K BuyKaspaSheet onReceive). */
-export const FUND_RECEIVE_OPTION = Object.freeze({
-  id: "receive", title: "Receive Kaspa", subtitle: "Show your Chatting Address's QR code to be paid, or copy the address.",
-});
 
 /** The Kaspa total the Wallet tab can show from the figures kept last time (K e0ecf6ec: unknown
  *  balances show "--"): the chatting balance plus every revealed spending address's, or null when

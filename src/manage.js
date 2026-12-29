@@ -77,7 +77,9 @@ import { followAccount } from "./approve.js";
 import { carryAccountData } from "./account-data.js";
 import { shownAccount, shownActiveAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
 import { sompiFromUserText } from "./amounts.js";
-import { openActionPanel, askInPanel } from "./action-panel.js";
+import { openActionPanel, askInPanel, actionPanelIsOpen } from "./action-panel.js";
+import { hasOtherWalletFunds } from "./other-wallet.js";
+import { otherWalletCardHtml, otherWalletFound, onOtherWalletChange, lookForOtherWallet, showOtherWalletMove, OTHER_WALLET_TOAST } from "./other-wallet-screen.js";
 import { loadOwnAddresses, ownAddressLabel } from "./own-addresses.js";
 import { ownHistoryAmount } from "../shared/engine/history-amounts.js";
 import { bindSwipeToHide } from "./swipe-hide.js";
@@ -1104,7 +1106,10 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     let message;
     try {
       const found = await wallet.discoverSpendingAddresses((progress) => { state.discovery = progress; refreshActions(); });
-      message = !found ? "No addresses with a balance or username found." : found === 1 ? "Found 1 address with a balance or username." : `Found ${found} addresses with a balance or username.`;
+      // another wallet's addresses of the same words too (K iOS 79dc29e8)
+      await lookForOtherWallet(shownAccount().id);
+      const others = hasOtherWalletFunds(otherWalletFound(shownAccount().id));
+      message = !found && others ? OTHER_WALLET_TOAST : !found ? "No addresses with a balance or username found." : found === 1 ? "Found 1 address with a balance or username." : `Found ${found} addresses with a balance or username.`;
     } catch (error) {
       message = error.message;
     }
@@ -1161,6 +1166,7 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
           loading: !state.list && !state.error,
           fiatText: totals.total != null ? fiatTextFor(totals.total, repaint) : "",
         })}
+        ${otherWalletCardHtml(otherWalletFound(shownAccount().id))}
         ${state.error ? `<p class="error">${esc(state.error)}</p>` : ""}
         ${state.loading && !state.list ? '<div class="center-text"><span class="spinner"></span></div>' : ""}
         ${chattingCard}
@@ -1198,6 +1204,8 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     $("#back").onclick = onBack;
     $("#new-address").onclick = openNewAddress;
     $("#discover").onclick = openDiscover;
+    const move = $("#other-wallet-move");
+    if (move) move.onclick = () => showOtherWalletMove({ onClose: back });
     const chattingEl = $("#open-chatting");
     if (chattingEl) {
       chattingEl.onclick = (event) => {
@@ -1229,9 +1237,13 @@ export function showManageAddresses({ onBack, onChangeIdentity = null }) {
     }
   }
 
+  // the list open when a look in the background ends
+  stopOtherWallet?.();
+  stopOtherWallet = onOtherWalletChange(() => { if (here() && !actionPanelIsOpen()) paint(); });
   paint();
   load();
 }
+let stopOtherWallet = null;
 
 // --- one spending address: iOS SpendingAddressTransactionHistoryView ---------------------------
 

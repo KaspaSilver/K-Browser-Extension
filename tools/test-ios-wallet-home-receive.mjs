@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   indexList, reservedReceiveIndices, FRESH_SLOT_PURPOSE, createFreshSlotHolds, revealReceivePatch, releaseFundedWaiting,
-  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_CHOICES, RECEIVE_REVEAL_MS, FUND_RECEIVE_OPTION, knownWalletTotal,
+  showsFundButton, FUND_BUTTON_TEXT, RECEIVE_CHOICES, RECEIVE_REVEAL_MS, knownWalletTotal,
 } from "../src/receive-waiting.js";
 import { firstVerifiedFreshIndex, freshRegularIndex } from "../shared/ui/kusdt-wallet.js";
 
@@ -77,14 +77,12 @@ await check("a waiting address comes back once it holds Kaspa; unknown never cou
   assert.deepEqual(releaseFundedWaiting([4], [4], () => null).released, []);
 });
 
-await check("the fund button: a chatting balance known to be 0, or its sheet still up", () => {
+await check("the fund button: a chatting balance known to be 0", () => {
   assert.equal(showsFundButton(0n), true);
   assert.equal(showsFundButton("0"), true);
   assert.equal(showsFundButton(null), false, "never while it loads");
   assert.equal(showsFundButton(1n), false);
-  assert.equal(showsFundButton(5n, true), true, "the Kaspa arriving doesn't swap it out from under its sheet");
   assert.equal(FUND_BUTTON_TEXT, "Tap To Fund Your Chatting Address");
-  assert.equal(FUND_RECEIVE_OPTION.title, "Receive Kaspa");
 });
 
 await check("Receive asks Kaspa or kUSDT first; a second on screen hands its address out (K 4ae506da, 95e4fc40)", () => {
@@ -145,11 +143,9 @@ await check("Wallet tab: unknown balances are --", () => {
   assert.match(wallet, /balanceSompi: balancesByAddress\[addresses\[index\]\] \?\? null,/);
 });
 
-await check("the fund button opens Buy Kaspa with Receive Kaspa; kept while its sheet is up", () => {
-  assert.match(popup, /const fund = showsFundButton\(s\.balances\?\.main \?\? null, fundFlowOpen\(\)\);/);
-  assert.match(popup, /if \(fundButton\) fundButton\.onclick = \(\) => openFundChattingAddress\(s\);/);
-  assert.match(popup, /label: FUND_RECEIVE_OPTION\.title, subtitle: FUND_RECEIVE_OPTION\.subtitle, icon: ICONS\.qr, onClick: \(\) => \{ openChattingQr\(s, back\); \}/);
-  assert.match(popup, /IS_TESTNET \? null : \{ label: "Buy Kaspa with Debit Card"/);
+await check("the fund button opens the Chatting Address's QR (K iOS f4e704f4)", () => {
+  assert.match(popup, /const fund = showsFundButton\(s\.balances\?\.main \?\? null\);/);
+  assert.match(popup, /if \(fundButton\) fundButton\.onclick = \(\) => openChattingQr\(s, \(\) => dock\.returnToTab\(\)\);/);
 });
 
 await check("a window leaving its account lets go of its holds", () => {

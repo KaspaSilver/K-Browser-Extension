@@ -81,6 +81,14 @@ function seedFromPhrase(kaspa, cleanPhrase, passphrase, passphraseForm) {
   return mnemonic.toSeed(seedPassphrase(passphrase, { legacy }));
 }
 
+/** The words' master key, for a search or a move along paths of its own (engine/other-wallet.js); the caller frees it. */
+export function masterFromPhrase(kaspa, phrase, passphrase = "", passphraseForm = "nfkd") {
+  if (typeof kaspa?.Mnemonic !== "function" || typeof kaspa?.XPrv !== "function") throw new Error("This Rusty Kaspa build does not expose mnemonic wallet support.");
+  const clean = String(phrase || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!clean) throw new Error("Your 12 or 24 words are required.");
+  return new kaspa.XPrv(seedFromPhrase(kaspa, clean, String(passphrase || ""), passphraseForm));
+}
+
 /** The 64-byte seed itself: what Covenants and Kaspa Gifts make their keys from (engine/contract-spend.js). */
 export function mnemonicSeed(kaspa, phrase, passphrase = "", passphraseForm = "nfkd") {
   const seed = seedFromPhrase(kaspa, String(phrase || "").trim().toLowerCase().replace(/\s+/g, " "), String(passphrase || ""), passphraseForm);
@@ -172,14 +180,14 @@ export function sourceFamilyDisplayName(family) {
 }
 
 /** How many addresses import's search checks per wallet type (iOS importSearchDepth): the standard
- *  chain keeps the depth of one page of the chatting address picker; the others only have to be
- *  recognised. */
+ *  chain goes two pages into the chatting address picker older builds had (K 03fbc59c); the others
+ *  only have to be recognised. */
 export function sourceFamilyImportSearchDepth(family) {
   switch (normalizeSourceFamily(family)) {
     case "kaspaLegacy972":
     case "oneKey": return 20;
     case "chainge": return 1;
-    default: return 50;
+    default: return 100;
   }
 }
 

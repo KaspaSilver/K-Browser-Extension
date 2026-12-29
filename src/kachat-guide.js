@@ -1,4 +1,4 @@
-// The .kachat Names Guide (K iOS KachatSetupGuideView), from Settings > Help & About: claim a name, how a name works,
+// The Usernames Guide (K iOS KachatSetupGuideView), from Settings > Help & About: claim a name, how a name works,
 // make it your name, keep it. One step a page, dots for how far along, Previous and Next always in the same place.
 
 import { esc, render, $, ICONS } from "./ui.js";
@@ -48,7 +48,7 @@ export function showKachatGuide({ onBack, step = 0 }) {
   render(`
     <header class="navbar form-bar">
       <button class="bar-text" id="guide-close">Close</button>
-      <div class="nav-title">.kachat Names</div>
+      <div class="nav-title">Usernames Guide</div>
       <span></span>
     </header>
     <div class="manage-scroll kachat-guide">

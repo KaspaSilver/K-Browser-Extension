@@ -72,8 +72,10 @@ assert.ok(page.includes("kachat_owned_names_testnet_kaspatest:qchat"));
 assert.ok(accountDataKeys({ chatting: "kaspa:QChat", variants: (a) => [a] }).page.includes("kachat-swap-history-v1:kaspa:qchat"));
 // no chatting address known: the per-account keys still go, nothing per address is guessed
 const bare = accountDataKeys({ accountId: "acc2" });
-// only the starter tip's own marks, kept by account id (K iOS 63daa3ed)
-assert.deepEqual(bare.page, ["kachat_tip_never_username_acc2", "kachat_tip_shown_username_acc2"]);
+// only what's kept by account id: the starter tip's marks (K iOS 63daa3ed), which addresses were ever used, and another
+// wallet's Kaspa (K iOS 79dc29e8)
+assert.deepEqual(bare.page, ["kachat_tip_never_username_acc2", "kachat_tip_shown_username_acc2",
+  "kachat-addresses-asked-v1-acc2", "kachat-addresses-asked-v1-acc2.testnet", "kachat-other-wallet-found-v1-acc2", "kachat-other-wallet-found-v1-acc2.testnet"]);
 assert.ok(bare.local.includes("kachat.pendingDiscovery.acc2.testnet"));
 
 assert.deepEqual(withoutAccount({ acc1: 1, acc2: 2 }, "acc1"), { acc2: 2 });

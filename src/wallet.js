@@ -15,8 +15,6 @@ import {
   deriveSpendingAddressRange,
   deriveIdentityAddressRange,
   sourceFamilySupportsIndexScan,
-  seedPassphrase,
-  importPrivateKey,
 } from "../shared/engine/wallet.js";
 import { IMPORT_WALLET_TYPES, rankImportCandidates } from "./import-search.js";
 import {
@@ -26,14 +24,17 @@ import {
 } from "../shared/engine/quantum.js";
 import { createRpc, probeRpc, disconnectRpc, getNodeRegistrySnapshot, forgetEndpoint, markBadNode, knownPublicNodes } from "../shared/engine/rpc.js";
 import { getEndpoint } from "../shared/engine/endpoints.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, noteSpentOutpoints, releaseSpentOutpoints, planMultiSend, multiSendLeaving, buildMultiSendTx, checkFeeAgainstReview, JUST_SPENT_HOLD_MS, markUnknownOutcome, submittedTransactionSnapshot, noteSubmittedTransaction, isTransactionKnown, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateSendFeeDetail, estimateOnchainFeeDetail, estimateMaxSend, submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, noteSpentOutpoints, releaseSpentOutpoints, planMultiSend, multiSendLeaving, buildMultiSendTx, checkFeeAgainstReview, JUST_SPENT_HOLD_MS, markUnknownOutcome, submittedTransactionSnapshot, noteSubmittedTransaction, isTransactionKnown, unknownOutcomeLead, sendEmptiesSource, sanitizeUtxoEntries, excludeJustSpentUtxos, outpointKeysFrom, excludeCovenantUtxos, isCovenantUtxo, excludeReservedUtxos, totalUtxoSompi, heldOutpointKeys as engineHeldOutpointKeys } from "../shared/engine/transactions.js";
 import { slowSendOutputAddress, slowSendFailure, buildRaisedSlowSend } from "../shared/engine/slow-sends.js";
 import { isRpcConnectionError } from "../shared/engine/rpc.js";
 import { checkedUtxoAnswer } from "../shared/engine/amounts.js";
 import { calculateMass, calculateFee, fetchQuotedFeeRateSompiPerGram } from "../shared/ui/kspt.js";
 import { looksLikeName, resolveEverywhere, primaryResolution, notFoundMessage, ownsAnyName } from "./names.js";
 import { fetchKasPrice, peekKasPrice } from "../shared/engine/prices.js";
-import { transactionBelongsInHistory } from "../shared/engine/sync.js";
+import { transactionBelongsInHistory, hasSavedHandshakeNote } from "../shared/engine/sync.js";
+import { coinAddressFinder } from "../shared/engine/coin-address.js";
+import { createAddressActivityMemory } from "../shared/ui/addresses-ever-used.js";
+import { importAddressesWithHistory, likeliestImportFirst } from "../shared/ui/account-import.js";
 import { setKnsPendingStorage, listPendingKnsTransfers, resumeKnsTransfer } from "../shared/engine/kns-reveal-recovery.js";
 import { getLocal, setLocal, removeLocal, getSession, setSession, localArea } from "./browser.js";
 import { reencodeAddress, toActiveNetworkAddress } from "../shared/engine/network.js";
@@ -42,7 +43,7 @@ import { addressShapeOk, lowercasedKaspaAddress } from "./address-rules.js";
 import { activeAccountSecrets, accountSecretsById, ACCOUNT_IDS_KEY } from "./vault.js";
 import { sompiFromUserText } from "./amounts.js";
 import { sourceChangedError, SOURCE_CHANGED } from "./send-guards.js";
-import { shownAccount, SWITCHED_ELSEWHERE } from "./account-scope.js";
+import { shownAccount, SWITCHED_ELSEWHERE, activityKey } from "./account-scope.js";
 import {
   HELD_COINS_MESSAGE, liveHolds, mergeHolds, holdSpentCoins, heldKeys, heldCountAt, nextHoldExpiry, withoutHeldCoins,
   heldCoinsError, maxCoinKeys, watchedSend, recordBuiltInputs, transactionInputKeys, submittingAsLost, liveUnknownCoins,
@@ -187,6 +188,15 @@ async function addressUsedOrFunded(address) {
   try { funded = ((await balancesFor([address]))[address] ?? 0n) > 0n; } catch { funded = null; }
   if (funded) return true;
   return used;
+}
+
+/** As addressUsedOrFunded, but a node that says it holds nothing counts as unused when the server can't say. */
+async function freshState(address) {
+  const used = await addressUsed(address);
+  if (used === true) return true;
+  let holds = null;
+  try { holds = ((await balancesFor([address]))[address] ?? 0n) > 0n; } catch { holds = null; }
+  return holds ?? used;
 }
 
 // Writes go to the account a send, sweep or probe started on, even if another one is active when it
@@ -794,6 +804,57 @@ export async function outpointsAt(address) {
   return outpointKeysFrom(sanitizeUtxoEntries(response?.entries)).map((key) => key.toLowerCase());
 }
 
+/**
+ * The coins on `addresses`, whoever's they are, less the ones a send here just spent (K iOS UTXOsByAddress; K-Desktop
+ * engine coinsOn): `[{ address, sompi, entry, isCovenant, isCoinbase }]`. `spendable`: only what can be spent now, so no
+ * coin a covenant holds and no block reward under 1,000 DAA. Throws when no node answers.
+ */
+export async function coinsOn(addresses, { spendable = false } = {}) {
+  const list = [...new Set((addresses || []).map(String).filter(Boolean))];
+  if (!list.length) return [];
+  const k = await kaspa();
+  const holds = await currentHolds();
+  const asked = new Set(list);
+  const coins = [];
+  for (let start = 0; start < list.length; start += 100) {
+    const part = list.slice(start, start + 100);
+    const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses(part)));
+    const addressOf = coinAddressFinder(k, part);
+    let entries = withoutSpentEntries(sanitizeUtxoEntries(response?.entries), holds);
+    if (spendable) entries = excludeReservedUtxos(excludeCovenantUtxos(entries));
+    for (const entry of entries) {
+      const pick = (key) => entry?.[key] ?? entry?.entry?.[key] ?? entry?.utxoEntry?.[key];
+      const address = addressOf(entry);
+      if (asked.has(address)) coins.push({ address, sompi: BigInt(pick("amount") ?? 0), entry, isCovenant: isCovenantUtxo(entry), isCoinbase: Boolean(pick("isCoinbase")), blockDaaScore: BigInt(pick("blockDaaScore") ?? 0) });
+    }
+  }
+  if (!spendable || !coins.some((coin) => coin.isCoinbase)) return coins;
+  const score = await namesNodeMethods().currentVirtualDaaScore();
+  return coins.filter((coin) => !coin.isCoinbase || (score != null && coin.blockDaaScore + 1000n < score));
+}
+
+/** Sends one signed transaction of a move from another wallet's addresses (other-wallet.js buildOtherWalletMoves). Its coins
+ *  are held like any send's; "Not confirmed" leads the next pick with them, so at most one of the two lands. */
+export async function submitOtherWalletMove(move) {
+  const keys = move.spends.map((key) => String(key).toLowerCase());
+  try {
+    return await watchedSend({
+      kaspa: await kaspa(), withRpc, unit: KAS_UNIT, orphanPool: false,
+      onSpent: async () => { for (const address of new Set(move.coins.map((coin) => coin.address))) await holdCoins(move.coins.filter((coin) => coin.address === address).map((coin) => outpointKeysFrom([coin.entry])[0]).filter(Boolean), address); },
+      start: async (engine) => {
+        noteSubmittedTransaction(move.transaction);
+        return submitConfirmingAcceptance({
+          withRpc: engine.withRpc, submit: (node, { allowOrphan = false } = {}) => node.submitTransaction({ transaction: move.transaction, allowOrphan }),
+          txid: move.txId, spends: move.spends, label: "Other wallet broadcast", log: logInfo, escalateOrphan: false, marksUnknownOutcome: true,
+        });
+      },
+    });
+  } catch (error) {
+    if (error?.code === SEND_OUTCOME_UNKNOWN) await rememberUnknownCoins(keys);
+    throw error;
+  }
+}
+
 /** What `address` can spend now, in sompi (Swap's Available and Max on a kUSDT swap, K-Desktop
  *  d115548 balancesOf): its plain coins less covenant-bound, held and just-spent ones. kUSDT coins
  *  sit at the token's own script, so they aren't in it. */
@@ -1221,7 +1282,7 @@ async function multiSendSources(picks) {
   const holds = await currentHolds();
   const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses(picks.map((pick) => pick.address))));
   const usable = excludeCovenantUtxos(withoutSpentEntries(sanitizeUtxoEntries(response?.entries), holds));
-  const addressOf = (entry) => String(entry?.address?.toString?.() ?? entry?.address ?? entry?.entry?.address ?? "");
+  const addressOf = coinAddressFinder(await kaspa(), picks.map((pick) => pick.address));
   return picks.map((pick) => ({
     address: pick.address, isChatting: pick.kind !== "spending", isQuantum: pick.kind === "spending" && isQuantumIndex(pick.index),
     entries: usable.filter((entry) => addressOf(entry) === pick.address),
@@ -1492,10 +1553,27 @@ export async function recentTransactions(address, limit = 10) {
   }
 }
 
+// Until when each server has asked everyone here to wait (429 with Retry-After): its allowance is the whole internet
+// connection's (K iOS 9eb1c52b). A page waits for it, 90 s at most in all.
+const limitedUntil = new Map();
+const LONGEST_LIMIT_WAIT_MS = 90_000;
+function noteLimit(response, base) {
+  const seconds = Number(String(response?.headers?.get?.("Retry-After") ?? "").trim());
+  if (Number.isFinite(seconds) && seconds > 0) limitedUntil.set(base, Date.now() + Math.min(seconds, 600) * 1000);
+}
+
 /** An address's history, newest first: up to `limit` transactions (200, the most K reads). */
 export async function history(address, { limit = 200 } = {}) {
+  const base = restBase();
+  const giveUpAt = Date.now() + LONGEST_LIMIT_WAIT_MS;
   const url = `${restBase()}/addresses/${encodeURIComponent(address)}/full-transactions?limit=${limit}&offset=0&resolve_previous_outpoints=light`;
-  for (const delay of [0, 600, 2000, 5000]) {
+  for (let delay of [0, 600, 2000, 5000]) {
+    const left = (limitedUntil.get(base) || 0) - Date.now();
+    if (left > 0) {
+      // a little apart, so everything that waited doesn't ask in the same instant
+      delay = Math.max(delay, left + 200 + Math.random() * 1300);
+      if (Date.now() + delay > giveUpAt) break;
+    }
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     let response;
     try {
@@ -1510,6 +1588,7 @@ export async function history(address, { limit = 200 } = {}) {
       // `fetched`: how many the server returned, before that filter (a short page is the end)
       return { txs: txs.filter(transactionBelongsInHistory).map((tx) => describeTransaction(tx, address)), complete: true, fetched: txs.length };
     }
+    if (response.status === 429) noteLimit(response, base);
     if (response.status !== 429 && response.status < 500) break;
   }
   return { txs: [], complete: false };
@@ -1665,31 +1744,49 @@ export async function setUtxoLabel(address, outpointKey, label) {
   return labels;
 }
 
-/**
- * Which addresses have ever been touched on chain, in bulk: POST /addresses/active, 250 per
- * request, 4 at a time (iOS AddressActivityService). { address: boolean }, or null when the
- * REST server can't answer it (callers fall back to sweeping balances).
- */
-export async function addressesActive(addresses) {
+// Which addresses were ever used, in bulk: POST /addresses/active (iOS AddressActivityService). Mainnet's server counts
+// every address against an allowance the whole internet connection shares (3,000, filling back up at about 2 a second),
+// so 100 at a time, one request after another, and never twice about one it answered for (K iOS 9eb1c52b, 38e3570e).
+// Testnet's is only slow.
+const ACTIVITY_BATCH = IS_TESTNET ? 250 : 100;
+const ACTIVITY_AT_ONCE = IS_TESTNET ? 2 : 1;
+const ACTIVITY_TIMEOUT_MS = IS_TESTNET ? 45_000 : 20_000;
+
+/** The used ones of `addresses`, as address -> when it was last used (0 when the server doesn't say). Null when the
+ *  server couldn't answer for all of them: that never means "unused". */
+export async function addressesLastUsed(addresses, { timeoutMs = ACTIVITY_TIMEOUT_MS } = {}) {
   const batches = [];
-  for (let i = 0; i < addresses.length; i += 250) batches.push(addresses.slice(i, i + 250));
-  const out = {};
-  for (let i = 0; i < batches.length; i += 4) {
-    const results = await Promise.all(batches.slice(i, i + 4).map(async (batch) => {
-      const response = await fetch(`${restBase()}/addresses/active`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ addresses: batch }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    }).map((p) => p.catch(() => null)));
-    if (results.some((r) => !Array.isArray(r))) return null;
-    for (const list of results) for (const entry of list) out[entry.address] = Boolean(entry.active);
+  for (let i = 0; i < addresses.length; i += ACTIVITY_BATCH) batches.push(addresses.slice(i, i + ACTIVITY_BATCH));
+  const out = new Map();
+  for (let i = 0; i < batches.length; i += ACTIVITY_AT_ONCE) {
+    const results = await Promise.all(batches.slice(i, i + ACTIVITY_AT_ONCE).map((batch) => activityOf(batch, timeoutMs).catch(() => null)));
+    if (results.some((rows) => !Array.isArray(rows))) return null;
+    for (const rows of results) for (const row of rows) if (row?.active) out.set(String(row.address), Number(row.lastTxBlockTime) || 0);
   }
   return out;
 }
+async function activityOf(addresses, timeoutMs) {
+  const response = await fetch(`${restBase()}/addresses/active`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ addresses }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return response.ok ? response.json() : null;
+}
+
+/** `everUsed(addresses, accountId)` -> `{ used: Set, isFromMemory }`, or null when it couldn't be asked. What the server
+ *  said is kept with the account and goes with it (account-scope.js). */
+export const everUsedAddresses = createAddressActivityMemory({
+  ask: (addresses) => addressesLastUsed(addresses),
+  store: {
+    get: (accountId) => localStorage.getItem(netKey(activityKey(accountId))),
+    set: (accountId, text) => localStorage.setItem(netKey(activityKey(accountId)), text),
+  },
+  batchSize: () => ACTIVITY_BATCH * ACTIVITY_AT_ONCE,
+  oneAtATime: () => !IS_TESTNET,
+});
 
 const USED_KEY = netKey("kachat.usedAddresses");
 
@@ -1894,11 +1991,14 @@ export async function balancesFor(addresses) {
   if (!list.length) return {};
   const out = {};
   for (const address of list) out[address] = 0n;
+  const k = await kaspa();
   for (let i = 0; i < list.length; i += 50) {
     const chunk = list.slice(i, i + 50);
     const response = await withRpc(async (node) => checkedUtxoAnswer(await node.getUtxosByAddresses(chunk)));
+    // a coin a node lists without its address is matched by its script (K iOS 03fbc59c)
+    const addressOf = coinAddressFinder(k, chunk);
     for (const entry of response?.entries || []) {
-      const owner = String(entry?.address?.toString?.() ?? entry?.address ?? "");
+      const owner = addressOf(entry);
       if (owner in out) out[owner] += BigInt(entry?.amount ?? 0);
     }
   }
@@ -2086,7 +2186,13 @@ export async function freshSelfSendAddress() {
     // only while it still waits for its first payment: Hide All ends that (Kaspa on it wouldn't show), and one that
     // was paid after all, a "Not confirmed" that landed, is used
     const waiting = saved?.address && (await spendingState(account.id)).receiveWaiting.includes(saved.index);
-    if (waiting && (await addressUsedOrFunded(saved.address)) !== true) return { address: saved.address, accountId: account.id, reserved: false };
+    if (waiting) {
+      // checked again each time it's given (K iOS 38e3570e): a node saying it holds nothing is enough when the server
+      // can't answer, and with neither, no address
+      const state = await freshState(saved.address);
+      if (state === null) throw new Error("Couldn't check that this address is unused. Try again in a moment.");
+      if (state === false) return { address: saved.address, accountId: account.id, reserved: false };
+    }
     const { index, address, accountId } = await reserveFreshSpendingAddress();
     if (accountId !== account.id) throw new Error("Couldn't make a new address.");
     await setLocal(selfSendFreshKey(account.id), { index, address });
@@ -2826,16 +2932,18 @@ export async function scanAddresses(accountId) {
   }
 }
 
-/** Runs the restore sweep for `accountId` when one is still owed (the active account only). */
+/** Runs the restore sweep for `accountId` when one is still owed (the active account only). True once it ran. */
 export async function runPendingDiscovery(accountId) {
-  if (!accountId || pendingDiscoveryRunning || !(await getLocal(pendingDiscoveryKey(accountId)))) return;
+  if (!accountId || pendingDiscoveryRunning || !(await getLocal(pendingDiscoveryKey(accountId)))) return false;
   pendingDiscoveryRunning = true;
   try {
-    if ((await activeAccountSecrets()).id !== accountId) return;
+    if ((await activeAccountSecrets()).id !== accountId) return false;
     await discoverSpendingAddresses();
     await removeLocal(pendingDiscoveryKey(accountId));
+    return true;
   } catch (error) {
     logWarn("[KaPay] restore discovery (tried again next time):", error);
+    return false;
   } finally {
     pendingDiscoveryRunning = false;
   }
@@ -2868,12 +2976,19 @@ export async function discoverSpendingAddresses(onProgress = () => {}, { reveal 
 
   onProgress({ checkingIndex: 0, foundCount: 0 });
   Object.assign(addresses, await spendingAddressRange(0, DEEP_FLOOR, account));
-  const floorList = Array.from({ length: DEEP_FLOOR }, (_, i) => addresses[i]);
-  const active = await addressesActive(floorList);
-  if (active) {
-    const touched = Array.from({ length: DEEP_FLOOR }, (_, i) => i).filter((i) => active[addresses[i]]);
+  // Which of `indexes` were ever used, and what they hold: null when the server couldn't say. Some "never used" may be
+  // from an earlier look, and what landed there since is for a node to say (K iOS 9eb1c52b).
+  const touchedAt = async (indexes, at) => {
+    const answer = await everUsedAddresses(indexes.map((i) => at[i]), account.id);
+    if (!answer) return null;
+    const asked = answer.isFromMemory ? indexes : indexes.filter((i) => answer.used.has(at[i]));
+    const balances = await balancesFor(asked.map((i) => at[i]));
+    return { touched: indexes.filter((i) => answer.used.has(at[i]) || (balances[at[i]] ?? 0n) > 0n), balances };
+  };
+  const floor = await touchedAt(Array.from({ length: DEEP_FLOOR }, (_, i) => i), addresses);
+  if (floor) {
+    const { touched, balances } = floor;
     onProgress({ checkingIndex: DEEP_FLOOR - 1, foundCount: 0 });
-    const balances = await balancesFor(touched.map((i) => addresses[i]));
     const nameChecks = [];
     for (const index of touched) {
       if ((balances[addresses[index]] ?? 0n) > 0n) found.add(index);
@@ -2890,13 +3005,11 @@ export async function discoverSpendingAddresses(onProgress = () => {}, { reveal 
       const window = await spendingAddressRange(start, WINDOW, account);
       Object.assign(addresses, window);
       const list = Array.from({ length: WINDOW }, (_, i) => start + i).filter((i) => window[i]);
-      const windowActive = await addressesActive(list.map((i) => window[i]));
-      if (!windowActive) break;
-      const windowTouched = list.filter((i) => windowActive[window[i]]);
+      const answer = await touchedAt(list, window);
+      if (!answer) break;
       onProgress({ checkingIndex: start + WINDOW - 1, foundCount: found.size });
-      if (!windowTouched.length) break;
-      const balances = await balancesFor(windowTouched.map((i) => window[i]));
-      for (const index of windowTouched) if ((balances[window[index]] ?? 0n) > 0n) found.add(index);
+      if (!answer.touched.length) break;
+      for (const index of answer.touched) if ((answer.balances[window[index]] ?? 0n) > 0n) found.add(index);
     }
   } else {
     for (let start = 0; start < MAX_INDEX;) {
@@ -2930,15 +3043,13 @@ export async function discoverSpendingAddresses(onProgress = () => {}, { reveal 
     Object.assign(quantumAddresses, window);
     const list = Object.keys(window).map(Number).sort((a, b) => a - b);
     if (!list.length) break;
-    const active = await addressesActive(list.map((i) => window[i]));
-    const touched = active ? list.filter((i) => active[window[i]]) : list;
-    if (active && touched.length) quantumUsedHighest = Math.max(quantumUsedHighest, chainLocalIndex(touched[touched.length - 1]));
-    if (touched.length) {
-      const balances = await balancesFor(touched.map((i) => window[i]));
-      for (const index of touched) if ((balances[window[index]] ?? 0n) > 0n) quantumFound.add(index);
-    }
+    const answer = await touchedAt(list, window);
+    const touched = answer ? answer.touched : list;
+    if (answer && touched.length) quantumUsedHighest = Math.max(quantumUsedHighest, chainLocalIndex(touched[touched.length - 1]));
+    const balances = answer ? answer.balances : await balancesFor(list.map((i) => window[i]));
+    for (const index of touched) if ((balances[window[index]] ?? 0n) > 0n) quantumFound.add(index);
     onProgress({ checkingIndex: QUANTUM_INDEX_BASE + start + QUANTUM_SCAN_FLOOR - 1, foundCount: found.size + quantumFound.size });
-    if (!active || !touched.length) break;
+    if (!answer || !touched.length) break;
   }
 
   const highest = Math.max(state.maxIndex, ...found);
@@ -3093,45 +3204,34 @@ export async function finishDomainTransfer(record) {
 
 /**
  * Import's search, before there's an account (KaPay iOS 018e634 WalletManager.findImportAccounts):
- * every wallet type's addresses (import-search.js IMPORT_WALLET_TYPES) in one balance read, plus a
- * history probe of each type's #0. -> { accounts, changeSompi }: `accounts` the addresses with
- * funds or history, likeliest first (rankImportCandidates), empty when nothing has any activity;
- * `changeSompi` what the standard wallet's change addresses hold - other wallets send change there,
- * and no import opens one, so the screen says so (KaPay iOS 5848fb0). null when the words are
- * invalid or the balances couldn't be read.
+ * every wallet type's addresses (import-search.js IMPORT_WALLET_TYPES) in one balance read, a history
+ * probe of each type's #0, and every address's last use in one question, 5 s at most (K iOS 03fbc59c).
+ * -> { accounts }: the addresses with funds or history, likeliest first (rankImportCandidates, then an
+ * account already here, or the one K writes notes to itself from), empty when nothing has any activity.
+ * null when the words are invalid or the balances couldn't be read. `knownAddresses`: this browser's accounts.
  */
-export async function findImportAccounts(phrase, passphrase = "") {
+export async function findImportAccounts(phrase, passphrase = "", { knownAddresses = [] } = {}) {
   try {
     const candidates = await importCandidates(phrase, passphrase, (type) => type.depth);
     if (!candidates.length) return null;
-    const change = await standardChangeAddresses(phrase, passphrase, 20);
-    const [balances, withHistory] = await Promise.all([
-      balancesFor([...candidates.map((c) => c.address), ...change]).catch(() => null),
+    const addresses = candidates.map((c) => c.address);
+    const [balances, usedAtZero, lastUsed] = await Promise.all([
+      balancesFor(addresses).catch(() => null),
       addressesWithHistory(candidates.filter((c) => c.index === 0).map((c) => c.address)),
+      Promise.race([addressesLastUsed(addresses, { timeoutMs: 5000 }).catch(() => null), new Promise((resolve) => { setTimeout(resolve, 5000, null); })]),
     ]);
     if (!balances) return null;
-    const changeSompi = change.reduce((sum, address) => sum + BigInt(balances[address] ?? 0n), 0n);
-    return { accounts: rankImportCandidates(candidates, balances, withHistory), changeSompi };
+    const known = new Set(knownAddresses.filter(Boolean).map((address) => String(address).toLowerCase()));
+    const found = rankImportCandidates(candidates, balances, importAddressesWithHistory(candidates, usedAtZero, lastUsed));
+    const indexerUrl = IS_TESTNET ? null : getEndpoint("kasiaIndexer");
+    return {
+      accounts: await likeliestImportFirst(found, {
+        isKnown: (address) => known.has(String(address).toLowerCase()),
+        hasNotes: (address) => hasSavedHandshakeNote(address, { indexerUrl }),
+      }),
+    };
   } catch {
     return null;
-  }
-}
-
-/** The standard wallet's change addresses, m/44'/111111'/0'/1/0 to count - 1 (KaPay iOS 5848fb0
- *  standardChangeAddresses), from the same seed every derivation here uses (NFKD words and
- *  passphrase). Empty when they can't be derived. */
-async function standardChangeAddresses(phrase, passphrase, count) {
-  try {
-    const k = await kaspa();
-    const clean = String(phrase || "").trim().toLowerCase().replace(/\s+/g, " ").normalize("NFKD");
-    const master = new k.XPrv(new k.Mnemonic(clean).toSeed(seedPassphrase(passphrase)));
-    const out = [];
-    for (let i = 0; i < count; i += 1) {
-      try { out.push(importPrivateKey(k, master.derivePath(`m/44'/111111'/0'/1/${i}`).toPrivateKey().toString()).address); } catch { /* one bad index sinks nothing */ }
-    }
-    return out;
-  } catch {
-    return [];
   }
 }
 

@@ -422,6 +422,10 @@ export const RECEIVE_NOTES = {
   chattingUse: { kind: "info", text: "Use for chatting and acquiring usernames." },
 };
 
+/** Every Chatting Address QR page's What is this? (K iOS f4e704f4 ChattingAddressQRView, owner 2026-12-25): what the address
+ *  is and how much Kaspa it needs. Its button: [data-what-chatting]; chatting-explainer.js answers it. */
+export const WHAT_IS_THIS_HTML = '<button type="button" class="rcv-what" data-what-chatting><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.6c-.8.4-1.1.9-1.1 1.7M12 16.6v.1"/></svg><span>What is this?</span></button>';
+
 export const receiveNoteHtml = (note, cls) => `<div class="${cls} rcv-note-${note.kind}"><span class="rcv-note-icon">${NOTE_ICONS[note.kind] || NOTE_ICONS.info}</span><span>${esc(note.text)}</span></div>`;
 
 /** "1,234.5 KAS": an amount grouped, its trailing zeros dropped (iOS groupedAmount). */
@@ -459,6 +463,7 @@ export async function showQr({ heading = "Receive Kaspa", title = "", label = ""
         ${privacy ? receiveNoteHtml(privacy, "rcv-privacy") : ""}
       </div>
       <p class="rcv-hint">Tap anywhere to copy</p>
+      ${privacy === RECEIVE_NOTES.chatting ? WHAT_IS_THIS_HTML : ""}
       ${allNotes.length ? `<div class="rcv-notes">${allNotes.map((n) => receiveNoteHtml(n, "rcv-note")).join("")}</div>` : ""}
     </section>`, "qr");
   $("#back").onclick = onBack;

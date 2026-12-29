@@ -13,14 +13,14 @@ function check(name, fn) { fn(); passed += 1; console.log(`ok - ${name}`); }
 
 const row = (family, index) => ({ family, index, address: `kaspa:${family}-${index}` });
 const candidates = [
-  ...Array.from({ length: 50 }, (_, i) => row("kaspaStandard", i)),
+  ...Array.from({ length: 100 }, (_, i) => row("kaspaStandard", i)),
   ...Array.from({ length: 20 }, (_, i) => row("kaspaLegacy972", i)),
   row("chainge", 0),
   ...Array.from({ length: 20 }, (_, i) => row("oneKey", i)),
 ];
 
 check("every wallet type iOS checks, in its order and at its depths (Chainge since KaChat-Desktop Build 277)", () => {
-  assert.deepEqual(IMPORT_WALLET_TYPES.map((t) => [t.family, t.depth]), [["kaspaStandard", 50], ["kaspaLegacy972", 20], ["chainge", 1], ["oneKey", 20]]);
+  assert.deepEqual(IMPORT_WALLET_TYPES.map((t) => [t.family, t.depth]), [["kaspaStandard", 100], ["kaspaLegacy972", 20], ["chainge", 1], ["oneKey", 20]]);
   assert.deepEqual(IMPORT_WALLET_TYPES.map((t) => walletTypeName(t.family)), ["Standard Kaspa Wallet", "KDX / Kaspanet Web", "Chainge", "OneKey"]);
 });
 check("Change Chatting Address stops at #0 on a single-address wallet type", () => {

@@ -724,9 +724,6 @@ body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], bod
 .nav-menu { position: static; }
 .sent-tx { display: inline-flex; gap: 6px; align-items: center; color: var(--kaspa); }
 .dark-spinner { border-color: rgba(0,0,0,.2); border-top-color: #000; }
-/* iOS ChattingAddressQRView: a white page whatever the theme. */
-#app[data-screen="qr"] { background: #fff; color: #000; }
-
 /* Every receive screen (KaPay iOS e188209 AddressReceiveView). */
 .rcv { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 8px 20px 24px; cursor: copy; text-align: center; }
 .rcv > * { flex-shrink: 0; }
@@ -770,7 +767,6 @@ body.tab #app[data-screen="visibility"], body.tab #app[data-screen="coins"], bod
 .ios-tx .tx-meta .tiny { font-size: 10.5px; }
 .ios-tx-right .tiny { font-size: 10px; }
 .segmented.three button { white-space: nowrap; font-size: 11.5px; }
-html:has(#app[data-screen="qr"]), body:has(#app[data-screen="qr"]) { background: #fff; }
 .ios-tx .tx-meta .tiny:last-child:not(.mono) { white-space: normal; }
 
 /* --- The dock: iOS UITabBar (default background: translucent bar material, hairline on top) --- */
@@ -1173,6 +1169,8 @@ button.kl-tile:not(:disabled), .kl-tile-split { cursor: pointer; }
 }
 .fab-pill svg { width: 20px; height: 20px; flex: none; }
 .fab-pill:disabled { opacity: .45; }
+/* a message sits over the button, never behind it */
+body:has(.fab-pill) #toast { bottom: calc(var(--dock-h, 0px) + 72px); z-index: 21; }
 .fab-room { height: 72px; flex: none; }
 /* Contacts and the Settings tab's pages fill the popup and scroll inside, so the dock and the +
    stay put. */
@@ -1463,3 +1461,21 @@ body.tab #app:has(> .screen > .spacer) { height: calc(100vh - 48px - var(--dock-
 .guide-bar button { flex: 1 1 0; }
 .guide-bar .ghost { background: var(--raised) !important; color: var(--text) !important; }
 .guide-bar button:disabled { opacity: .35; }
+/* "What is this?" on a Chatting Address QR page (chatting-explainer.js) */
+.rcv-what { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 13px; border-radius: 999px; background: rgba(112,199,186,.16); color: var(--kaspa-ink); font-size: 13px; font-weight: 650; }
+.rcv-what svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Kaspa another wallet left on these words' other addresses (other-wallet-screen.js, K iOS 79dc29e8): the card under Manage
+   Addresses' Total Balance, the lines under what an import opens, and the move's Review. */
+.other-wallet-card { display: grid; gap: 12px; padding: 16px 18px; border-radius: 22px; background: linear-gradient(to bottom right, rgba(112,199,186,.32), rgba(112,199,186,.08)); border: .8px solid rgba(112,199,186,.35); }
+.other-wallet-card h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.other-wallet-card p { margin: 0; font-size: 14px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.other-wallet-card .other-wallet-move { width: 100%; }
+.other-wallet-import { display: grid; gap: 8px; margin-top: 8px; }
+.other-wallet-import[hidden] { display: none; }
+.other-wallet-line { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12px; line-height: 1.35; color: var(--text); text-align: left; }
+.other-wallet-line svg { flex: 0 0 auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.other-wallet-line.accent svg { color: var(--kaspa-ink); }
+.other-wallet-line.warn svg { color: var(--orange); }
+.other-wallet-loading { padding: 60px 0; }
+.ss-review-row + .ss-review-row.other-wallet-leaves { margin-top: -6px; padding-top: 0; border-top: 0; }

@@ -14,7 +14,7 @@
 // counts, so whatever names the payment by its id moves to it.
 
 import {
-  slowSendItem, slowSendShownId, slowSendFee, slowSendOutputsAtFee, slowSendAmountIsFixed, slowSendReplaces, slowSendQuote, slowSendFailure,
+  slowSendItem, slowSendShownId, slowSendSompi, slowSendFee, slowSendOutputsAtFee, slowSendAmountIsFixed, slowSendReplaces, slowSendQuote, slowSendFailure,
   SLOW_SENDS_KEPT,
 } from "../shared/engine/slow-sends.js";
 
@@ -29,6 +29,9 @@ const lower = (value) => String(value || "").trim().toLowerCase();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const slowSendsKey = (owner) => `${SLOW_SENDS_KEY}${lower(owner)}`;
 const coinKeys = (item) => (item?.coins || []).map((coin) => `${lower(coin.txId)}:${coin.index}`);
+
+/** What one of its tries pays: less when that try's fee came out of it. */
+const trySompi = (item, txid) => { const at = (item.txIds || []).indexOf(lower(txid)); return at >= 0 && item.amounts?.[at] != null ? BigInt(item.amounts[at]) : slowSendSompi(item); };
 
 export function createSlowSends({ engine, storage = globalThis.localStorage, now = () => Date.now(), hooks = {}, wait = sleep, locks = globalThis.navigator?.locks } = {}) {
   let account = null;
@@ -106,6 +109,12 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     return item;
   }
   function pending(txid) { load(); return find(txid); }
+  // The try that landed and what it paid, by the payment's id, while this page is open: Sent says that one's (K iOS 38e3570e)
+  const landedNow = new Map();
+  /** `{ txid, sompi }` of the payment with this first id, once it landed; null before. */
+  function landedTry(id) { return landedNow.get(lower(id)) || null; }
+  /** What the try with this id paid, once it landed; null when that isn't known. */
+  function landedSompi(txid) { return [...landedNow.values()].find((one) => one.txid === lower(txid))?.sompi ?? null; }
   function list() { load(); return read(); }
 
   async function look(item) {
@@ -120,9 +129,11 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     const shown = onScreen.delete(id);
     if (!item) return;
     write(all.filter((entry) => entry.id !== id), owner);
+    const paid = landed ? trySompi(item, landed) : null;
+    if (landed) landedNow.set(lower(id), { txid: lower(landed), sompi: paid });
     if (landed && slowSendShownId(item) !== landed) call("follow", item, slowSendShownId(item), landed);
     call("settled", item, landed);
-    if (item.isTold && !shown) call("through", item);
+    if (item.isTold && !shown) call("through", item, paid);
   }
 
   /** Until it's in a block, `ms` at most: "waiting" only when a node still holds it at the end. Landed: `{ landed }`. */
@@ -307,5 +318,5 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     return txid;
   }
 
-  return { watch, noteSubmitted, pending, list, landing, stillWaiting, hold, leave, run, reset, quote, raise, look, lookAll };
+  return { watch, noteSubmitted, pending, list, landing, stillWaiting, hold, leave, run, reset, quote, raise, look, lookAll, landedTry, landedSompi };
 }

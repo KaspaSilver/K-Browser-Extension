@@ -185,7 +185,7 @@ body.tab .ss-key { height: 54px; }
 .sk-swipe-to[hidden], .sk-swipe-amount[hidden], .sk-swipe-detail[hidden], .sk-swipe-failure[hidden], .sk-swipe-tx[hidden], .sk-swipe-outcome[hidden], .sk-swipe-final[hidden] { display: none; }
 .sk-sent-to-word { flex: 0 0 auto; }
 .sk-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sk-mid-tail { flex: 0 0 auto; white-space: nowrap; }
+.sk-mid-tail { flex: 0 0 auto; white-space: pre; }
 .sk-swipe-detail { margin: 6px 0 0; padding: 0 22px; font-size: 12px; color: var(--muted); }
 .sk-swipe-failure {
   margin: 20px 18px 0; display: flex; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 14px;

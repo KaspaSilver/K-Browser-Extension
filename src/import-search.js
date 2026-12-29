@@ -10,7 +10,7 @@ import { rankImportAccounts, importChoiceKey, visibleImportRows as sharedVisible
 import { WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth } from "../shared/engine/wallet.js";
 
 /** The wallet types import checks, in iOS's order (ties go to the earlier one), with how many of
- *  each type's addresses it looks at: Standard 50, KDX / Kaspanet Web 20, Chainge 1, OneKey 20. */
+ *  each type's addresses it looks at: Standard 100, KDX / Kaspanet Web 20, Chainge 1, OneKey 20. */
 export const IMPORT_WALLET_TYPES = WALLET_SOURCE_FAMILIES.map((family) => ({
   family, name: sourceFamilyDisplayName(family), depth: sourceFamilyImportSearchDepth(family),
 }));

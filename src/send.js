@@ -21,6 +21,7 @@ import { bindActionPanel } from "./action-panel.js";
 import { noteFreshAddress } from "./bell.js";
 import { landOrWait, showStillWaiting } from "./slow-send-watch.js";
 import { showRaiseFee } from "./raise-fee.js";
+import { createFeeSection } from "./network-busy.js";
 import * as wallet from "./wallet.js";
 import * as vault from "./vault.js";
 import { app, esc, render, $, toast, settings, ICONS, formatKas8, unitText } from "./ui.js";
@@ -1001,6 +1002,7 @@ export function showSend(opts) {
         showsCoinControl: !isQuantumSource() && !isMulti(),
         coinSummary: coinSummary(state.selected),
         editPill: true,
+        short: feeSection.isShort({ tier: state.tier, custom: state.customFeeKas != null }),
       })}
       ${reviewNoteHtml()}`;
   };
@@ -1022,6 +1024,8 @@ export function showSend(opts) {
     }
     return "";
   };
+  // one line on a quiet network (K iOS f4e704f4)
+  const feeSection = createFeeSection({ onOpen: () => paintReview(), isShown: () => Boolean(handle?.swipe && handle.el?.isConnected) });
   const drawReview = (direction) => {
     // the recipient changed after the amount was typed: its own output script is priced again,
     // rather than the swipe being refused once for a fee the Review could have shown
@@ -1056,6 +1060,7 @@ export function showSend(opts) {
   const bindReview = () => {
     const body = handle.el;
     fillReviewParties(body);
+    feeSection.bind(body);
     for (const button of body.querySelectorAll("[data-tier]")) {
       button.onclick = async () => {
         state.tier = button.dataset.tier;

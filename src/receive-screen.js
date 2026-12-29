@@ -13,7 +13,7 @@
 // second or was copied. Another window that took it meanwhile: another one is shown in its place.
 
 import * as wallet from "./wallet.js";
-import { esc, render, $, app, ICONS, copyText, groupedKas, toast, RECEIVE_NOTES, receiveNoteHtml } from "./ui.js";
+import { esc, render, $, app, ICONS, copyText, groupedKas, toast, RECEIVE_NOTES, receiveNoteHtml, WHAT_IS_THIS_HTML } from "./ui.js";
 import { stepQuestionHtml } from "./send-steps.js";
 import { startChoicesHtml } from "./buy-kaspa.js";
 import { drawKaspaQr } from "../shared/engine/qr.js";
@@ -72,6 +72,7 @@ export function showReceive({ accountId, main, onClose }) {
         ${receiveNoteHtml(page.privacy, "rcv-privacy")}
       </div>
       <p class="rcv-hint">Tap anywhere to copy</p>
+      ${page.privacy === RECEIVE_NOTES.chatting ? WHAT_IS_THIS_HTML : ""}
       <div class="rcv-notes">${page.notes.map((n) => receiveNoteHtml(n, "rcv-note")).join("")}</div>
     </section>` : `<section class="rcv rcv-waiting">
       ${state.failed

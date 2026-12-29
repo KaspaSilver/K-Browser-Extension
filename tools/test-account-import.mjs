@@ -11,7 +11,7 @@ import { createAccountBackupStatus, addCalendarMonths, HYGIENE_MONTHS } from "..
 
 // Every wallet type, in iOS's order (WalletSourceFamily.allCases), and how deep each is searched.
 assert.deepEqual(WALLET_SOURCE_FAMILIES, ["kaspaStandard", "kaspaLegacy972", "chainge", "oneKey"]);
-assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilyImportSearchDepth), [50, 20, 1, 20]);
+assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilyImportSearchDepth), [100, 20, 1, 20]);
 assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilyDisplayName), ["Standard Kaspa Wallet", "KDX / Kaspanet Web", "Chainge", "OneKey"]);
 assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilySupportsIndexScan), [true, true, false, true]);
 

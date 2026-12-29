@@ -102,8 +102,8 @@ check("Manage kUSDT: the same card, no quantum tag, no Rename on the Chatting Ad
   // in the panel beside the ⋮ (K iOS 4b37172c)
   assert.match(menu, /openActionPanel\(anchor, \{ label: labelOf\(h\), align: "end", below: "auto", items: \(\) => items \}\);/);
   assert.doesNotMatch(menu, /Rename Address|Copy Address|Show QR Code/);
-  assert.match(kusdt, /id="kusdt-visibility"/);
-  assert.match(kusdt, /\$\("#kusdt-new"\)\.onclick = generate;/, "the + adds a fresh regular address");
+  assert.match(kusdt, /id="kusdt-actions"/, "Address Actions, as Manage Addresses (K iOS 0cfb9cd4)");
+  assert.match(kusdt, /title: "Regular Address",[^\n]*action: generate \}/, "adds a fresh regular address");
 });
 
 check("Use Their Username fills in the bare name", () => {

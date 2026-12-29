@@ -142,9 +142,9 @@ await check("the Wallet fits one screen; Settings ends with the version; testnet
   assert.match(read("src/request-payment.js"), /name: state\.destination === "fresh" \? "Fresh Address"/);
 });
 
-await check("version 5.6, as K iOS", () => {
-  assert.equal(JSON.parse(read("public/manifest.json")).version, "5.6");
-  assert.equal(JSON.parse(read("package.json")).version, "5.6");
+await check("version 5.6.1, as K iOS", () => {
+  assert.equal(JSON.parse(read("public/manifest.json")).version, "5.6.1");
+  assert.equal(JSON.parse(read("package.json")).version, "5.6.1");
 });
 
 console.log(`\n${passed} passed`);

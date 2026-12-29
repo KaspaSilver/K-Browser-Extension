@@ -37,6 +37,12 @@ export function followsSwitch(shownId, activeId) {
   return Boolean(shownId) && Boolean(activeId) && shownId !== activeId;
 }
 
+// localStorage, each per network (net.js netKey)
+/** What the Kaspa REST API said about an account's addresses (wallet.js everUsedAddresses). */
+export const activityKey = (accountId) => `kachat-addresses-asked-v1-${accountId}`;
+/** Kaspa another wallet left on the account's words (other-wallet-screen.js). */
+export const otherWalletKey = (accountId) => `kachat-other-wallet-found-v1-${accountId}`;
+
 // --- what an account keeps outside the vault ----------------------------------------------------
 
 const lower = (address) => String(address || "").trim().toLowerCase();
@@ -72,6 +78,7 @@ export function accountDataKeys({ accountId, chatting = null, addresses = [], va
   if (accountId) {
     const id = String(accountId).toLowerCase();
     page.push(`kachat_tip_never_username_${id}`, `kachat_tip_shown_username_${id}`);
+    for (const key of [activityKey(accountId), otherWalletKey(accountId)]) page.push(key, `${key}.testnet`);
   }
   for (const each of chatting ? both(chatting) : []) {
     const key = lower(each);

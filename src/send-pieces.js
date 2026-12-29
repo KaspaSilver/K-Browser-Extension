@@ -176,8 +176,15 @@ export const FEE_TIERS = [
  *   { tier, custom, editing, customText, estimating, feeText, showsCoinControl, coinSummary, editPill }
  * `editPill` (a send's review, iOS onEditFee): the fee shows with an Edit capsule (#fee-edit)
  * that opens the fee editor (send-steps.js showFeeEditor) instead of being typed here.
+ * `short` (network-busy.js createFeeSection): one line, the fee and Advanced (#fee-advanced), which opens the rest.
  */
-export function feeControlsHtml({ tier = "normal", custom = false, editing = false, customText = "", estimating = false, feeText = null, showsCoinControl = true, coinSummary = "Automatic", editPill = false }) {
+export function feeControlsHtml({ tier = "normal", custom = false, editing = false, customText = "", estimating = false, feeText = null, showsCoinControl = true, coinSummary = "Automatic", editPill = false, short = false }) {
+  if (short) {
+    return `${showsCoinControl ? utxoSelectionCardHtml(coinSummary) : ""}
+    <div class="sk-card sk-fee-short">
+      <div class="sk-fee-row"><span>Network Fee</span><span class="sk-fee-value">${estimating ? '<span class="spinner small-spin"></span>' : `<span class="${feeText ? "" : "muted"}">${esc(feeText || "—")}</span>`}<button type="button" class="sk-fee-edit-pill" id="fee-advanced">Advanced</button></span></div>
+    </div>`;
+  }
   let fee;
   if (editPill) {
     fee = `<span class="sk-fee-value">${estimating ? '<span class="spinner small-spin"></span>' : `<span class="${feeText ? "" : "muted"}">${esc(feeText || "—")}</span>`}<button type="button" class="sk-fee-edit-pill" id="fee-edit" ${feeText ? "" : "disabled"}>${ICONS.pencilSmall}<span>Edit</span></button></span>`;

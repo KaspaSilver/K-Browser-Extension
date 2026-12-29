@@ -26,6 +26,7 @@ import { heldCoinsError } from "./send-coins.js";
 import { kachatNames, kachatProfiles, kachatRegistry, kachatLaunched, prepareSigner, prepareOfferSigners, kachatLabelOf, kachatBoundAddress } from "./kachat-names.js";
 import { SYMBOLS, openPanel } from "./kachat-ui.js";
 import { openActionPanel } from "./action-panel.js";
+import { createFeeSection } from "./network-busy.js";
 import { Operation, Stage, isOpen, needsDriving, KachatNamesActions, FeeTier, FeeChoice, TxStage } from "../shared/engine/kachat-names/actions.js";
 import { FEE_TIERS, feeControlsHtml, recipientCardHtml, recipientStatusHtml, recipientLookup, bindAddressBookButton } from "./send-pieces.js";
 import {
@@ -1559,6 +1560,7 @@ function openTxSheet({
       ${feeControlsHtml({
         tier: state.fee.tier, custom: state.fee.custom != null, estimating: state.building,
         feeText: p ? amount(p.networkFee) : null, showsCoinControl: false, editPill: true,
+        short: feeSection.isShort({ tier: state.fee.tier, custom: state.fee.custom != null }),
       })}
       ${pills}
       ${warning ? `<div class="kl-warning-card" role="note">${SYMBOLS.warning}<span>${esc(warning)}</span></div>` : ""}
@@ -1573,6 +1575,8 @@ function openTxSheet({
     : `Balance change: ${signed(change)}`);
 
   const canSwipe = () => Boolean(state.plan) && !state.building && !state.txId && !state.sending;
+  // one line on a quiet network (K iOS f4e704f4)
+  const feeSection = createFeeSection({ onOpen: () => paint(), isShown: () => Boolean(here() && handle?.swipe) });
 
   /** Redraws what changed on the step showing (a plan, a fee, a balance arriving). */
   const paint = () => {
@@ -1688,6 +1692,7 @@ function openTxSheet({
   const bindReview = () => {
     const body = handle?.el;
     if (!body) return;
+    feeSection.bind(body);
     for (const b of body.querySelectorAll("[data-tier]")) b.onclick = () => chooseTier(b.dataset.tier);
     const edit = body.querySelector("#fee-edit");
     // the fee's Edit (iOS openFeeEditor): the plan's fee on the keypad
@@ -1926,6 +1931,7 @@ function openClaimSheet(target) {
     } else {
       cost = reviewCardHtml([reviewRowHtml("Total", state.notOpen ? '<span class="muted">-</span>' : '<span class="spinner small-spin"></span>')]);
     }
+    const short = feeSection.isShort({ tier: state.feeTier });
     const feeText = q && state.quoteTier === state.feeTier ? esc(amount(q.networkFee))
       : state.quoteError || state.notOpen ? '<span class="muted">—</span>' : '<span class="spinner small-spin"></span>';
     return `
@@ -1939,10 +1945,10 @@ function openClaimSheet(target) {
       ${q ? `<div class="kl-locked-note accent">${SYMBOLS.lock}<span class="small">${esc(`${amount(q.bond + q.gapDeposit)} stays locked with your name while you hold it (bond + registry deposit). You get it back when you release the name.`)}</span></div>` : ""}
       ${state.busy ? busyNoticeHtml() : ""}
       <div class="sk-card">
-        <div class="sk-fee-row"><span>Network Fee</span><span class="sk-fee-value">${feeText}</span></div>
-        <div class="segmented wide" role="radiogroup" aria-label="Fee">
+        <div class="sk-fee-row"><span>Network Fee</span><span class="sk-fee-value">${feeText}${short ? '<button type="button" class="sk-fee-edit-pill" id="fee-advanced">Advanced</button>' : ""}</span></div>
+        ${short ? "" : `<div class="segmented wide" role="radiogroup" aria-label="Fee">
           ${FEE_TIERS.map((t) => `<button type="button" role="radio" data-tier="${t.id}" aria-checked="${state.feeTier === t.id}">${t.label}</button>`).join("")}
-        </div>
+        </div>`}
         <div class="muted tiny">Claiming sends two transactions: the commit now, the registration about a minute later. Both pay this fee rate.</div>
       </div>
       ${q ? `<div class="sk-pills"><span class="sk-pill">Available: ${esc(amount(q.spendable))}</span></div>` : ""}
@@ -1951,11 +1957,14 @@ function openClaimSheet(target) {
       ${state.startError ? `<p class="error-text small kl-review-note">${esc(state.startError)}</p>` : ""}`;
   };
 
+  // one line on a quiet network (K iOS f4e704f4)
+  const feeSection = createFeeSection({ onOpen: () => paint(), isShown: () => Boolean(here() && handle?.swipe) });
   const canSwipe = () => Boolean(state.quote?.affordable) && state.quoteTier === state.feeTier && !state.starting && !state.progressId;
 
   const paint = () => {
     if (!here() || !handle.swipe) return;
     handle.swipe.setBody(reviewHtml());
+    feeSection.bind(handle.el);
     for (const b of handle.el.querySelectorAll("[data-tier]")) {
       b.onclick = () => {
         if (state.starting || state.progressId) return;

@@ -27,7 +27,7 @@ export function slowSendName(address) {
   if (saved && String(saved.name || "").trim()) return entryName(saved);
   return clean.length > 24 ? `${clean.slice(0, 12)}...${clean.slice(-6)}` : clean;
 }
-export const slowSendSummary = (item) => `${trimmedKas(slowSendSompi(item))} ${KAS_UNIT} to ${slowSendName(item.recipient)}`;
+export const slowSendSummary = (item, sompi = slowSendSompi(item)) => `${trimmedKas(sompi)} ${KAS_UNIT} to ${slowSendName(item.recipient)}`;
 
 export const slowSends = createSlowSends({
   engine: {
@@ -58,7 +58,7 @@ export const slowSends = createSlowSends({
       return list;
     }),
     settled: (item) => bell.dropFor(item.owner, rowId(item)),
-    through: (item) => toast(`Your Payment Went Through: ${slowSendSummary(item)}`),
+    through: (item, sompi) => toast(`Your Payment Went Through: ${slowSendSummary(item, sompi)}`),
     dropped: (item) => {
       bell.recordFor(item.owner, {
         id: `slow-send-dropped-${item.id}`, source: "wallet", title: "Your Payment Didn't Go Through",
@@ -107,6 +107,6 @@ export function showStillWaiting(swipe, { item, txid, sent, onRaise, onLeave }) 
     const quote = now ? await slowSends.quote(now) : null;
     if (open()) show(quote?.seconds ?? null, Boolean(quote));
     const later = await slowSends.stillWaiting(txid, open);
-    if (later?.landed && open()) swipe.setSent({ ...sent, txid: later.landed, explorerUrl: wallet.explorerTxUrl(later.landed) });
+    if (later?.landed && open()) swipe.setSent({ ...sent, txid: later.landed, amountSompi: slowSends.landedSompi(later.landed) ?? sent.amountSompi, explorerUrl: wallet.explorerTxUrl(later.landed) });
   })();
 }

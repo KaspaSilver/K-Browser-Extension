@@ -783,6 +783,8 @@ export function openManageKusdt({ onBack }) {
   const back = () => openManageKusdt({ onBack });
   let used = new Set();
   let discovering = null; // { checking, found }
+  let generating = false;
+  let hidingEmpty = false;
   let actions = null;
   let summary = "";
 
@@ -842,7 +844,7 @@ export function openManageKusdt({ onBack }) {
     const rows = w.listed();
     const hidden = w.hiddenCount();
     const held = w.heldHoldings();
-    const busy = Boolean(discovering) || generating;
+    const busy = Boolean(discovering) || generating || hidingEmpty;
     // repainted in place (a hide, a lookup landing): the list stays where it was scrolled
     const scroll = app.dataset.screen === "kusdt-manage" ? app.querySelector(".manage-scroll")?.scrollTop || 0 : 0;
     render(`
@@ -851,7 +853,6 @@ export function openManageKusdt({ onBack }) {
         <div class="nav-title">Manage ${esc(SYMBOL)}</div>
         <div class="nav-right bar-circles">
           <button class="bar-circle" id="kusdt-refresh" aria-label="Discover ${esc(SYMBOL)} Addresses" title="Discover ${esc(SYMBOL)} Addresses" ${discovering || w.refreshing ? "disabled" : ""}>${discovering || w.refreshing ? '<span class="spinner small-spin"></span>' : KUSDT_ICONS.refresh}</button>
-          <button class="bar-circle" id="kusdt-visibility" aria-label="${esc(SYMBOL)} Address Visibility" title="${esc(SYMBOL)} Address Visibility" ${discovering ? "disabled" : ""}>${KUSDT_ICONS.checklist}</button>
         </div>
       </header>
       <div class="manage-scroll">
@@ -873,20 +874,27 @@ export function openManageKusdt({ onBack }) {
         ${hidden > 0 ? `<button type="button" class="link-button kusdt-hidden-note" id="kusdt-hidden">${esc(`${hidden} hidden: they still count in the total.`)}</button>` : ""}
         <div class="fab-room"></div>
       </div>
-      <button class="fab" id="kusdt-new" aria-label="New Address" title="New Address" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : PLUS}</button>`, "kusdt-manage");
+      <button class="fab-pill" id="kusdt-actions" ${busy ? "disabled" : ""}>${busy ? '<span class="spinner small-spin"></span>' : PLUS}<span>Address Actions</span></button>`, "kusdt-manage");
     const scroller = app.querySelector(".manage-scroll");
     if (scroller) scroller.scrollTop = scroll;
     $("#back").onclick = onBack;
     // Discover kUSDT Addresses (K iOS pulls the list down for it): its progress in a sheet
     $("#kusdt-refresh").onclick = openDiscover;
-    $("#kusdt-visibility").onclick = () => { if (!discovering) openVisibility({ onBack: back }); };
     $("#kusdt-about").onclick = () => openAboutKusdt({ onBack: back });
     // Open Trestly (K iOS 518fdc8c; a pill on this card since K 46bde0ad, owner 2026-12-01): Trestly's
     // site, for its pool and everything else there. K iOS shows it inside the app connected to one
     // address; here it is a new tab.
     $("#kusdt-open-trestly").onclick = () => openExternal(kusdtDeployment(NETWORK).siteUrl);
-    // the floating + adds a fresh regular address (K iOS 824a30bb)
-    $("#kusdt-new").onclick = generate;
+    // Address Actions, as Manage Addresses (K iOS 0cfb9cd4; a + and a button at the top right before)
+    $("#kusdt-actions").onclick = () => openActionPanel($("#kusdt-actions"), {
+      label: "Address Actions",
+      warning: `${SYMBOL} can't be sent to or received on a quantum-protected address.`,
+      items: () => [
+        { title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT.", icon: PLUS, action: generate },
+        { title: "Hide Empty Used Addresses", hint: "Takes every used address with nothing on it off this list.", icon: KUSDT_ICONS.eyeSlash, startsGroup: true, action: hideEmptyNow },
+        { title: "Address Visibility", hint: "Choose which addresses show on this list.", icon: KUSDT_ICONS.checklist, action: () => openVisibility({ onBack: back }) },
+      ],
+    });
     const hiddenNote = $("#kusdt-hidden");
     if (hiddenNote) hiddenNote.onclick = () => openVisibility({ onBack: back });
     const swipes = new Map();
@@ -984,7 +992,35 @@ export function openManageKusdt({ onBack }) {
     bindKeep();
     runDiscover();
   }
-  let generating = false;
+  /** Every used address on the list with no kUSDT on it, off it at once (K iOS 0cfb9cd4, K-Desktop 43b3973). Kept: the
+   *  Chatting Address, one whose use isn't known, and one a fresh look at the network finds kUSDT on. Address Visibility
+   *  brings any back. */
+  async function hideEmptyNow() {
+    if (hidingEmpty || discovering || generating) return;
+    const owner = kusdtAccount();
+    hidingEmpty = true;
+    paint();
+    let message = "Couldn't reach the network. Try again in a moment.";
+    try {
+      const holding = await w.freshHoldingIndices();
+      if (holding && kusdtAccount() === owner) {
+        const empty = [];
+        for (const h of w.listed()) {
+          if (h.spendingIndex == null || h.units > 0n || holding.has(h.spendingIndex)) continue;
+          // asked now: an address nobody can vouch for stays
+          if (used.has(h.spendingIndex) || w.activity()?.has?.(h.address) || (await wallet.addressUsed(h.address)) === true) empty.push(h.spendingIndex);
+        }
+        if (kusdtAccount() === owner) {
+          if (empty.length) w.hideShown(new Set(empty));
+          message = empty.length ? `Addresses hidden: ${empty.length}.` : "No empty used addresses to hide.";
+        }
+      }
+    } catch { /* said below */ }
+    hidingEmpty = false;
+    if (kusdtAccount() !== owner) return;
+    if (app.dataset.screen === "kusdt-manage") paint();
+    toast(message);
+  }
   async function generate() {
     if (generating || discovering) return;
     generating = true;

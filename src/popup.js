@@ -10,7 +10,7 @@ import "./kachat-label.js";
 import * as vault from "./vault.js";
 import * as wallet from "./wallet.js";
 import {
-  app, isTab, esc, render, $, toast, copyText, copyChattingAddress, settings, noteActivity, ICONS, navHeader, showQr, showSheet, closeDialogs, RECEIVE_NOTES,
+  app, isTab, esc, render, $, toast, copyText, copyChattingAddress, settings, noteActivity, ICONS, navHeader, showQr, closeDialogs, RECEIVE_NOTES,
 } from "./ui.js";
 import { showSend } from "./send.js";
 import { showRequestPayment } from "./request-payment.js";
@@ -22,6 +22,9 @@ import { showKachatMarket } from "./market.js";
 import { watchRegistrations, scheduleLapse, showLiveNameDetail, hub as liveHub } from "./kachat-live.js";
 import * as bell from "./bell.js";
 import { watchSlowSendsOf, SLOW_SEND_TARGET } from "./slow-send-watch.js";
+import { savedHistoryCount, onSwapHistoryChange } from "./swap-history.js";
+import { lookQuietly } from "./other-wallet-screen.js";
+import "./chatting-explainer.js";
 import { showRaiseFee } from "./raise-fee.js";
 import * as addressBook from "./address-book.js";
 import { installGroupedAmountInputs } from "./grouped-amount.js";
@@ -51,7 +54,7 @@ import { kaspaCoinIconHtml } from "./kusdt-icons.js";
 import { logWarn } from "./log.js";
 import { revealedSpendingIndices } from "../shared/engine/quantum.js";
 import {
-  showsFundButton, FUND_BUTTON_TEXT, FUND_RECEIVE_OPTION, knownWalletTotal,
+  showsFundButton, FUND_BUTTON_TEXT, knownWalletTotal,
 } from "./receive-waiting.js";
 import { showReceive } from "./receive-screen.js";
 import { bindActionPanel, askInPanel, actionPanelIsOpen, onActionPanelClosed } from "./action-panel.js";
@@ -200,9 +203,8 @@ async function leaveAccount() {
   watchSlowSendsOf(null);
   addressBook.useWallet(null);
   forgetKachatSigner();
-  // the fresh slots this window's screens held for it (K iOS e0ecf6ec), and its fund flow
+  // the fresh slots this window's screens held for it (K iOS e0ecf6ec)
   wallet.releaseAllFreshSlots();
-  fundFlow.sheet = null;
   // what a cancelled prompt's own code does next runs now, so none of it draws over the next screen
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -405,14 +407,16 @@ function paintHome() {
   const totalSompi = s.balances?.total ?? null;
   // what the total is worth in your currency; testnet coins aren't worth anything
   const fiat = totalSompi != null && !IS_TESTNET ? wallet.formatFiat(totalSompi, s.price) : "";
-  // the chatting balance known to be exactly 0, or the flow it opened still up (K iOS FundOrBalance)
-  const fund = showsFundButton(s.balances?.main ?? null, fundFlowOpen());
+  // the chatting balance known to be exactly 0 (K iOS FundOrBalance)
+  const fund = showsFundButton(s.balances?.main ?? null);
+  // Buy/Sell History shows once there's a trade in it (K iOS f4e704f4)
+  const hasTrades = Boolean(main) && savedHistoryCount(main) > 0;
 
   render(`
     <div class="profile">
       <header class="toolbar">
         <div class="toolbar-left">
-          <button class="icon" id="swap-history" aria-label="Buy/Sell History" title="Buy/Sell History">${HOME_ICONS.history}</button>
+          ${hasTrades ? `<button class="icon" id="swap-history" aria-label="Buy/Sell History" title="Buy/Sell History">${HOME_ICONS.history}</button>` : ""}
         </div>
         ${fund ? `<button class="toolbar-balance toolbar-fund" id="fund" title="${esc(FUND_BUTTON_TEXT)}">
           <img src="icons/kaspa-logo.png" alt="" />
@@ -446,7 +450,8 @@ function paintHome() {
   const balanceButton = $("#balance");
   if (balanceButton) balanceButton.onclick = () => copyChattingAddress(main);
   const fundButton = $("#fund");
-  if (fundButton) fundButton.onclick = () => openFundChattingAddress(s);
+  // Tap To Fund Your Chatting Address opens its QR (K iOS f4e704f4; a Buy Kaspa sheet before)
+  if (fundButton) fundButton.onclick = () => openChattingQr(s, () => dock.returnToTab());
   $("#lock").onclick = lockWallet;
   bindGraceBanner(s);
   bindHygieneCard(showHome);
@@ -474,7 +479,8 @@ function paintHome() {
   // the eye hides every amount here but Kaspa's price (K iOS 217f59ed); the screen is drawn again
   $("#wallet-eye").onclick = () => { setWalletValuesHidden(!walletValuesHidden()); paintHome(); };
   $("#assets").onclick = showAssets;
-  $("#swap-history").onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
+  const historyButton = $("#swap-history");
+  if (historyButton) historyButton.onclick = () => import("./swaps.js").then((m) => m.showSwap({ start: "history", onClose: back }));
   $("#address-book").onclick = () => addressBook.showAddressBook({ onBack: showHome });
   $("#domains").onclick = () => { if (main) showDomains({ address: main, onBack: showHome }); };
 }
@@ -503,46 +509,8 @@ async function claimFaucet() {
   }
 }
 
-// The fund sheet's row icons (bitcoinsign.circle / creditcard)
-const line = (body) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-const SHEET_ICON = {
-  crypto: line('<circle cx="12" cy="12" r="9"/><path d="M9.5 7.5v9M9.5 8h3.8a2 2 0 0 1 0 4H9.5h4.3a2 2 0 0 1 0 4H9.5M11 6v2M11 16v2"/>'),
-  card: line('<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 14.5h4"/>'),
-};
-
-// Tap To Fund Your Chatting Address (K iOS 09c9e601 FundChattingAddressButton, K-Desktop 6dfa609,
-// owner 2026-11-28): the top bar at a chatting balance of exactly 0 KAS. It opens Buy Kaspa with
-// Receive Kaspa too (the Chatting Address's QR), on testnet as well. The button stays while its
-// sheet is up (audit 2026-11-28 H1, FundOrBalance / BuyKaspaFlowPresence), so the Kaspa arriving
-// doesn't swap it out from under the sheet; the screens it opens cover the Wallet tab.
-const fundFlow = { sheet: null };
-function fundFlowOpen() {
-  if (fundFlow.sheet?.isOpen()) return true;
-  fundFlow.sheet = null; // what it opened is gone
-  return false;
-}
-function openFundChattingAddress(s) {
-  if (fundFlowOpen()) return;
-  const back = () => dock.returnToTab();
-  const sheet = showSheet({
-    title: "Buy Kaspa",
-    rows: [
-      // ChangeNOW and Trestly sell on mainnet only (K iOS 1c54aa68, audit 2026-12-10-5 M2)
-      IS_TESTNET ? null : { label: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin.", icon: SHEET_ICON.crypto, onClick: () => { import("./swaps.js").then((m) => m.showSwap({ start: "buy" })); } },
-      IS_TESTNET ? null : { label: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it.", icon: SHEET_ICON.card, onClick: () => { import("./buy-kaspa.js").then((m) => m.openDebitCardBuy()); } },
-      { label: FUND_RECEIVE_OPTION.title, subtitle: FUND_RECEIVE_OPTION.subtitle, icon: ICONS.qr, onClick: () => { openChattingQr(s, back); } },
-    ].filter(Boolean),
-  });
-  fundFlow.sheet = sheet;
-  // closed: the top bar shows the balance again if the Kaspa arrived meanwhile
-  const watch = new MutationObserver(() => {
-    if (sheet.isOpen()) return;
-    watch.disconnect();
-    if (fundFlow.sheet === sheet) fundFlow.sheet = null;
-    paintHomeIfShowing(s);
-  });
-  watch.observe(document.body, { childList: true });
-}
+// a trade that saved itself while the Wallet is up: its clock appears
+onSwapHistoryChange(() => { if (homeState) paintHomeIfShowing(homeState); });
 
 /** Settings' last row (iOS 040f91a): the question in the panel in the middle, with what it does
  *  (K iOS 4b37172c; a half sheet before). */
@@ -753,7 +721,7 @@ async function refreshHome() {
       // Receive > Kaspa's next address, worked out ahead so it opens at once (K iOS 95e4fc40)
       wallet.warmQuantumReceive();
       // a restored phrase's address discovery, if it never completed (audit EXT-031)
-      wallet.runPendingDiscovery(s.account.id);
+      wallet.runPendingDiscovery(s.account.id).then((ran) => { if (ran) lookQuietly(s.account.id); });
       // the Wallet tab's scan for balances on addresses not listed yet (K iOS scanAndRefresh)
       startAddressScan(s);
       // a .kas commit whose reveal never went out (KaPay iOS 2da5f4b; kept past .kachat only, K iOS
@@ -790,6 +758,8 @@ async function startAddressScan(s) {
   s.scanning = true;
   paintHomeIfShowing(s);
   const found = await wallet.scanAddresses(s.account.id);
+  // and Kaspa another wallet left on the same words (K iOS 79dc29e8), nothing waiting for it
+  if (found != null) lookQuietly(s.account.id);
   s.scanning = false;
   if (homeState !== s) return;
   // the balances again, with the addresses it revealed

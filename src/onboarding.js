@@ -24,6 +24,8 @@ import { removeConnectionsFor } from "./approve.js";
 import { backupStatus } from "./account-backup.js";
 import { showDeleteAccountSheet } from "./delete-account.js";
 import { openActionPanel, askInPanel } from "./action-panel.js";
+import { fundsWithout } from "./other-wallet.js";
+import { accountAddresses, lookBeforeImport, lookQuietly, otherWalletImportNoteHtml } from "./other-wallet-screen.js";
 import { nextDefaultAccountName } from "../shared/ui/account-backup-status.js";
 import { forgetWallet as forgetAddressBook } from "./address-book.js";
 import { forgetAccount as forgetBell } from "./bell.js";
@@ -321,7 +323,8 @@ export async function deleteAccount(accountId, mainAddress) {
 async function discoverAfterRestore(account, accountId) {
   if (!account?.imported || !accountId) return;
   try { await wallet.markDiscoveryPending(accountId); } catch { return; }
-  wallet.runPendingDiscovery(accountId);
+  await wallet.runPendingDiscovery(accountId);
+  lookQuietly(accountId);
 }
 
 /** Nobody has seen a created account's words yet, so it owes the backup steps, marked before its
@@ -495,9 +498,9 @@ const ADDRESS_PREVIEW_HTML = `
     <div class="preview-address" id="preview">Checking...</div>
     <div class="preview-balance"><span class="muted small">Balance</span><span id="preview-balance"><span class="spinner small-spin"></span></span></div>
     <div class="small" id="preview-hint" hidden></div>
-    <div class="small warn-text" id="preview-other" hidden></div>
     <div id="preview-found"></div>
     <div id="preview-every"></div>
+    <div class="other-wallet-import" id="preview-other" hidden></div>
     <div id="preview-incomplete"></div>
     <div class="muted small" id="preview-note">This is the account your 12 or 24 words open on their own.</div>
   </div>`;
@@ -522,8 +525,8 @@ function mountAddressPreview({ flow, typed, onSearching = () => {} }) {
   const root = app.querySelector(".preview");
   const el = (id) => (root?.isConnected ? root.querySelector(`#${id}`) : null);
   let found = [];
-  // what the standard wallet's change addresses hold (KaPay iOS 5848fb0): no import opens one
-  let changeSompi = 0n;
+  // what else these words hold, on another wallet's addresses (K iOS 79dc29e8): it can be moved in after the import
+  let otherFunds = null;
   let everyType = [];
   let showsEveryType = false;
   let searching = false;
@@ -571,13 +574,11 @@ function mountAddressPreview({ flow, typed, onSearching = () => {} }) {
     for (const button of list.querySelectorAll("[data-found]")) {
       button.onclick = () => select(rows.find((row) => candidateId(row) === button.dataset.found));
     }
-    // Funds on these words' other addresses: only the one picked is imported, so say how much
-    // more there is (KaPay iOS 5848fb0 otherFundsSompi)
+    // all but the address being opened: its own balance is above
     const other = el("preview-other");
     if (other) {
-      const otherSompi = found.filter((row) => !sameChoice(flow.choice, row)).reduce((sum, row) => sum + BigInt(row.balanceSompi || 0n), changeSompi);
-      other.hidden = !(searches && !searching && flow.choice && otherSompi > 0n);
-      if (!other.hidden) other.textContent = `Other addresses of these words hold ${wallet.formatKas(otherSompi, 8)} KAS more. K tracks only the address picked here.`;
+      other.innerHTML = searches && !searching ? otherWalletImportNoteHtml(fundsWithout(otherFunds, el("preview").textContent)) : "";
+      other.hidden = !other.innerHTML;
     }
     every.innerHTML = searches && !searching && everyType.length && !showsEveryType
       ? '<button type="button" class="link-button small" id="every-type">See Every Wallet Type</button>' : "";
@@ -602,7 +603,7 @@ function mountAddressPreview({ flow, typed, onSearching = () => {} }) {
     const passphrase = typed();
     flow.choice = { ...DEFAULT_IMPORT_CHOICE };
     found = [];
-    changeSompi = 0n;
+    otherFunds = null;
     everyType = [];
     showsEveryType = false;
     el("preview-incomplete").innerHTML = "";
@@ -632,14 +633,16 @@ function mountAddressPreview({ flow, typed, onSearching = () => {} }) {
           failed();
           searchIncomplete();
         }, PASSPHRASE_SEARCH_TIMEOUT_MS);
-        const answer = await wallet.findImportAccounts(flow.phrase, passphrase);
+        const answer = await wallet.findImportAccounts(flow.phrase, passphrase, { knownAddresses: await accountAddresses() });
         clearTimeout(searchTimer);
         if (!current()) return;
         if (!answer) { failed(); searchIncomplete(); return; }
         found = answer.accounts;
-        changeSompi = answer.changeSompi;
         setSearching(false);
         if (found.length) select(found[0]); else showBalance(0n);
+        // Import doesn't wait for this one: it runs again once the account is in
+        const others = await lookBeforeImport({ mnemonic: flow.phrase, passphrase }, current);
+        if (current() && others) { otherFunds = others; paintRows(); }
         return;
       }
       let balances = null;

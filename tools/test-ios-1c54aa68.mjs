@@ -110,7 +110,7 @@ await check("Swap: ChangeNOW is mainnet only, and every Kaspa address it gets is
   const swaps = read("src/swaps.js");
   const guard = swaps.indexOf("changeNowKaspaAddressesAllowed({ mainnet: !IS_TESTNET");
   assert.ok(guard > 0 && guard < swaps.indexOf(").create(from, to, amountStr, address, null, refundAddress)"), "checked before ChangeNOW is asked");
-  assert.match(read("src/popup.js"), /IS_TESTNET \? null : \{ label: "Buy Kaspa with Crypto"/);
+  assert.match(read("src/buy-kaspa.js"), /if \(IS_TESTNET && !offersKusdt\) \{ openBuySell\("buy"\); return; \}/);
 });
 
 await check("Usernames: a failed read with nothing shown says so, with Try Again that reads again", () => {

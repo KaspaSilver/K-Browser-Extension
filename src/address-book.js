@@ -555,7 +555,9 @@ export function openEditor({ existing = null, address = "", name = "", onSaved =
           if (form.resolving || !canSave()) return;
           // a typed domain saves the address it resolved to
           const address = form.resolved?.address || form.address;
-          const saved = await save({ address, name: form.name, note: form.note, photo: form.photo });
+          // Add Contact on an address saved already keeps the note it has, unless one was typed (K iOS 03fbc59c)
+          const note = existing || form.note.trim() ? form.note : entries.find((e) => e.address === normalize(address))?.note ?? "";
+          const saved = await save({ address, name: form.name, note, photo: form.photo });
           handle.close();
           onSaved(saved);
         } catch (error) {

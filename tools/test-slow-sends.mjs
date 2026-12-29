@@ -122,6 +122,25 @@ await check("raised: the same coins and payment, a higher fee out of the change,
   slow.reset();
 });
 
+await check("Sent names the try that landed and what that one paid (K iOS 38e3570e)", async () => {
+  const w = world(); const { slow, told } = w.open();
+  const id = await sendOut([coin(41, 5e8)], "4.9979"); // nothing left over: a raise comes out of the amount
+  slow.watch(watchArgs(id)); w.net.state.set(id, "waiting");
+  await slow.landing(id, 1);
+  const first = slow.pending(id);
+  const paid = BigInt(first.amounts[0]);
+  assert.equal(slow.landedTry(id), null, "nothing landed yet");
+  const raised = await slow.raise(id, 10_000_000n);
+  assert.ok(BigInt(slow.pending(id).amounts[1]) < paid);
+  // the first try lands after all
+  w.net.state.set(id, "landed"); w.net.state.set(raised, "gone");
+  await slow.landing(id, 10_000);
+  assert.deepEqual(slow.landedTry(id), { txid: id, sompi: paid });
+  assert.equal(slow.landedSompi(id), paid);
+  assert.equal(slow.landedSompi(raised), null);
+  assert.ok(told);
+});
+
 await check("a raise is refused once it landed, once something spends its change, and past what's left", async () => {
   const w = world(); const { slow } = w.open();
   const id = await sendOut([coin(5, 5e8)], "1.5");

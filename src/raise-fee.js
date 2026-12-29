@@ -153,11 +153,14 @@ export async function showRaiseFee({ id, onClose }) {
           onRaise: () => { sending = false; typedFee = null; item = slowSends.pending(firstId) || now; draw(); load(); },
         });
       } else {
-        mine.setSent(sentAs(result?.landed || txid));
+        const landed = result?.landed || txid;
+        mine.setSent(sentAs(landed, slowSends.landedSompi(landed) ?? sompi));
       }
     } catch (error) {
       if (error?.slowSend === "landed") {
-        mine.setSent(sentAs(slowSendShownId(first), slowSendSompi(first)));
+        // the try that landed and what it paid, which may be an earlier one (K iOS 38e3570e)
+        const landed = slowSends.landedTry(firstId);
+        mine.setSent(sentAs(landed?.txid ?? slowSendShownId(first), landed?.sompi ?? slowSendSompi(first)));
       } else {
         errorText = String(error?.message || error || "").trim() || "Send failed.";
         item = slowSends.pending(firstId) || item;

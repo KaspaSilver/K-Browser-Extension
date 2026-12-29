@@ -93,3 +93,7 @@ body.tab .receive-screen { height: calc(100vh - 48px); min-height: 620px; }
 
 /* Every full-screen QR has the same very dark green page in dark mode (K iOS 709ab132 qrScreenBackground) */
 #app[data-screen="qr"], #app[data-screen="qr"] .navbar { background: #151913; }
+#app[data-screen="qr"] .rcv { gap: 9px; padding-top: 0; }
+#app[data-screen="qr"] .rcv-head { padding-top: 0; }
+#app[data-screen="qr"] .rcv-qr { padding: 10px; }
+#app[data-screen="qr"] .rcv-qr canvas { width: 204px !important; height: 204px !important; }

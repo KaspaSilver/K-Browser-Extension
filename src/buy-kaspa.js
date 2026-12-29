@@ -77,7 +77,7 @@ export function showBuyStart({ onClose = null } = {}) {
 export function openBuyKaspa({ offersKusdt = true } = {}) {
   if (IS_TESTNET && !offersKusdt) { openBuySell("buy"); return; }
   showSheet({
-    title: "Buy Kaspa",
+    title: "Get Kaspa",
     rows: [
       { label: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin.", icon: ICON.crypto, onClick: () => openBuySell("buy") },
       cardBuyOffered() ? { label: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it.", icon: ICON.card, onClick: () => { openDebitCardBuy(); } } : null,

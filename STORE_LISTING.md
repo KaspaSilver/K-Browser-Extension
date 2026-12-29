@@ -8,7 +8,7 @@ both.
 |---|---|
 | Upload | `packages/k-extension-<version>-chromium.zip`, built with `npm run package` (it also writes Firefox files; ignore them) |
 | Developer dashboard | https://chrome.google.com/webstore/devconsole |
-| Privacy policy URL | **https://home.kachat.app/privacy/** - Cyber Ventures LLC's one policy for every KaChat app; it names the K Extension. Before submitting, have it also name Trestly (trestly.io, api.trestly.io), Yahoo Finance, Gate.io, unavatar.io and the social sites .kachat profiles link to (see Data usage below) |
+| Privacy policy URL | **https://www.kdigitalfreedom.app/privacy/** - Cyber Ventures LLC's one policy for every KaChat app; it names the K Extension. Before submitting, have it also name Trestly (trestly.io, api.trestly.io), Yahoo Finance, Gate.io, unavatar.io and the social sites .kachat profiles link to (see Data usage below) |
 | Every update | raise `version` in `public/manifest.json` and `package.json` together; the store refuses a version it has already seen |
 | Swap | works once the store's item ID (dashboard, after the first upload) is in `KAPAY_EXTENSION_IDS` on the desktop.kachat.app Pages project, followed by a redeploy (KaChat-Desktop Build 261, docs/CLOUDFLARE_PAGES.md). Until then Swap says "not available right now" |
 

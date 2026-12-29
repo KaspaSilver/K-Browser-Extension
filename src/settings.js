@@ -164,17 +164,17 @@ async function showHelpAndAbout({ onBack, appSettings = false }) {
     <section class="screen settings">
       <div class="section-header">Guides</div>
       <div class="glass list">
-        <button class="list-row settings-row" id="kachat-guide"><span class="settings-label">${ICONS.at}<span>.kachat Names Guide</span></span>${ICONS.chevron}</button>
+        <button class="list-row settings-row" id="kachat-guide"><span class="settings-label">${ICONS.at}<span>Usernames Guide</span></span>${ICONS.chevron}</button>
         <button class="list-row settings-row" id="kusdt-guide"><span class="settings-label">${kusdtCoinIconHtml(20)}<span>kUSDT Guide</span></span>${ICONS.chevron}</button>
       </div>
       <div class="section-header">About</div>
       <div class="glass list">
         ${created ? `<div class="list-row"><span>Created</span><span class="muted">${esc(created)}</span></div>` : ""}
         <div class="list-row"><span>Version</span><span class="muted">${esc(appVersionText())}</span></div>
-        <a class="list-row" href="https://home.kachat.app" target="_blank" rel="noopener noreferrer"><span>Website</span><span class="muted">home.kachat.app</span></a>
+        <a class="list-row" href="https://www.kdigitalfreedom.app" target="_blank" rel="noopener noreferrer"><span>Website</span><span class="muted">www.kdigitalfreedom.app</span></a>
         <a class="list-row" id="cold-storage-app" href="${COLD_STORAGE_APP_URL}" target="_blank" rel="noopener noreferrer"><span>Cold Storage is in the K app</span>${ICONS.chevron}</a>
         <a class="list-row" href="mailto:kaspasilver@gmail.com"><span>Support Email</span><span class="muted">kaspasilver@gmail.com</span></a>
-        <a class="list-row" href="https://home.kachat.app/privacy/" target="_blank" rel="noopener noreferrer"><span>Privacy Policy</span>${ICONS.chevron}</a>
+        <a class="list-row" href="https://www.kdigitalfreedom.app/privacy/" target="_blank" rel="noopener noreferrer"><span>Privacy Policy</span>${ICONS.chevron}</a>
         <button class="list-row" id="licenses"><span>Open Source Licenses</span>${ICONS.chevron}</button>
       </div>
     </section>`, "settings");

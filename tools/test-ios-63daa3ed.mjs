@@ -68,8 +68,8 @@ await check("Settings > Appearance: Theme first, its own page", () => {
 
 await check("Wallet: Buy/Sell History is the clock at the top left, no square", () => {
   const popup = read("src/popup.js");
-  assert.match(popup, /<div class="toolbar-left">\s*<button class="icon" id="swap-history" aria-label="Buy\/Sell History"/);
-  assert.match(popup, /\$\("#swap-history"\)\.onclick = \(\) => import\("\.\/swaps\.js"\)\.then\(\(m\) => m\.showSwap\(\{ start: "history"/);
+  assert.match(popup, /<div class="toolbar-left">\s*\$\{hasTrades \? `<button class="icon" id="swap-history" aria-label="Buy\/Sell History"/);
+  assert.match(popup, /historyButton\.onclick = \(\) => import\("\.\/swaps\.js"\)\.then\(\(m\) => m\.showSwap\(\{ start: "history"/);
   assert.doesNotMatch(popup, /title: "Buy\/Sell History", icon:/);
 });
 

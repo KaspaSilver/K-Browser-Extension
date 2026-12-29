@@ -72,7 +72,7 @@ check("a chained send to another change address is refused before signing", () =
 });
 
 check("shared/README names the K-Desktop commit", () => {
-  assert.match(read("shared/README.md"), /Copied from K-Desktop \(KaChat-Desktop\) 522623c\./);
+  assert.match(read("shared/README.md"), /Copied from K-Desktop \(KaChat-Desktop\) 43b3973\./);
 });
 
 if (failures.length) {

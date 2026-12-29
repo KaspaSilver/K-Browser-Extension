@@ -134,7 +134,7 @@ await check("half sheets are left only for content: Delete Account's warning, Bu
     const count = (read(`src/${file}`).match(/showSheet\(/g) || []).length;
     if (count) left[file] = count;
   }
-  assert.deepEqual(left, { "delete-account.js": 1, "manage.js": 1, "kusdt-screens.js": 2, "popup.js": 1, "kachat-live.js": 1, "buy-kaspa.js": 1 });
+  assert.deepEqual(left, { "delete-account.js": 1, "manage.js": 1, "kusdt-screens.js": 2, "kachat-live.js": 1, "buy-kaspa.js": 1 });
   assert.match(read("src/manage.js"), /actionsSheet = showSheet\(\{ title: "Discover Addresses"/);
   assert.match(read("src/kusdt-screens.js"), /actions = showSheet\(\{ title: `Discover \$\{SYMBOL\} Addresses`/);
   assert.match(read("src/kusdt-screens.js"), /headerHtml: '<div class="kusdt-sheet-question">What are you sending\?<\/div>'/);
