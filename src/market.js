@@ -53,6 +53,14 @@ const isLive = () => kachatLive && live.hub.isLive;
 // Live, or not launched here (mainnet): the same pages - empty on mainnet (iOS 7227d69). The
 // placeholder pages remain only for a testnet registry that is setting up.
 const livePages = () => isLive() || !kachatLaunched;
+// Launched here but not up: on its way (a spinner), or unreachable (why, and Try Again). "Coming soon" only
+// where names aren't launched (K iOS 3404f8b7, audit 2026-12-29 M2).
+const isConnecting = () => kachatLive && live.hub.isConnecting;
+const isUnreachable = () => kachatLive && live.hub.isUnreachable;
+const unreachableHtml = () => `
+  ${live.hub.setupError ? `<p class="muted tiny center-text">${esc(live.hub.setupError)}</p>` : ""}
+  <p class="center-text"><button type="button" class="link-button strong small" data-hub-retry ${live.hub.retrying ? "disabled" : ""}>${live.hub.retrying ? "Checking…" : "Try Again"}</button></p>`;
+const bindRetry = (el) => { const b = el?.querySelector("[data-hub-retry]"); if (b) b.onclick = () => live.hub.retry(); };
 
 // The names being claimed, with a count (iOS b219bb0 KachatClaimsButton), on a page; the .kachat
 // screen shows the claims themselves (KaPay iOS 5848fb0).
@@ -100,9 +108,8 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
       return `<div class="kl-badges">${IS_TESTNET ? live.testnetBadge() : ""}<span class="coming-pill kl-setting-up">${SYMBOLS.hammer}<span>Setting up</span></span></div>
         <p class="muted tiny center-text">The .kachat registry is being upgraded. Names open here again once the new registry is live.</p>`;
     }
-    const error = kachatLive && live.hub.ready === false && live.hub.setupError
-      ? `<p class="muted tiny center-text">${esc(live.hub.setupError)}</p>` : "";
-    return pill() + error;
+    if (!kachatLive) return pill();
+    return (IS_TESTNET ? live.testnetBadge() : "") + (isUnreachable() ? unreachableHtml() : "");
   };
 
   // The search (KaPay iOS 5848fb0 KachatNameSearchCard, 7daf3f1): "Type the name you want" in the
@@ -111,9 +118,11 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
     const typed = state.search.trim().toLowerCase();
     if (!typed) return "";
     if (isLive()) return live.searchResultHtml(typed);
+    // still connecting isn't "not open"
+    const why = isConnecting() ? "Checking…" : (isUnreachable() && live.hub.setupError) || "Registration isn't open yet.";
     return `
       <div class="km-card km-search-result">
-        <div class="tx-meta"><span class="strong ellipsis">${esc(typed)}</span><span class="muted tiny">Registration isn't open yet.</span></div>
+        <div class="tx-meta"><span class="strong ellipsis">${esc(typed)}</span><span class="muted tiny">${esc(why)}</span></div>
         <button class="km-prominent small-button" disabled>Claim</button>
       </div>`;
   };
@@ -191,12 +200,18 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
     }
   };
   // Live updates redraw the parts in place: typing keeps its focus, a row keeps where it was scrolled.
+  let wasLive = isLive();
   const paintParts = () => {
     if (app.dataset.screen !== "kachat:market") return;
+    // typed while it connected: looked up now it's up, or its card kept a spinner
+    const cameUp = isLive() && !wasLive;
+    wasLive = isLive();
+    if (cameUp && state.search.trim()) live.hub.lookup(state.search.trim().toLowerCase());
     const top = at();
     $("#km-stats").innerHTML = statsButton();
     bindStats();
     $("#km-status").innerHTML = heroStatus();
+    bindRetry($("#km-status"));
     const sections = $("#km-sections");
     const rows = [...sections.querySelectorAll(".kl-carousel")].map((row) => row.scrollLeft);
     sections.innerHTML = live.hubSectionsHtml();
@@ -207,6 +222,7 @@ export function showKachatMarket({ onBack = null, search = "", scroll = 0 } = {}
     if (el) el.scrollTop = top;
   };
   bindSections();
+  bindRetry($("#km-status"));
   paintSearch();
   follow(paintParts);
 }
@@ -259,7 +275,9 @@ function showKachatPage(id, { onBack, scroll = 0 }) {
 
   // Mainnet (or before the testnet registry is ready): the mockups.
   const mockPage = () => (page.id === "available" ? availablePage() : page.id === "expired" ? expiredPage() : page.id === "activity" ? activityPage() : marketPage());
-  const pageHtml = () => (livePages() ? live.livePageHtml(page.id) : mockPage());
+  const pageHtml = () => (livePages() ? live.livePageHtml(page.id)
+    : isConnecting() ? '<div class="center-text kl-hub-loading"><span class="spinner"></span></div>'
+      : isUnreachable() ? unreachableHtml() : mockPage());
 
   render(`
     <header class="navbar">
@@ -279,6 +297,7 @@ function showKachatPage(id, { onBack, scroll = 0 }) {
   const bindParts = () => {
     for (const listing of app.querySelectorAll("[data-listing]")) listing.onclick = () => showListing({ onBack: () => again() });
     if (livePages()) live.bindLivePage($("#km-page"), nav);
+    bindRetry($("#km-page"));
   };
   // Live updates redraw the page in place.
   const paintParts = () => {
@@ -349,7 +368,7 @@ function showHowItWorks({ onBack, screen }) {
           <span class="accent km-how-icon">${SYMBOLS[icon]}</span>
           <span class="tx-meta"><span class="strong">${esc(title)}</span><span class="muted small">${esc(detail)}</span></span>
         </div>`).join("")}
-      <p class="form-footer">${!isLive() ? "Nothing here is live yet." : IS_TESTNET ? "Live on Testnet: names, prices and payments here use TKAS on testnet-10. Mainnet names are live on Mainnet." : "Live on Mainnet: names, prices and payments here are real KAS."}</p>
+      <p class="form-footer">${!isLive() && !isConnecting() && !isUnreachable() ? "Nothing here is live yet." : IS_TESTNET ? "Live on Testnet: names, prices and payments here use TKAS on testnet-10. Mainnet names are live on Mainnet." : "Live on Mainnet: names, prices and payments here are real KAS."}</p>
     </section>`, screen);
   dock.remember(() => showHowItWorks({ onBack, screen }));
   $("#back").onclick = onBack;

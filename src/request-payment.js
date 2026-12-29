@@ -45,6 +45,7 @@ export function showRequestPayment(opts = {}) {
   const state = {
     destination: "fresh", // "fresh" | "chosen"
     nextFresh: null,      // shown before it's reserved
+    freshFailed: false,   // it couldn't be worked out: said, with Try Again, never a spinner for good (K iOS 3404f8b7)
     fresh: null,          // reserved once, then reused
     chosen: null,         // { address, label }
     chatting: null,
@@ -107,8 +108,12 @@ export function showRequestPayment(opts = {}) {
       ])}
       ${state.destination === "fresh"
         ? (fresh ? `${addressResolutionHtml({ address: fresh, name: "Fresh Address" })}${stepNoteHtml("A brand-new address of yours that has never been used or handed out.")}`
-          : '<div class="ss-list-loading"><span class="spinner"></span></div>')
+          : state.freshFailed
+            ? '<div class="req-fresh-failed"><p class="muted small">Couldn\'t prepare the next address. Try again.</p><button type="button" class="link-button strong" id="req-fresh-retry">Try Again</button></div>'
+            : '<div class="ss-list-loading"><span class="spinner"></span></div>')
         : stepNoteHtml("Pick which of your addresses gets paid.")}`);
+    const retry = host.querySelector("#req-fresh-retry");
+    if (retry) retry.onclick = findFreshAddress;
     host.querySelector("#req-fresh").onclick = () => {
       if (state.destination === "fresh") return;
       state.destination = "fresh";
@@ -379,15 +384,25 @@ export function showRequestPayment(opts = {}) {
       .catch(() => toast("Couldn't draw the QR code."));
   };
 
-  flow.go("destination");
-  (async () => {
+  async function findFreshAddress() {
+    if (state.freshFailed) { state.freshFailed = false; paintDestination(); }
+    let next = null;
     try {
-      state.accountId = (await vault.readAccounts()).activeAccountId || null;
-      state.chatting = (await wallet.cachedAddresses(state.accountId))?.main || null;
-      state.nextFresh = await wallet.nextFreshSpendingAddress();
-    } catch { /* shown as loading */ }
+      const active = (await vault.readAccounts()).activeAccountId || null;
+      // another window switched accounts since: never the next account's address on this one's request
+      if (!state.accountId || active === state.accountId) {
+        state.accountId = active;
+        state.chatting = (await wallet.cachedAddresses(active))?.main || null;
+        next = await wallet.nextFreshSpendingAddress();
+      }
+    } catch { next = null; }
+    state.nextFresh = next?.address ? next : null;
+    state.freshFailed = !state.nextFresh;
     paintDestination();
-  })();
+  }
+
+  flow.go("destination");
+  void findFreshAddress();
   (async () => {
     state.currency = (await settings()).currency || "usd";
     state.price = await wallet.price(state.currency).catch(() => null);

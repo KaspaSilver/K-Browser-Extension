@@ -22,7 +22,7 @@ import {
 import { isBip39Word, bip39Matches } from "../shared/ui/bip39-english.js";
 import { removeConnectionsFor } from "./approve.js";
 import { backupStatus } from "./account-backup.js";
-import { showDeleteAccountSheet } from "./delete-account.js";
+import { showDeleteAccountSheet, kusdtNotCountedText } from "./delete-account.js";
 import { openActionPanel, askInPanel } from "./action-panel.js";
 import { fundsWithout } from "./other-wallet.js";
 import { accountAddresses, lookBeforeImport, lookQuietly, otherWalletImportNoteHtml } from "./other-wallet-screen.js";
@@ -243,6 +243,7 @@ async function confirmRemoveAccount(account) {
     confirmSubtitle: `Deletes ${account.name}${address ? ` (${shortAddr(address)})` : ""} and its local data from this browser.`,
     notBackedUp: backupStatus.isPending(address),
     total: address ? wallet.accountTotalSompi(account.id, address) : null,
+    kusdtNote: kusdtNotCountedText(address),
     onConfirm: () => passwordGate({
       title: "Delete Account",
       message: "Enter your wallet password to delete this account.",

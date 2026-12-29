@@ -1238,6 +1238,7 @@ body.dock-on #app[data-screen="settings"] .form > * { flex-shrink: 0; }
 .delete-total-copy { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .delete-total-copy strong { font-size: 18px; font-weight: 650; min-height: 22px; display: flex; align-items: center; }
 .delete-total.empty strong { color: var(--muted); }
+.delete-total-note { color: #ff9f0a; font-size: 13px; font-weight: 650; }
 .delete-total.unknown strong { font-size: 15px; font-weight: 500; color: var(--muted); }
 
 /* KaPlay-style balance card (KaPay iOS 3d126db AddressBalanceCard): an accent gradient, the label,

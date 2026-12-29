@@ -299,6 +299,12 @@ export function kusdtTotalText() {
   return units == null ? "--" : formatKusdt(units);
 }
 
+/** What `accountId` holds in kUSDT units, or null when it isn't the account shown or isn't known yet. */
+export function kusdtUnitsOf(accountId) {
+  if (!accountId || accountId !== ctx.accountId) return null;
+  try { return instance?.balance?.() ?? null; } catch { return null; }
+}
+
 /** The account is being removed from this device: its kUSDT records go too. */
 export function forgetKusdtAccount(main) {
   try { kusdt().forgetAccount(main); } catch { /* nothing kept */ }

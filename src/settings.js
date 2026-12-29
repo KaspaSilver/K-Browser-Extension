@@ -37,7 +37,8 @@ import { kachatRegistry } from "./kachat-names.js";
 import { KachatNamesService } from "../shared/engine/kachat-names/service.js";
 import { connections, removeConnection } from "./approve.js";
 import { backupPending, openAccountBackup } from "./account-backup.js";
-import { showDeleteAccountSheet } from "./delete-account.js";
+import { showDeleteAccountSheet, kusdtNotCountedText } from "./delete-account.js";
+import { kusdtUnitsOf } from "./kusdt.js";
 import { IS_TESTNET, TESTNET_REST, switchNetwork } from "./net.js";
 import { shownAccount, shownActiveAccount } from "./account-scope.js";
 
@@ -291,6 +292,7 @@ async function confirmDeleteAccount({ onBack, onDelete }) {
     confirmSubtitle: "Removes this account and its data from this browser.",
     notBackedUp: backupPending(),
     total: wallet.accountTotalSompi(account.id, main),
+    kusdtNote: kusdtNotCountedText(main, kusdtUnitsOf(account.id)),
     onBackUp: () => openAccountBackup({ onClose: onBack }),
     onViewSeed: () => gateSeedPhrase(onBack),
     // iOS asks Face ID: "Confirm deleting this account"

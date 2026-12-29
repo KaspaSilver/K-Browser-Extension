@@ -174,8 +174,9 @@ export async function checkKachatNamesNews() {
     // expired name frees it first). A transfer or release is your own doing and needs no notice.
     for (const name of Object.keys(old?.names || {})) {
       if (next.names[name]) continue;
-      let history = [];
-      try { history = await registry.history(name); } catch { history = []; }
+      let history;
+      // unreadable now: kept, and looked at again at the next check, or its "sold" row was lost (K iOS 3404f8b7)
+      try { history = await registry.history(name); } catch { next.names[name] = old.names[name]; continue; }
       const last = history.find((e) => ["sale", "offer_accepted", "offer_accept", "transfer", "release", "reclaim"].includes(e.op));
       if (!last) continue;
       const display = name;
@@ -205,8 +206,8 @@ export async function checkKachatNamesNews() {
         post(`myoffer-${id}`, name, "Offer accepted", `${display} is yours now.`);
         continue;
       }
-      let history = [];
-      try { history = await registry.history(name); } catch { history = []; }
+      let history;
+      try { history = await registry.history(name); } catch { next.myOffers[id] = name; continue; }
       const op = history.find((e) => ["offer_decline", "offer_refund", "offer_withdraw"].includes(e.op))?.op;
       if (op === "offer_decline") {
         post(`myoffer-${id}`, name, `Offer on ${display} declined`, `The owner declined it. The ${KAS_UNIT} is back with you.`);

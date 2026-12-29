@@ -568,10 +568,16 @@ export const hub = {
   pending: [],
   virtualDaa: null,
   onChange: null,
+  /** being asked again, after it couldn't be reached */
+  retrying: false,
   _started: false,
   _lookupToken: 0,
 
   get isLive() { return this.ready === true; },
+  /** Launched here and on its way: a spinner, never "Coming soon" (K iOS 3404f8b7, audit 2026-12-29 M2). */
+  get isConnecting() { return this.ready == null; },
+  /** ...or it couldn't be reached: the screen says why, with Try Again. */
+  get isUnreachable() { return this.ready === false && !this.upgrading; },
 
   changed() { this.onChange?.(); },
 
@@ -583,7 +589,16 @@ export const hub = {
     this.changed();
   },
 
-  async start() {
+  /** Try Again, once it couldn't be reached (iOS pull to refresh). */
+  async retry() {
+    if (this.isLive || this.retrying) return;
+    this.retrying = true;
+    this.changed();
+    // done once it's reached or not: its lists load behind their own spinner
+    await this.start(() => { this.retrying = false; });
+  },
+
+  async start(onAnswer = null) {
     let rt;
     try {
       rt = await runtime();
@@ -591,7 +606,9 @@ export const hub = {
       this.ready = true;
       this.setupError = null;
       this.upgrading = false;
+      onAnswer?.();
     } catch (error) {
+      onAnswer?.();
       this.ready = false;
       this.upgrading = isRegistryUpgrading(error);
       this.setupError = errorText(error);
@@ -616,9 +633,15 @@ export const hub = {
     await this.reload();
   },
 
+  /** Try Again under lists that didn't load (iOS pull to refresh). */
   async refresh() {
-    if (!this.isLive) return;
-    await registry().refresh();
+    if (!this.isLive || this.retrying) return;
+    this.retrying = true;
+    this.changed();
+    try {
+      await registry().refresh();
+    } catch { /* the reload says what's wrong */ }
+    this.retrying = false;
     await this.reload();
   },
 
@@ -648,6 +671,8 @@ export const hub = {
     }
     this.loaded = true;
     this.changed();
+    // a search that couldn't be answered is asked again with what was just read (K-Desktop 2ddf65d)
+    if (!this.loadError && this.search.kind === "failed") this.lookup(this.search.name);
   },
 
   /** The typed name's availability, after iOS's 350 ms pause. */
@@ -1020,7 +1045,8 @@ export function nameTileHtml(nameHtml, footerHtml = "") {
 /** Two tiles per row (iOS KachatNameGrid). */
 export const nameGridHtml = (tilesHtml) => `<div class="kl-tile-grid">${tilesHtml}</div>`;
 
-const loadErrorHtml = () => (hub.loadError ? `<p class="error-text small kl-pad">${esc(hub.loadError)}</p>` : "");
+const reloadButtonHtml = () => `<p class="center-text"><button type="button" class="link-button strong small" data-hub-reload ${hub.retrying ? "disabled" : ""}>${hub.retrying ? "Checking…" : "Try Again"}</button></p>`;
+const loadErrorHtml = () => (hub.loadError ? `<p class="error-text small kl-pad">${esc(hub.loadError)}</p>${reloadButtonHtml()}` : "");
 
 /** A name for sale: its asking price and, under it, when the name expires - "Expires soon" when
  *  less than expiresSoonMs is left (iOS ad184c3). Opens the name. The Marketplace page's grid and
@@ -1173,6 +1199,7 @@ const carouselHtml = (tilesHtml) => `<div class="kl-carousel">${tilesHtml}</div>
  *  Expired - and the latest activity, each with See All for its page (KaPay iOS 5848fb0). Live
  *  only: where the registry isn't open the screen is the logo and the search. */
 export function hubSectionsHtml() {
+  if (kachatLaunched && hub.isConnecting) return '<div class="center-text kl-hub-loading"><span class="spinner"></span></div>';
   if (!hub.isLive) return "";
   const parts = [];
   const open = openRegistrations();
@@ -1184,7 +1211,7 @@ export function hubSectionsHtml() {
   if (!hub.loaded) {
     parts.push('<div class="center-text kl-hub-loading"><span class="spinner"></span></div>');
   } else if (hub.loadError) {
-    parts.push(`<p class="muted small center-text kl-pad">${esc(hub.loadError)}</p>`);
+    parts.push(`<p class="muted small center-text kl-pad">${esc(hub.loadError)}</p>${reloadButtonHtml()}`);
   } else {
     if (hub.lapsed.length) parts.push(`<section class="kl-hub-section">${hubHeaderHtml("Available", "available")}${carouselHtml(hub.lapsed.slice(0, 12).map(lapsedTileHtml).join(""))}</section>`);
     parts.push(`<section class="kl-hub-section">${hubHeaderHtml("For sale", hub.listings.length ? "market" : null)}${hub.listings.length
@@ -1215,6 +1242,8 @@ async function claimExpired(info) {
 }
 
 export function bindLivePage(container, nav) {
+  const reload = container.querySelector("[data-hub-reload]");
+  if (reload) reload.onclick = () => hub.refresh();
   const order = container.querySelector("[data-kl-market-order]");
   if (order) order.onclick = () => {
     marketOrder = order.dataset.klMarketOrder === "highToLow" ? "highToLow" : "lowToHigh";
